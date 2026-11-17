@@ -1,0 +1,399 @@
+// Pro-Strata: frontend/engine_route.hpp, the engine for a model and the translation of strata-poly's options for
+// `strata`. No model, no GPU, no llama.cpp.
+//
+//   c++ -std=c++20 -I frontend frontend/tests/route_test.cpp -o route_test && ./route_test [scratch dir]
+//
+// Cases:
+//   1. a model strata-poly runs, given to strata-poly: started as given, its options untouched
+//   2. `--engine strata` (any name but strata-poly): started as given, whatever the model
+//   3. a qwen4exp model given to strata-poly with PROMPIT's line and the Steam Deck app's options: `strata` beside it,
+//      every option translated or dropped by name, nothing of strata-poly's passed, the environment it gets
+//      3c: --cache-bias is STRATA_ROUTE_PRIOR; 3d: a projector (--mmproj) starts `strata` with --vision; 3e: experts
+//      read from the disk get STRATA_PREFILL_STREAM_MIN=16384 unless it is already set
+//   4. --kv: q8_0 is int8, fp16 stays, q4_0 (or q4) and k8v4 pass as strata's own, anything else refused; none given
+//      is int8
+//   5. no `strata` beside the strata-poly asked for: refused, naming the folder
+//   6. the experts in RAM (no --mmap-experts) or not on Linux: no whole-expert read switches
+//   7. guessing: --lookup N > 0 and --no-draft keep strata's own repeats, --lookup 0 turns them off; --draft-model
+//      without a draft layer made from it is not passed
+//   8. the pack's stamp: ready only with its last file and this model's stamp
+//   9. profiles: the shape check, and the plain profile's bytes as strata reads them
+//  10. the MTP draft layer: --draft-model with its files made gives --mtp and --mtp-hnorm stream, --no-draft (before
+//      or after it) leaves it out, a file not used says why; PROMPIT's line has none; its files' stamp as the pack's;
+//      the verify window 3 (--spec-min-p 0.5) with the layer, 2 without
+#include "engine_route.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <sys/stat.h>
+
+using namespace strata_frontend;
+
+static int failures = 0;
+static int checks = 0;
+#define CHECK(cond) do { ++checks; if (!(cond)) { std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); ++failures; } } while (0)
+
+static bool has(const std::vector<std::string> & v, const std::string & x) {
+    return std::find(v.begin(), v.end(), x) != v.end();
+}
+
+static bool note_has(const Route & r, const std::string & part) {
+    for (const std::string & n : r.notes) {
+        if (n.find(part) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static std::string env_of(const Route & r, const std::string & k) {
+    for (const auto & [a, b] : r.env) {
+        if (a == k) {
+            return b;
+        }
+    }
+    return "<unset>";
+}
+
+static RouteFacts q38() {
+    RouteFacts f;
+    f.arch = "qwen4exp";
+    f.model = "/m/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf";
+    f.requested = "/e/run/strata-poly";
+    f.sibling_strata = "/e/run/strata";
+    f.pack_dir = "/c/pro-strata/packs/q38";
+    f.profile = "/e/data/expert-profile.bin";
+    f.expert_cache = "auto";
+    f.mmap_experts = true;
+    return f;
+}
+
+// PROMPIT's line for strata-poly (prompit_engine.ts strataArgs + strataPlan, DECODING Plain) and the Deck app's options
+static const std::vector<std::string> prompit_line = {
+    "--max-context", "16384", "--model", "/m/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf", "--threads", "8",
+    "--no-draft", "--lookup", "0",
+    "--tail-skip", "4", "--prompt-batch", "256", "--stage-mib", "128", "--vram-reserve-mib", "2048", "--window", "2",
+    "--expert-profile", "/home/deck/prompit-deck/strata/profiles/qwen3.6-35b-a3b.txt"};
+
+int main(int argc, char ** argv) {
+    // 1. strata-poly's own model
+    {
+        RouteFacts f = q38();
+        f.arch = "qwen35moe";
+        const Route r = route_engine(f, prompit_line);
+        CHECK(r.error.empty());
+        CHECK(!r.routed && r.poly);
+        CHECK(r.engine == "/e/run/strata-poly");
+        CHECK(r.args == prompit_line);
+        CHECK(r.env.empty() && r.notes.empty());
+        f.arch = "glm5-next";
+        CHECK(route_engine(f, prompit_line).engine == "/e/run/strata-poly");
+        f.arch = "an-architecture-nobody-runs";   // strata-poly refuses it in its own words
+        CHECK(route_engine(f, prompit_line).engine == "/e/run/strata-poly" && route_engine(f, prompit_line).error.empty());
+    }
+    // 2. another engine named: as given
+    {
+        RouteFacts f = q38();
+        f.requested = "/e/run/strata";
+        const std::vector<std::string> a = {"--pack", "/p", "--native", "/m/x.gguf"};
+        const Route r = route_engine(f, a);
+        CHECK(!r.routed && !r.poly && r.engine == "/e/run/strata" && r.args == a);
+        f.requested = "/e/run/strata-poly-old";   // the name decides, not a part of it
+        CHECK(!route_engine(f, a).routed);
+    }
+    // 3. qwen4exp through strata-poly, PROMPIT's line
+    {
+        const Route r = route_engine(q38(), prompit_line);
+        CHECK(r.error.empty());
+        CHECK(r.routed && !r.poly);
+        CHECK(r.engine == "/e/run/strata");
+        const std::vector<std::string> want = {
+            "--max-context", "16384", "--pack", "/c/pro-strata/packs/q38", "--native",
+            "/m/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf", "--kv", "int8", "--spec", "2", "--prefill", "auto",
+            "--expert-profile", "/e/data/expert-profile.bin", "--expert-cache", "auto", "--vram-reserve-mib", "2048",
+            "--mmap-experts", "--suffix-draft", "0"};
+        CHECK(r.args == want);
+        // only options strata knows (generate.cpp's parser refuses any other)
+        const std::set<std::string> strata_knows = {"--max-context", "--pack", "--native", "--kv", "--spec", "--prefill",
+                                                    "--expert-profile", "--expert-cache", "--mmap-experts", "--suffix-draft",
+                                                    "--vram-reserve-mib"};
+        for (const std::string & a : r.args) {
+            if (a.rfind("--", 0) == 0) {
+                CHECK(strata_knows.count(a) == 1);
+            }
+        }
+        CHECK(!has(r.args, "/home/deck/prompit-deck/strata/profiles/qwen3.6-35b-a3b.txt"));
+        CHECK(env_of(r, "STRATA_ROUTE_TAIL_SKIP") == "4");
+        // the file tier's reads are strata's own choice now (auto-setup), never this front end's
+        CHECK(env_of(r, "STRATA_IO_PREFETCH") == "<unset>");
+        CHECK(env_of(r, "STRATA_IO_PF_AHEAD") == "<unset>");
+        CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");   // experts from the disk (3e)
+        CHECK(r.env.size() == 2);
+        for (const char * dropped : {"--threads 8", "--prompt-batch 256", "--stage-mib 128", "--window 2",
+                                     "--expert-profile /home/deck/prompit-deck/strata/profiles/qwen3.6"}) {
+            CHECK(note_has(r, dropped));
+        }
+        CHECK(!note_has(r, "--vram-reserve-mib"));
+        CHECK(note_has(r, "--kv: strata keeps an int8 cache"));
+    }
+    // 3b. the reserve: the options' is passed once; with none, none is (strata's auto-setup chooses it)
+    {
+        RouteFacts f = q38();
+        Route r = route_engine(f, prompit_line);
+        auto at = std::find(r.args.begin(), r.args.end(), "--vram-reserve-mib");
+        CHECK(at != r.args.end() && at + 1 != r.args.end() && *(at + 1) == "2048");
+        CHECK(std::count(r.args.begin(), r.args.end(), "--vram-reserve-mib") == 1);
+        const std::vector<std::string> bare = {"--max-context", "16384", "--model", "/m/x.gguf"};
+        r = route_engine(f, bare);
+        CHECK(!has(r.args, "--vram-reserve-mib"));
+    }
+    // 3c. --cache-bias is strata's STRATA_ROUTE_PRIOR (16 November 2026), checked here since strata reads it with atof;
+    //     0 sets nothing, and the line without it sets no prior
+    {
+        std::vector<std::string> a = {"--max-context", "4096", "--model", "/m/x.gguf", "--cache-bias", "0.5"};
+        Route r = route_engine(q38(), a);
+        CHECK(r.error.empty() && env_of(r, "STRATA_ROUTE_PRIOR") == "0.5" && !has(r.args, "--cache-bias") && !has(r.args, "0.5"));
+        CHECK(note_has(r, "STRATA_ROUTE_PRIOR=0.5") && !note_has(r, "not passed to strata"));
+        a[5] = "0";
+        r = route_engine(q38(), a);
+        CHECK(r.error.empty() && env_of(r, "STRATA_ROUTE_PRIOR") == "<unset>");
+        for (const char * bad : {"-1", "17", "abc", "0.5x", "nan"}) {
+            a[5] = bad;
+            r = route_engine(q38(), a);
+            CHECK(!r.error.empty() && r.error.find("--cache-bias") != std::string::npos);
+        }
+        CHECK(env_of(route_engine(q38(), prompit_line), "STRATA_ROUTE_PRIOR") == "<unset>");
+        // strata-poly's own models get the flag as it is (nothing is routed)
+        RouteFacts p = q38();
+        p.arch = "qwen35moe";
+        a[5] = "0.5";
+        r = route_engine(p, a);
+        CHECK(!r.routed && r.args == a && r.env.empty());
+    }
+    // 3d. a projector given to the front end starts `strata` with --vision (16 November 2026); none, none; a model
+    //     strata-poly runs keeps its options as they are
+    {
+        RouteFacts v = q38();
+        v.vision = true;
+        Route r = route_engine(v, prompit_line);
+        CHECK(r.error.empty() && r.routed && std::count(r.args.begin(), r.args.end(), std::string("--vision")) == 1);
+        CHECK(note_has(r, "--vision"));
+        r = route_engine(q38(), prompit_line);
+        CHECK(!has(r.args, "--vision") && !note_has(r, "--vision"));
+        v.arch = "qwen35moe";
+        r = route_engine(v, prompit_line);
+        CHECK(!r.routed && r.args == prompit_line);
+    }
+    // 3e. experts read from the disk: a prompt chunk under 16,384 tokens reads only the experts its tokens use
+    //     (STRATA_PREFILL_STREAM_MIN, 17 November 2026); experts in RAM keep strata's own 1,024; a value already in the
+    //     environment (even empty) is kept and said; a model strata-poly runs is untouched
+    {
+        Route r = route_engine(q38(), prompit_line);
+        CHECK(r.error.empty() && env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");
+        CHECK(note_has(r, "STRATA_PREFILL_STREAM_MIN=16384") && note_has(r, "read from the disk"));
+        RouteFacts ram = q38();
+        ram.mmap_experts = false;
+        r = route_engine(ram, prompit_line);
+        CHECK(r.error.empty() && env_of(r, "STRATA_PREFILL_STREAM_MIN") == "<unset>" && !note_has(r, "STREAM_MIN"));
+        for (const char * given : {"8192", ""}) {
+            RouteFacts s = q38();
+            s.stream_min_set = true;
+            s.stream_min_env = given;
+            r = route_engine(s, prompit_line);
+            CHECK(r.error.empty() && env_of(r, "STRATA_PREFILL_STREAM_MIN") == "<unset>");
+            CHECK(note_has(r, std::string("STRATA_PREFILL_STREAM_MIN=") + given + ": as set"));
+        }
+        RouteFacts p = q38();
+        p.arch = "qwen35moe";
+        r = route_engine(p, prompit_line);
+        CHECK(!r.routed && r.env.empty() && !note_has(r, "STREAM_MIN"));
+    }
+    // 4. --kv
+    {
+        std::vector<std::string> a = {"--max-context", "4096", "--model", "/m/x.gguf", "--kv", "q8_0"};
+        Route r = route_engine(q38(), a);
+        CHECK(r.error.empty() && has(r.args, "int8") && !has(r.args, "q8_0") && note_has(r, "--kv q8_0 is strata's --kv int8"));
+        a[5] = "fp16";
+        r = route_engine(q38(), a);
+        CHECK(r.error.empty() && has(r.args, "fp16") && !has(r.args, "int8"));
+        // q4_0 (and its short name) and k8v4 are strata's own: passed as its --kv, each said
+        const auto kv_of = [](const Route & x) {
+            const auto it = std::find(x.args.begin(), x.args.end(), "--kv");
+            return it != x.args.end() && it + 1 != x.args.end() ? *(it + 1) : std::string("<none>");
+        };
+        a[5] = "q4_0";
+        r = route_engine(q38(), a);
+        CHECK(r.error.empty() && kv_of(r) == "q4_0" && note_has(r, "--kv q4_0: strata keeps keys and values"));
+        CHECK(std::count(r.args.begin(), r.args.end(), "--kv") == 1);
+        a[5] = "q4";
+        r = route_engine(q38(), a);
+        CHECK(r.error.empty() && kv_of(r) == "q4_0" && note_has(r, "--kv q4 is strata's --kv q4_0"));
+        a[5] = "k8v4";
+        r = route_engine(q38(), a);
+        CHECK(r.error.empty() && kv_of(r) == "k8v4" && note_has(r, "one scale per 64 values"));
+        // anything else is still refused, naming what strata keeps
+        for (const char * bad : {"q4_1", "int8k", "q8_0/q4_0", "Q4_0"}) {
+            a[5] = bad;
+            r = route_engine(q38(), a);
+            CHECK(!r.error.empty() && r.error.find("q4_0 or k8v4") != std::string::npos);
+        }
+    }
+    // 5. no strata beside it
+    {
+        RouteFacts f = q38();
+        f.sibling_strata.clear();
+        const Route r = route_engine(f, prompit_line);
+        CHECK(!r.error.empty() && r.error.find("/e/run") != std::string::npos && r.error.find("qwen4exp") != std::string::npos);
+    }
+    // 6. the experts in RAM; not Linux
+    {
+        RouteFacts f = q38();
+        f.mmap_experts = false;
+        Route r = route_engine(f, prompit_line);
+        CHECK(!has(r.args, "--mmap-experts") && env_of(r, "STRATA_IO_PREFETCH") == "<unset>");
+        f = q38();
+        r = route_engine(f, prompit_line);
+        CHECK(has(r.args, "--mmap-experts") && env_of(r, "STRATA_IO_PREFETCH") == "<unset>");
+    }
+    // 7. guessing
+    {
+        const std::vector<std::string> a = {"--max-context", "4096", "--model", "/m/x.gguf", "--lookup", "3",
+                                            "--draft-model", "/m/mtp.gguf"};
+        const Route r = route_engine(q38(), a);
+        CHECK(r.error.empty() && !has(r.args, "--suffix-draft") && !has(r.args, "/m/mtp.gguf") && !has(r.args, "--mtp"));
+        CHECK(note_has(r, "--lookup 3") && note_has(r, "--draft-model /m/mtp.gguf"));
+        // a flag last, with no value after it; --no-draft alone (strata-poly: no MTP, repeats kept) keeps strata's
+        // repeats, and only --lookup 0 turns them off
+        const Route e = route_engine(q38(), {"--max-context", "4096", "--no-draft"});
+        CHECK(e.error.empty() && !has(e.args, "--suffix-draft") && note_has(e, "--no-draft"));
+        const Route p = route_engine(q38(), {"--max-context", "4096", "--lookup", "0"});
+        CHECK(p.error.empty() && has(p.args, "--suffix-draft"));
+    }
+    // 10. the MTP draft layer
+    {
+        RouteFacts f = q38();
+        f.mtp_dir = "/c/pro-strata/mtp/mtp-Qwen3.8-0a1b2c3d";
+        const std::vector<std::string> a = {"--max-context", "32768", "--model", "/m/x.gguf", "--draft-model", "/m/mtp.gguf",
+                                            "--vram-reserve-mib", "1024"};
+        const Route r = route_engine(f, a);
+        const auto at = std::find(r.args.begin(), r.args.end(), "--mtp");
+        CHECK(r.error.empty() && at != r.args.end() && at + 1 != r.args.end() && *(at + 1) == f.mtp_dir);
+        const auto hn = std::find(r.args.begin(), r.args.end(), "--mtp-hnorm");
+        CHECK(hn != r.args.end() && hn + 1 != r.args.end() && *(hn + 1) == "stream");
+        CHECK(!has(r.args, "/m/mtp.gguf") && !has(r.args, "--draft-model") && note_has(r, "strata's MTP draft layer"));
+        CHECK(has(r.args, "--spec") && !has(r.args, "--suffix-draft"));   // repeats stay on beside it
+        // the verify window: 3 and --spec-min-p 0.5 with the draft layer, 2 and no --spec-min-p without it
+        const auto after = [](const std::vector<std::string> & v, const char * flag) {
+            const auto it = std::find(v.begin(), v.end(), flag);
+            return it != v.end() && it + 1 != v.end() ? *(it + 1) : std::string("(none)");
+        };
+        CHECK(after(r.args, "--spec") == "3" && after(r.args, "--spec-min-p") == "0.5");
+        CHECK(std::count(r.args.begin(), r.args.end(), "--spec") == 1);
+        // --no-draft turns it off, before or after --draft-model
+        std::vector<std::string> off = a;
+        off.push_back("--no-draft");
+        const Route o1 = route_engine(f, off);
+        CHECK(o1.error.empty() && !has(o1.args, "--mtp") && !has(o1.args, "--mtp-hnorm") && note_has(o1, "--no-draft turns"));
+        off = a;
+        off.insert(off.begin(), "--no-draft");
+        const Route o2 = route_engine(f, off);
+        CHECK(o2.error.empty() && !has(o2.args, "--mtp") && note_has(o2, "--no-draft turns"));
+        // no --draft-model: no draft layer, whatever the facts hold
+        const Route n = route_engine(f, {"--max-context", "4096"});
+        CHECK(n.error.empty() && !has(n.args, "--mtp"));
+        // a file not used: why, and no --mtp
+        RouteFacts w = q38();
+        w.mtp_why = "/m/mtp.gguf is not a draft layer for this model";
+        const Route nw = route_engine(w, a);
+        CHECK(nw.error.empty() && !has(nw.args, "--mtp") && note_has(nw, "not a draft layer for this model") &&
+              note_has(nw, "repeats only"));
+        // PROMPIT's line (DECODING Plain: --no-draft --lookup 0) has none
+        const Route pl = route_engine(f, prompit_line);
+        CHECK(pl.error.empty() && !has(pl.args, "--mtp"));
+        for (const Route * x : {&o1, &o2, &n, &nw, &pl}) {
+            CHECK(after(x->args, "--spec") == "2" && !has(x->args, "--spec-min-p"));
+        }
+    }
+    // 8, 9: files, in a scratch folder
+    const std::string dir = argc > 1 ? argv[1] : "/tmp/pro-strata-route-test";
+    ::mkdir(dir.c_str(), 0755);
+    {
+        const std::vector<ShardStamp> s = {{"a-00001-of-00002.gguf", 10, 7}, {"a-00002-of-00002.gguf", 20, 8}};
+        const std::string t = stamp_text(s);
+        CHECK(t == "pro-strata pack source v1\nshard a-00001-of-00002.gguf 10 7\nshard a-00002-of-00002.gguf 20 8\n");
+        std::remove((dir + "/pack-source.txt").c_str());
+        std::remove((dir + "/native_experts.txt").c_str());
+        std::string err;
+        CHECK(!pack_ready(dir, s));
+        CHECK(write_file_atomic(dir + "/pack-source.txt", t, err));
+        CHECK(!pack_ready(dir, s));                                   // no last file yet
+        CHECK(write_file_atomic(dir + "/native_experts.txt", "", err));
+        CHECK(!pack_ready(dir, s));                                   // an empty one is not a pack
+        CHECK(write_file_atomic(dir + "/native_experts.txt", "# x\n0 1 2\n", err));
+        CHECK(pack_ready(dir, s));
+        std::vector<ShardStamp> moved = s;
+        moved[1].size = 21;                                           // a shard replaced: made again
+        CHECK(!pack_ready(dir, moved));
+        moved = s;
+        moved[0].mtime_ns = 9;
+        CHECK(!pack_ready(dir, moved));
+        CHECK(!pack_ready(dir, {s[0]}));                              // a shard fewer
+        // 10. the draft layer's files: ready only with dense.txt (strata-mtp's last) and this file's stamp
+        const std::vector<ShardStamp> m = {{"mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf", 2786204800ULL, 5}};
+        std::remove((dir + "/mtp-source.txt").c_str());
+        std::remove((dir + "/dense.txt").c_str());
+        CHECK(!mtp_ready(dir, m));
+        CHECK(write_file_atomic(dir + "/mtp-source.txt", stamp_text(m), err));
+        CHECK(!mtp_ready(dir, m));                                    // no dense.txt yet
+        CHECK(write_file_atomic(dir + "/dense.txt", "fc_embedding.weight q8_0 2560 2560 0 6963200\n", err));
+        CHECK(mtp_ready(dir, m));
+        std::vector<ShardStamp> m2 = m;
+        m2[0].mtime_ns = 6;                                           // the file replaced: made again
+        CHECK(!mtp_ready(dir, m2));
+        CHECK(!pack_ready(dir, m));                                   // and a draft layer is not a pack
+    }
+    {
+        std::string err;
+        const std::string p = dir + "/plain.bin";
+        CHECK(write_plain_profile(p, 48, 512, err));
+        CHECK(profile_fits(p, 48, 512));
+        CHECK(!profile_fits(p, 40, 256));
+        CHECK(!profile_fits(p, 48, 256));
+        CHECK(!profile_fits(dir + "/no-such-profile.bin", 48, 512));
+        std::string b;
+        CHECK(read_file(p, b));
+        const size_t n = 48 * 512;
+        CHECK(b.size() == 4 + 20 + n * 4 + n * 4);
+        CHECK(b.compare(0, 4, "STRP") == 0);
+        uint32_t hdr[5];
+        std::memcpy(hdr, b.data() + 4, sizeof hdr);
+        CHECK(hdr[0] == 1 && hdr[1] == 48 && hdr[2] == 512 && hdr[3] == n && hdr[4] == n);
+        bool pairs_ok = true, table_ok = true;
+        std::vector<int> seen(n, 0);
+        for (size_t r = 0; r < n; ++r) {
+            uint16_t le[2];
+            std::memcpy(le, b.data() + 24 + r * 4, 4);
+            if (le[0] != r % 48 || le[1] != r / 48) {
+                pairs_ok = false;
+            }
+            int32_t rank;
+            std::memcpy(&rank, b.data() + 24 + n * 4 + ((size_t) le[0] * 512 + le[1]) * 4, 4);
+            if (rank != (int32_t) r) {
+                table_ok = false;
+            }
+            ++seen[(size_t) le[0] * 512 + le[1]];
+        }
+        CHECK(pairs_ok);
+        CHECK(table_ok);
+        CHECK(std::all_of(seen.begin(), seen.end(), [](int c) { return c == 1; }));   // every pair once
+        CHECK(write_file_atomic(dir + "/bad.bin", "STRQ" + std::string(20, '\0'), err));
+        CHECK(!profile_fits(dir + "/bad.bin", 0, 0));
+        CHECK(!write_plain_profile(dir + "/big.bin", 70000, 2, err));
+    }
+    std::printf("route_test: %d checks, %d failed\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}

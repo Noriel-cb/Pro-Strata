@@ -1,0 +1,496 @@
+# Contributors
+
+Pro-Strata stands on the work of everyone below. The names come from the public git histories of the projects it is
+built from, as authors or as `Co-authored-by` lines, read on 9 November 2026. They are listed as each person wrote
+their own name there. If your name is missing or wrong, or you would rather not be listed, tell the maintainer and it
+will be fixed.
+
+Bots and AI assistants named in those histories are not people and are not listed here; see
+[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).
+
+## Pro-Strata
+
+- Noriel C. B. (maintainer)
+- Claude (Anthropic), AI assistant: most of Pro-Strata's own changes were written with Claude, and its commits say so
+  with a `Co-Authored-By` line.
+
+## UnbiasedStrata
+
+From https://github.com/robertkarl/UnbiasedStrata, the history Pro-Strata continues (to commit `ff19037a`).
+
+- Robert Karl
+
+## Strata and PolyStrata
+
+From https://github.com/Niko1221/Strata (to tag `v0.2.4`) and https://github.com/simplexai-labs/PolyStrata, formerly
+VecSzn/PolyStrata (to tag `v0.1.45-poly.8`, commit `4de79331`, which Pro-Strata merged; UnbiasedStrata imported
+`v0.1.45-poly.1`). 394 names.
+
+- 0FL01
+- 0rand
+- 1314521gjy
+- 1872183316
+- 2jztricks
+- 30crows
+- 4EverBuilder
+- aangelinsf
+- Abhinand B
+- abienias97
+- AcckiyGerman
+- acrogenesis
+- adambenhassen
+- adonizm
+- Akido
+- alanthinker
+- aleesposito85
+- Alekperov Fuad
+- Alex Gorevski
+- Alex Sadleir
+- alexdns1
+- AlexisCarbonell
+- Alfir
+- Ambolio
+- Amir Guindehi
+- Amit Tsur
+- Andrey Bash
+- Andy
+- Andy Slater
+- Aníbal Muñoz Calero
+- Anon
+- apollo-mg
+- Apposite245
+- architectds
+- Arthur031221
+- ATIVX928
+- avarakin
+- Avicennasis
+- Baptiste Rajaut
+- benchman-ai
+- Benjamin Larsson
+- benoit lange
+- beplee
+- berkkarahan
+- BGonnermann
+- Big Leak
+- blange48
+- BlitzenCats
+- BlueKingMuch
+- BonifacioCalindoro
+- Bortlesboat
+- bossman
+- Breno Perucchi
+- brenoperucchi
+- bsorensen110
+- bsvinay
+- btc1000w
+- btechnet
+- bulhenvaster
+- bytethecookie
+- c3c
+- Cass
+- CC-David-CC
+- cezartolvai
+- Chanyeong Lim
+- chaog992
+- Chen Bao
+- Chen Cheng
+- Christoph Wübbels
+- christopherrobertbrooks-tech
+- Chromadera
+- cipgysmo
+- Coby Tamayo
+- code-martin
+- Constantin
+- constantindjonkam
+- cpacsm75
+- crazyaimachine
+- crobe201
+- ctr-137
+- CurtisThe
+- CYoung83
+- Daehun
+- Daerdaal
+- Daniel Spitzer
+- Danny Werner
+- David
+- Demetree Kallergis
+- Denis Chirkov
+- Destrayon
+- Developer
+- did-technomancer
+- Dimitri Vasdekis
+- Dmitry
+- Dmitry-B
+- Donald Chen
+- doplxyz
+- dsh
+- duncanmcqueen
+- dvasdekis
+- eadra
+- Eddoursul
+- efeisot
+- Efs-O
+- elanonimo832
+- Eli Elgaev
+- Elias Klughammer
+- Emile 'iMil' Heitor
+- Ender KUŞ
+- engharat
+- Enky
+- Ersen Sari
+- Ethan
+- Evan
+- Evan Lightcap
+- fioruccione
+- firetussin
+- Francesco Albano
+- Fringe210
+- fukc-gihtub
+- g0
+- G0-0000
+- Gabe Ortiz
+- Gabriel Popa
+- GioStrives
+- Go
+- Go Kudo
+- GodrezJr2
+- Gopi
+- gopinath87607
+- GPF
+- GRAB Racem
+- gravitomagnetic
+- Guillaume PUTIER
+- gun-powder
+- Hardin22
+- HarukiOtaku
+- Hasegawa Takuya
+- hash13
+- havok2-htwo
+- Hazelhof
+- Hcl192088
+- Hendrik Polczynski
+- hokar3361
+- homeofe
+- Hozák Martin
+- Hugua700
+- Hulk
+- hulkbig
+- imaginitivename
+- imanu
+- imanu86
+- InB4DevOps
+- isoux35
+- isshin
+- Ivan Tuzhilkin
+- Jakub Luwierski
+- jase100k
+- JeanP00l
+- Jeremiah Ritchey
+- Jesus Gulfo
+- Jim Routh
+- jintakhan
+- jkir4n
+- jkuepker
+- JLSoftwareRL
+- Joe-Huber
+- joeyjoe02
+- johnpi
+- jollyroger1480
+- Jonas Manuel
+- Joost R.
+- jordicor
+- Joseph Hohertz
+- jramirez-uab
+- Juan Canfield
+- KalAbaddon
+- KarlGrier
+- Károly Sárdi
+- Katsumi Takeuchi
+- kenh0u
+- KevinX8
+- kgmkm
+- Kingdon Barrett
+- Klaus Friedel
+- konijiwa110
+- Konstantinos Korres
+- kossum
+- Krypto-Whitehat
+- ksanislo
+- Kurokosama
+- l33tm4st3r
+- lask3802
+- Laurent
+- Laurent Zuijdwijk
+- lawsirlawsir-png
+- leadgtr7
+- Lech Najdek
+- lechlna000
+- LeGeRyChEeSe
+- Léon Avic Simmons
+- Leon Strong
+- lfontanez
+- libratechw
+- lijieming
+- Lionel Colaso
+- liowald
+- LJYBowser
+- LocalXPU
+- lucapug
+- lukmanfauzie
+- mad9home
+- Magh97
+- ManfredCh
+- Marmaduke Woodman
+- Matt
+- Matthew Hines
+- Maurizio Verde
+- maxfridbe
+- Maxim Mazurok
+- Maxim Shipko
+- maxious
+- medking82
+- mes
+- MEsfits
+- mgeldi
+- midagedev
+- MIDHAT NASHAR
+- midhatn
+- mikicvi
+- MingShi\_
+- mini
+- mirifiuto135-debug
+- Mirtraxxx
+- miskahm
+- Mitsuasa513
+- mkw432
+- mlfather
+- moebear
+- Moge800
+- Moor Wu
+- mw00
+- Nathan Bradley
+- needmorevram
+- nekomario28
+- Nenad Harb-Steric
+- Niko
+- Niko1221
+- noahark
+- noon-at-cgn
+- NoxestNoz
+- nsbradley88
+- nytasuk-commits
+- obiscr
+- Olav Lindekleiv
+- Oleksandr Dovhoselets
+- Oluwabori Olaleye
+- Omar Al-Jadda
+- onionbutties
+- orange
+- Oscar Rojas
+- p3lusa
+- paulhothersall
+- Pc1
+- pertain99
+- pete
+- Phil Bingham
+- phoenixclyde
+- pipeob0
+- Pravesh Khatana
+- pugolini
+- qni-live
+- R6DJO
+- radoslawsz
+- Rafa
+- Rafael Grossi
+- Rafal R@V Prasal
+- RealScaniX
+- Rhonstin
+- Ricardo Ambrogi
+- rkcth
+- robwijnhoven
+- Ron Forrester
+- RubenTorney
+- ruibeikaa
+- rvannos
+- rwkeyes
+- sa
+- saikiran-rs
+- samuelishida
+- SanghunYun
+- Sarah
+- sarashin
+- sarge18
+- sergiywith
+- sergqwer
+- Shawn Jackson
+- shefowl
+- shrisha
+- shrisha108
+- shy
+- siddolo
+- smashdog
+- Sophie Andreikina
+- Soren-ld
+- steve8697
+- Stormace
+- Strata
+- Strata Contributor
+- Strata qwen3.8-flash-next-iq3\_s
+- Strata W
+- Stuart Chapin
+- stuchapin909
+- Sunil Srivatsa
+- Suoriks
+- SuperDistance
+- SuperLee
+- T-Crypt
+- Tanay
+- Tanim Jalal
+- Techannel
+- TheHubUser4860938
+- Thig
+- Thom Hadfield
+- Thomas Weaver
+- Tim Nevits
+- timnevits
+- tmking01
+- Travis Sinclair
+- Trevin
+- Tsury
+- ttio2tech
+- tuandat3019
+- Txgom2
+- uncle daddy
+- unimo-chan
+- Unmaple
+- updalla-apshir
+- usmanliaqat97
+- Vadim Shevchenko
+- vallicgrr
+- VecSzn
+- VEhystrix
+- Vilim Mikic
+- Ville-Pekka Koskinen
+- Vistawizard
+- Vivek Pokale
+- Vladimir
+- Vop3p
+- VykosX
+- W1nge
+- wangmeng
+- Warabii1248
+- Wesleyvdk
+- William Charbonneau Perrier
+- willowmerestudios
+- win10ogod
+- wolffahrer
+- wOvAN
+- xendak
+- Xiaomi2008
+- xjc10
+- xrip
+- xWinIcex
+- xxDoman
+- xyzzing
+- YamineRL
+- Yannick Loth
+- Yasei-no-otoko
+- Yash Raj Pandey
+- yi-sudo
+- yjamil8
+- Yoshiki-Matsuda
+- Your Name
+- Yudhanjaya Wijeratne
+- Yunado
+- Zac Chen
+- Zack
+- Zauberio
+- zeevo
+- zengyishou
+- zeriyoshi
+- Zerschranzer
+- zetlaw
+- zhedang
+- Zhong Uncle
+- zhouxihong1
+- zihaomu
+- zimuhuan-code
+- Ziomd
+- ziphao2010
+- zsariboga
+- Zuraiz Anjum
+- 野生の男
+
+## Project Maya
+
+From https://github.com/mw00/project-maya (to tag `v1.1.26`), the source of the DeepSeek-V4.1 engine in `src/dsv41`
+(see `third_party/project-maya/NOTICE.md`). 63 names.
+
+- 0xedy.eth
+- 0xPreDa
+- Aj \| CodingSalad
+- AjHomelab
+- Alekperov Fuad
+- Amit Tsur
+- Andrew Prock
+- Andy
+- Ben Everman
+- Benjamin Larsson
+- boxwrench
+- Cass
+- chenyb999-zhcn
+- CoolJohn-lab
+- dummerjindabin
+- Elias Klughammer
+- eugenrepp
+- GeneLab
+- gopinath87607
+- GravLabs
+- handmade0octopus
+- Hugo Martiniano
+- Isabella Bosia
+- Jason
+- jerem91150
+- jettoblack
+- jinsoojinsoo
+- Josef Gattermayer
+- Jw88888
+- Ken Sanislo
+- klvnblst
+- lfelici
+- Maciej sorek Loboda
+- Mashiro\_Mawo
+- mgabor
+- Micro-ATP
+- Mile Vukajlovic
+- mrsirg97-rgb
+- mw00
+- needmorevram
+- nenadharbsteric
+- noahark
+- nsaxploit
+- OscarSheng
+- Peasant Smith
+- pepuscz
+- Pietro Mastro
+- pietroMastro92
+- Richard Kuo
+- Rolf Karp
+- ruibeikaa
+- Saatvik Viniak
+- sociolog
+- Somnath Banerjee
+- sorek
+- tanutanu56
+- tctiger
+- Thomas
+- waxinz
+- Xar1c
+- Yudhajit Nag
+- zetlaw
+- zhedang
+
+## ggml and llama.cpp
+
+The `third_party/llama.cpp` submodule and `third_party/ggml` are the work of the ggml authors; their own list is
+`third_party/llama.cpp/AUTHORS` in the submodule.

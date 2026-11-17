@@ -1,0 +1,512 @@
+# Relationship to upstream
+
+## Pro-Strata (from 9 November 2026)
+
+Pro-Strata continues UnbiasedStrata at commit `ff19037a` (robertkarl/UnbiasedStrata `main`). Everything below
+"UnbiasedStrata" is that fork's own record and is unchanged.
+
+**This repository starts with one commit** (17 November 2026): Pro-Strata's tree as it stood then, without the
+history it was developed on. The history of Strata, PolyStrata and UnbiasedStrata, with every author, date and
+message, stays in their own repositories (see Sources below and `ACKNOWLEDGEMENTS.md`); everyone in it is named in
+`CONTRIBUTORS.md`. Every commit hash named in this file, in the records below and in the docs is upstream's, to be
+looked up there. To see Pro-Strata's whole change against upstream, compare this tree with UnbiasedStrata `ff19037a`.
+
+**One folder is not in Pro-Strata although upstream's history has it:** `data/experimental-speed-projection/`, a
+control vector under the Qwen Community License 1.0 (not MIT) that came in with the Strata import. So the upstream
+trees described below as "unmodified" are upstream's trees without that folder.
+
+Pro-Strata's rule is stricter than rule 2 below: **no Python in the tree at all**, along with shell harnesses, installers
+and anything that reaches the network. It is one commit per kind, so each can be reverted alone:
+
+- **No Python:** 105 `.py` files, the harnesses that ran only through them or through shell scripts (`tools/acceptance`,
+  `tools/pod`, `bench/correctness`, `frontend/tests/*.sh` and the Python fake engine), their data
+  (`data/quant_quality`, `bench/profile_corpus.json`, `data/gguf_fingerprints.json`), `ref/`,
+  `tools/requirements.txt` and `tools/hip/build_windows.bat` (a pip and nightly-wheel installer). CMake no longer
+  probes for an interpreter. `iq_parity` builds but is not registered, `isa_guard_check` is gone, and `make test` runs
+  `literals_test` and `picture_cache_test`.
+- **No Intel Arc (SYCL) port:** `sycl/`, its profile and its three documents. `STRATA_ENABLE_SYCL=ON` now stops the
+  configure.
+- **No Apple Metal port:** `metal/`, `docs/MAC.md` and `include/strata/prefill/xmx_moe.hpp`. The core's
+  `STRATA_GPU_METAL` blocks stay, never compiled, so those files stay equal to upstream's.
+- **No non-MIT data and no deployment samples:** `data/experimental-speed-projection/` (Qwen Community License 1.0),
+  `docs/monitoring/` and `tools/windows/enable_large_pages.ps1`.
+- **gfx1033 (Steam Deck):** added to the unvalidated HIP list and the RDNA2 `sdot4` path, plus a section in
+  `docs/AMD_HIP.md`.
+- **Notices:** `LICENSE` gains the PolyStrata, UnbiasedStrata and Pro-Strata copyright lines under Strata's. There are
+  new `ACKNOWLEDGEMENTS.md`, `CONTRIBUTORS.md` and `README.md`, and UnbiasedStrata's README and `PLAN.md` moved to
+  `docs/history/`.
+
+### PolyStrata poly.8 (merged 9 November 2026)
+
+The commit "Import PolyStrata v0.1.45-poly.8 (4de79331) unmodified" is upstream's tag `v0.1.45-poly.8`, commit
+`4de79331b49e553406860470fa3e96b5256e2e50`, every tracked file but the folder removed from this history (above); with
+that folder it had upstream's tree hash (`1e84ec0a`). Its parent is the poly.1 import, so the merge after it compares
+poly.8 with poly.1 and applies only what upstream changed between them.
+Comparing this tree with PolyStrata's `4de79331` shows everything Pro-Strata and UnbiasedStrata do differently from
+poly.8.
+
+How the merge was settled:
+
+- **Engine:** both sides kept. In `src/poly/engine.cpp` the fork's CPU/GPU split on expert misses (#27, `--stage-rows`)
+  and its pointer-table launches for the cached experts (#29, `--mmq-tab`) stay, with poly.8's mixed gate/up layers
+  (`gu_rows`, `up_mul`), its half-sum guard (`scale_rows` after the down launches) and its prompt-use counts added.
+  The pointer-table path stays off for a mixed layer (it multiplies gate and up as one matrix). `src/poly/main.cpp`
+  keeps the fork's three options and adds poly.8's `--stage-read-mib`.
+- **Kept from poly.8:** the new sources (`src/poly`: Flint, Kolibri, `spill`, `stage_copy`, the flash-attention and HIP
+  kernels and their tests; `src/kernels`: the GDN kernel and its provenance record; `include/strata/kernels/gdn_mma*`),
+  `src/poly/fattn_mma.patch` (the record of how llama.cpp's kernel was adapted; nothing applies it at build), and the
+  English documents (`docs/FLINT.md`, `docs/ORNITH.md`, `docs/HOW_IT_WORKS_MODELS.md`, `docs/models/*.md`, three
+  figures). Where they say to run `setup.py` or a Python tool, see `docs/README.md`.
+- **Not taken from poly.8**, by the rules above: its Python (`serve/`, `tools/*.py`), `metal/`, `bench/results/`
+  (community result files), the translated documents, `Dockerfile.rocm`, and every change to a file Pro-Strata had
+  already removed. `LICENSE` and `README.md` stay Pro-Strata's (the PolyStrata line was already in `LICENSE`).
+  `.gitattributes` gains poly.8's line-ending rules for the GDN and flash-attention files only. poly.8's new
+  `STRATA_GPU_METAL` blocks in `src/poly` stay, never compiled, as the core's do.
+
+### Tight memory (`--tight`, 9 and 10 November 2026)
+
+An engine option of Pro-Strata's own: `src/poly/tight.hpp` (the decision and the RAM rule, pure
+arithmetic), `src/poly/tight_test.cpp` (`poly_tight_test`, 26 checks, seen to fail on three deliberate breaks),
+`Engine::settle_tight()` in `src/poly/engine.cpp`, and `--tight auto|on|off` in `src/poly/main.cpp`.
+
+**Why.** On a small card beside RAM that cannot hold the experts the card does not, every default makes the engine
+read from the disk. Measured on the Ubuntu VM: Qwen3.6-35B-A3B UD-Q2_K_XL (9.9 GiB of routed experts), an RTX 3080
+held to about 4 GB (`--vram-reserve-mib 16384`), the engine and front end in a systemd unit with `MemoryMax=10G`, the
+model dropped from the file cache before each run, a warm-up and seven different questions, answers checked:
+
+| Settings (on the 4 GB stand-in) | Tokens/s, seven answers |
+| --- | --- |
+| every default | 4.7-7.0 |
+| every expert mapped (`--ram-experts-mib -1`), guesses on | 1.9-7.1 |
+| mapped, `--window 1` (swaps on) | 3.8-14 |
+| mapped, `--expert-swaps 0` (guesses and draft on) | 6-21 |
+| mapped, `--expert-swaps 0 --no-draft` (guess window on) | 19-32 |
+| mapped, `--window 1 --expert-swaps 0` | 34-39 |
+| mapped, guesses off, `--expert-swaps 8`, small buffers | 3.6-15 |
+| mapped, guesses off, swaps 0, `--prompt-batch 256 --stage-mib 128` | 36-42 |
+| the same with the default RAM budget (free less 4 GiB) | 10-18 |
+| the same with a budget of free less 1 GiB | 20-39 |
+| at `MemoryMax=8G` (8.2 GiB of experts outside VRAM, 7.7 free): mapped | 1.5-3 |
+| at 8G: the default budget (free less 4 GiB) | 5-7.6 |
+| at 8G: a budget of free less 1 GiB | 9-19 once; the next time (6890 MiB) killed by systemd-oomd in the warm-up |
+| at 8G: a budget of free less 1.5 GiB (6300 MiB), twice | 9.7-18.0, 9.6-18.0 |
+| at 8G: a budget of free less 2 GiB (5800 MiB), twice | 7.4-13.2, 8.2-13.4 |
+| mapped at 10G, about 0.9 GiB to spare | 34.8-39.8 |
+| mapped at 9.5G, about 0.4 GiB to spare | 21.8-38.1 |
+| mapped at 9G, about 0.1 GiB short | 8.0-20.2 |
+
+Prompt lookup and the prompt cache's checkpoints (6 or 0) made no difference. After a 5,531-token prompt the answer
+came at 17 tokens/s with the default buffers and 30 with the small ones, the prompt read at 291 and 283 tokens/s (the
+second run may have found a warmer file cache). The default staging buffer borrows up to 2 GiB from the expert cache
+while a prompt is read, which on a 4 GB card is the whole cache, given back by reading it in again. Mapping every
+expert at `MemoryMax=7G` hung the VM, which came back after a restart: that is the failure the RAM rule keeps out.
+The spare RAM at 9.5G and 9G is worked out from the 10G runs, which printed 9.1 to 9.6 GiB free; it moves by about
+0.4 GiB from run to run with what the file cache holds. A budget is held memory, and the process ran 1.3 to 1.7 GiB
+above it (the journal's peaks), which is why 1 GiB beside a budget was too little; mapped experts are file cache,
+which gives way, so mapping needs less to spare. Every 8G run peaked at the cap with about 1 GiB of swap (the unit
+allows 2), the 2 GiB budget included; none of those was killed.
+
+**What it does.** Under tight memory, for each option the command line did not give: `--window 1`, `--expert-swaps
+0`, `--prompt-batch 256`, `--stage-mib 128` with no read-widening, and for the experts outside VRAM: all of them mapped
+when they fit in free RAM with 0.5 GiB to spare, else a budget of what is free less 2 GiB (upstream: 4 and 4).
+`auto`, the default, turns it on before the load for one discrete card that would hold less than half of the routed
+experts, beside RAM in which the rest do not fit with upstream's 4 GiB to spare; never for an integrated GPU (the
+Steam Deck's experts in "VRAM" are in its RAM) or a split. The estimate is cautious (it counts a 1,024-token batch's
+scratch): 0.4 GiB of experts on the stand-in's card where the load put 1.6. Without it every default is upstream's,
+and `--tight off` keeps them always. With no swaps the cached experts stay the load's choice; an `--expert-profile`
+from earlier runs makes that the most used.
+
+**Checked (10 November, the built engine, no tight options given).** At 10G auto turned it on and mapped every
+expert (9.6 GiB free): 36.8-41.4 tokens/s. At 8G, twice: a budget of 5866 and 5865 MiB, 7.4-14.7 and 8.5-14.5,
+not killed. The front end's 13 checks at 4 GB: all pass (a 5,531-token prompt read at 291 tokens/s, the answer
+after it at 13; 23 on the first try and 30 in the table's run, so that one moves a lot). The whole card: no tight line, all 13 pass, 199-208 tokens/s as before. The first try of this,
+with 1 GiB beside a budget, is the oomd kill in the table. Not run: the GTX 1650 with 12 GB itself, Windows, and
+a discrete AMD card.
+
+**On the Steam Deck (10 November, ROCm 10.2, gfx1033).** No HIP build of `strata-poly` had compiled: the
+`STRATA_BLOCKING_SYNC` block that came with UnbiasedStrata's main uses `cudaSetDeviceFlags` and
+`cudaDeviceScheduleBlockingSync`, which `include/strata/hip_compat/cuda_runtime.h` (the header that build reads) did
+not map; the commit "HIP: map cudaSetDeviceFlags and cudaDeviceScheduleBlockingSync" maps them. Then:
+- HIP reports the GPU integrated (property and attribute both 1), so auto stays off. Nine loads had no tight line.
+- The GPU tests: 61 pass, 8 skipped, `ple_parity` fails, as on the Deck's earlier engine (PolyStrata poly.1 with the
+  fork's commits) and on poly.8.
+- With the experts held still, all three gave the same 134-word answer to a 4,446-token prompt.
+- Q2_K_XL at 32k with the operator's options, two rounds, against the Deck's earlier engine: a 4,446-token prompt read
+  at 96-103 tokens/s against 63-65; a 23,066-token one at 78 against 72-73. The answers after them were at 12.0-13.3
+  against 10.4-11.4, and at 8.4-9.9 against 9.4-9.5. Short answers: 12.7-18.1 against 5.3-13.7. poly.8 measured with
+  this front end ran level with Pro-Strata.
+
+The C++ tools stay, with the files they read: `tools/qwen35`'s two llama.cpp dump programs with their prompts and
+pictures, `tools/hip`'s tuners and tables, `tools/vision`, `tools/trellis`, `bench/micro` and the gfx906 probe. The
+DeepSeek-V4.1 engine stays.
+
+### Speed line and read-ahead (12 November 2026)
+
+- **Front end: a speed line once a second** while a request runs, in llama-server's own words (`slot print_timing:
+  ... prompt processing, n_tokens = ..., progress = ...` while the prompt is read, `n_gen = ..., tg = ... t/s,
+  tg_3s = ... t/s` while the answer is written; `frontend/strata_context.cpp`). The first second or two of a request
+  can print `n_tokens = 0`, before the engine has reported. Checked on the Steam Deck (101 reading and 44 writing
+  lines about a second apart) and on the RTX 3080.
+- **strata-poly: `STRATA_WILLNEED`**, off unless set. Bit 1 asks the kernel to read ahead the pages `touch_pages()`
+  touches; bit 2 for the mapped experts a call computes on the CPU and those an upload copies to the GPU. On the
+  Steam Deck (Qwen3.6-35B-A3B UD-IQ3_XXS, three rounds each) it changed nothing measurable: 13.42 tokens/s off, 13.40,
+  13.83 and 13.69 with 1, 2 and 3; greedy answers were the same with it off and on 3. One run on the RTX 3080 held to
+  4 GB beside short RAM, under heavy memory pressure, read a long prompt at 145 tokens/s against 99.7 and answered at
+  7.7 against 0.9 with 3; not repeated. It stays off.
+
+### Qwen3.8 from a GGUF: `strata-pack`, and one engine for every model (13 November 2026)
+
+- **`strata-pack`** (`include/strata/artifact/pack.hpp`, `src/artifact/pack_main.cpp`): upstream's `tools/iq_pack.py`
+  in C++. It makes the pack `strata` reads (`index.txt`, `dense.bin`, `native_experts.txt`, `conversions.json`,
+  `compat-bf16.json`) from a Qwen3.8-Flash-Next GGUF's shards. Ported: the standalone pack and `--compat-bf16`,
+  dequantizing Q8_0 only. Refused with a message: `--base`, `--experts-bin`, NVFP4 and the other quantization types.
+  It writes no tokenizer folder. `pack_test` (54 checks: its rounding against independent searches, every form path,
+  a three-shard model in miniature read back with the engine's own index format, its refusals) and `pack_layout_test`
+  (60 checks, built with ggml: Q8_0, BF16 and F16 bit-exact against ggml, and the engine's own `expert_layout_load`
+  reading the result). Three deliberate breaks were each caught. On the Steam Deck it packs Unsloth's UD-IQ3_XXS
+  (83.6 GB in four shards) in 9 s into 1.4 GB, and `strata` answers right from it.
+- **The front end picks the engine from the model's header** (`frontend/engine_route.hpp`, `frontend/main.cpp`).
+  Given `strata-poly` and a `qwen4exp` model, it starts the `strata` in the same folder. First it makes the pack when
+  it is missing or was made from other files (in `~/.cache/pro-strata/packs/<model>-<hash of its path>`, stamped
+  with each shard's name, size and time), takes the expert profile of the model's shape from `data/` (else writes a
+  plain one), and translates strata-poly's options by name, saying which ones it leaves out. Every other model starts
+  as before. `route_test` (76 checks, run by `make test`) holds the translation, the stamp and the profiles; its
+  `--no-draft` check was seen to fail against the router before that fix.
+- **The engine ends with its front end** (`PR_SET_PDEATHSIG`, `frontend/engine.hpp`, Linux). A front end killed while
+  its model loads cannot stop its engine, and a caller that looks for the engine by the name it started
+  (`strata-poly`) would miss a `strata`. Killed 1 s into a load, `strata` lived 7.8 s more without it and 66 ms with
+  it.
+- **Qwen3.6 through the new front end** (Steam Deck, three interleaved loads against the earlier build): no
+  difference shown. Each build also differs from itself between runs on two of four greedy questions (the CPU share
+  of expert misses depends on the free memory at start), so the comparison is by variants and speeds, not bytes.
+- Measured runs on the Steam Deck: [docs/models/qwen38.md](docs/models/qwen38.md#pro-strata-on-a-small-machine).
+
+### Qwen3.8's MTP draft layer from a GGUF: `strata-mtp` (13 November 2026)
+
+- **`strata-mtp`** (`include/strata/artifact/mtp_rt.hpp`, `src/artifact/mtp_main.cpp`): upstream's
+  `tools/mtp_pack.py` (the Q2_0 expert quantizer, its scale searched per 64 values) and `tools/mtp_rt.py` (the
+  layout: `dense.txt`, `dense.bin`, `experts.bin`) in C++. Upstream made the files from the BF16 checkpoint that
+  `tools/mtp_fetch.py` downloaded; this reads a GGUF of the layer (Unsloth's `mtp-Qwen3.8-Flash-Next-*.gguf`:
+  `qwen4exp`, `nextn_predict_layers` 1, the layer as the last block), dequantizes every tensor (F32, F16, BF16, Q4_0,
+  Q5_0, Q5_1, Q8_0, Q3_K to Q6_K, IQ4_NL, IQ4_XS, Q2_0) and writes it as upstream wrote the checkpoint's: experts
+  Q2_0, attention, fc and shared expert Q8_0 (ggml's reference rounding), hyper-connections and routers BF16, norms
+  F32. Each file is written under a temporary name and renamed, `dense.txt` last; a folder that already holds them is
+  refused. Unsloth's Q4_K_M layer (2.8 GB) becomes 822 MB in 26 s on the Steam Deck, the same bytes on every run.
+- **Three choices a GGUF forces, decided by acceptance** (Steam Deck, greedy, `--spec 2`, repeats off, three
+  prompts): eh_proj's halves embedding first (hidden first: 0 of 159 guesses accepted, in all four combinations);
+  the pre-fc norms as stored, since llama.cpp's converter already added 1 (59/92/82% against 52/83/78% with
+  `--prefc-plus-one`); `--mtp-hnorm stream` (70/94/87% against pooled's 59/92/82%). The first two are options of
+  `strata-mtp` with these defaults.
+- **Tests.** `mtp_test` (48 checks: Q2_0 against an independent search including its ties, NaN and infinity
+  refused; Q8_0 against hand-made ties; the expert blob's layout read back; a whole layer in miniature with its
+  offsets, kinds and stamp, and its refusals: an existing folder, another architecture, a missing tensor, NaN in
+  three paths, a wrong shape, a bad vocabulary). `mtp_layout_test` (62 checks, built with ggml and the CPU expert
+  kernel: every dequantizer bit for bit against ggml's own `to_float`, Q8_0 against `quantize_row_q8_0_ref`, and
+  `s2_expert_scalar` run on a blob of the real geometry against a double reference, rel 9.4e-7, with gate and up
+  swapped 0.78). The kernel check runs in a child process: on the Steam Deck the kernel's AVX-512 code stops it with
+  an illegal instruction, and the test says NOT RUN there; it ran on the VM. Ten deliberate breaks of the converter
+  were each caught.
+- **The front end makes and passes the layer** (`frontend/main.cpp`, `frontend/engine_route.hpp`): with
+  `--draft-model` naming a one-file `qwen4exp` GGUF, it makes the files with `strata-mtp` in
+  `~/.cache/pro-strata/mtp/<file>-<hash>` the first time (stamped with the file's name, size and time, made again when
+  it changes) and passes `--mtp <dir> --mtp-hnorm stream`. Only a named file is used; `--no-draft`, before or after
+  it, turns it off; a file that is not a draft layer is named with the reason. No draft vocabulary: the subset head
+  (217 MiB) was as fast or slower than the model's own (3 MiB) with the cache it left (docs/models/qwen38.md). An
+  earlier build of this change looked for `data/draft_vocab.bin` with the execute-permission check meant for programs
+  and never found it; the first end-to-end run on the Deck showed it (a 3 MiB head where 217 was expected).
+  `route_test` has 92 checks; five breaks of the new rules were each caught.
+- **`strata` stops at no expert-cache slot on a GPU that shares system memory** (`src/program/generate.cpp`).
+  Upstream's comment says the start stops when the auto-sized cache gets no slot; the code printed what makes room
+  and went on, and with nothing to borrow the prompt path allocated its own buffers on top of the reserve. On the
+  Steam Deck (the draft layer, a 3,072 MiB reserve) that took the GPU memory to within 140 MiB of its 8 GiB limit
+  within 11 s, seven loads of eight. It now stops there when the device reports `integrated`; a card with its own
+  memory goes on as before (#85 runs that way on a full 8 GB card; that branch has not been run since the change).
+  Measured after: the 2,048 MiB reserve with the subset head (0 slots) stopped in 41 s at
+  6,254 MiB; 3 slots (the full head at 2,048) ran, at most 7,161 MiB through a 2,513-token prompt.
+- **Speed** (Steam Deck, UD-IQ3_XXS, 32K): with a 1,024 MiB reserve, 4.08-4.15, 3.57-3.59 and 3.58-3.59 tokens/s
+  on three greedy questions against 3.44-3.76, 2.79-2.90 and 3.08-3.09 without the layer at the app's 2,048,
+  74-94% of its guesses accepted, the GPU memory at most 7,368 MiB (6,345 without). A 29,342-token prompt: read at
+  17.5 tokens/s and answered at 3.06 with the layer (768-token prompt chunks), against 13.4 and 2.74 without it at
+  the app's reserve (512-token chunks), at most 7,382 and 6,359 MiB. The router as committed was run end to end
+  through the line PROMPIT builds with `--draft-model` added: the files made again without the vocabulary, the
+  same bytes as by hand, and reused on the next start.
+
+### Set up by the engine, a wider MTP window, the head lent for long prompts only (14 November 2026)
+
+- **The front end passes a three-token verify window with the MTP layer** (`--spec 3 --spec-min-p 0.5`;
+  `frontend/engine_route.hpp`); without the layer it stays 2. Every guess is still checked by the model.
+- **`--prefill-head-alias` takes `--short-read N`** (`src/program/generate.cpp`): a request whose fresh part is N
+  tokens or fewer (64 unless given) keeps the output head and reads through the decode windows, so short requests no
+  longer pay the swap. When the head comes back at another address, the verify windows' and the draft layer's captured
+  graphs are dropped and captured again when next used (`Verifier::forget_graphs`, `MtpDrafter::forget_graphs`)
+  instead of the engine stopping; that happened once on an RTX 3080, where the build before stopped and answered nothing
+  more. Measurements: [docs/PREFILL_HEAD_ALIAS.md](docs/PREFILL_HEAD_ALIAS.md#pro-strata-short-reads-keep-the-head).
+- **`strata --serve` sets itself up for the machine** (`include/strata/program/auto_setup.hpp`, the rules;
+  `src/program/generate.cpp`, the reading): a 1,200 MiB reserve on a GPU that shares the system's memory, and whole-expert
+  reads on I/O threads with reading ahead off (`STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0`) when the experts are mapped
+  on Linux. A value the command line or the environment gives is kept, each choice is printed as `strata auto:`, and
+  `--no-auto-setup` turns it off. The GPU is asked only after the engine's own device switch and PCIe probe, so it is the
+  primary device (`STRATA_PRIMARY_DEVICE`). The front end no longer sets either (it did, from the Steam Deck's
+  measurements), and the RAM figure behind its "do the experts fit in RAM" now stays under the process's cgroup limit.
+  `auto_setup_test` holds the rules (22 checks). The front end and `strata` come from one build: a new front end with an
+  older `strata` leaves a Steam Deck at the 700 MiB default, which reached 7,614 MiB of its 8 GiB in 8 s in a test.
+- **Tried and dropped** (RTX 3080 VM, the same answers within each pair): a 1,536 MiB reserve on a large card with its
+  own memory (no faster; a short answer 2.18-2.40 tokens/s against 2.52-2.55 at 700) and 2 I/O threads instead of 8 on a
+  drive that reads no faster in parallel (the same speeds), and with them a one-second read of the drive at start.
+- **Checked:** on the Steam Deck the line `strata` sets up wrote the same bytes as the front end's old line on five
+  questions, a 2,513-token prompt twice among them, in three builds of this change, at the same speeds. On the RTX 3080 VM
+  the two short questions were the same bytes as the old line in every load. The 2,513-token prompt's answer, counted
+  per load: the old line with `--no-auto-setup` one answer in 3 loads; the set-up's line with a 1,536 MiB reserve one
+  answer in 3 loads; the set-up's line at 700 MiB five different answers in 5 loads (all sound, the same speed), one of
+  those loads with `--vram-reserve-mib 700` given. Not isolated: that prompt is not byte-reproducible on this engine in
+  any case (on the Steam Deck it got two different answers within one load, on every line, the old one too), and the
+  old line's own draft counts on it moved between loads with the same bytes. The clean control (the old line's two
+  variables given, no reserve given, the set-up on: it sets nothing and flips no flag) has not been run. Not run: a
+  model that fits in RAM (the rule is held by the test only),
+  Windows, any GPU but these two.
+
+### 4-bit attention caches through the front end (15 November 2026)
+
+- **The front end passes `--kv q4_0` (or `q4`) and `--kv k8v4` to `strata`** for a model it runs
+  (`frontend/engine_route.hpp`); until now it refused both, though `strata` keeps them (its q4_0 since upstream's PR
+  #21). Each says what strata keeps: q4_0 keys and values after a 256-point Hadamard rotation; k8v4 int8 keys with one
+  scale per 64 values and rotated q4_0 values. Its usage names them on one line (`kv formats for strata: ...`), so a
+  program starting it can ask before passing one. `route_test` holds the mapping (seen to fail with it removed).
+- **Measured before the change**, on the same line with only `--kv` changed: 7 of 7 checks for int8, q4_0, k8v4 and
+  int8 again on the Steam Deck and on the RTX 3080 VM (docs/models/qwen38.md); **and after it**, through the front end
+  itself on the VM with the MTP draft model: 7 of 7 for each of q4_0 and k8v4.
+
+### 4-bit attention caches in `strata-poly` for Qwen3.5 / 3.6 (15 November 2026)
+
+- **`strata-poly --kv q4_0` and `--kv k8v4`** for `qwen35moe` and `clover_moe` models with heads of 256 values (refused
+  at load for anything else, and on Metal): q4_0 keys and values, or q8_0 keys and q4_0 values, each q4 side turned by
+  `strata`'s own 256-point Hadamard transform before it is stored. The transform moved unchanged from
+  `src/kernels/cuda/kv_q4.cu` into `include/strata/kernels/fwht256.cuh`, which both engines launch; `strata`'s kernels
+  have the same machine code with and without the move (`cuobjdump -sass`, sm_75 and sm_86). The stores round as
+  `strata`'s `kv_append_q4` does, byte for byte. The usage lists the caches on one line (`kv formats: ...`), so a
+  program starting the engine can ask first. The whole account, with what was measured: docs/Q8_KV.md, "The 4-bit
+  caches for qwen35moe".
+- **What it buys is memory, not speed:** on Qwen3.6-35B-A3B a token's cache costs 6,336 bytes (q4_0) and 9,152
+  (k8v4) against 11,968 (q8_0); on the Steam Deck the speeds and the 7 checks are the same for all three, and a parked
+  conversation comes back in each format. On the one 29,336-token prompt measured, every quantized cache agreed less
+  with fp16 than on the shorter ones: a mean KL of 0.012 for q8_0, 0.026 for k8v4 and 0.032 for q4_0 (fp16 against
+  itself 0.0017); one prompt of 88 steps, a sign rather than a measurement.
+- `strata-poly`'s own `k8v4` keeps ggml q8_0 keys (a scale a 32-value block); `strata`'s keeps int8 keys (a scale per
+  64). The value side is the same.
+- Not run: Windows, Metal, a Qwen3.5 / 3.6 MoE model on CUDA (only its kernels, on the RTX 3080).
+
+## UnbiasedStrata
+
+## Sources
+
+| What | Where | Version |
+| --- | --- | --- |
+| Engines (`strata`, `strata-poly`), tools, docs | https://github.com/VecSzn/PolyStrata | tag `v0.1.45-poly.1`, commit `d0cd84dc6bd009d1d9e2191e4e28cc76b80f1ee3` |
+| ggml, llama, common, mtmd, cpp-httplib | https://github.com/robertkarl/llama.cpp, branch `UnbiasedStrata`, as the submodule `third_party/llama.cpp` | commit `385445fad49e42fa718b5e1f71668f35b7a08559`: ggml-org `3cf03257f219afbe7334045ff7c6a06ac68c627d` (the commit upstream pins) plus the six parser commits below |
+| DeepSeek-V4.1 engine (`strata-dsv41`: `src/dsv41`, `include/strata/dsv41`, `tests/dsv41`, `tools/dsv41`, `data/dsv41`, `tools/trellis/tqenc.*`), the trellis and `iq*x_rows` CPU kernels it needs | https://github.com/Niko1221/Strata | tag `v0.2.4`, commit `96ca4383` (2026-10-24); see "DeepSeek-V4.1 engine" below |
+| llama.cpp's DeepSeek V4.1 chat template detection and DSML parser | https://github.com/ggml-org/llama.cpp pull 30817, head `b72050d0` | the `common/chat.cpp`, `common/chat.h`, `common/parsers/deepseek.cpp` hunks only, as commit `44072a1` on the submodule branch `deepseek41-parser` (on `385445f`) |
+
+Commit `0197ae86` ("Import PolyStrata v0.1.45-poly.1 (d0cd84dc) unmodified") is the upstream tree, every tracked
+file, with the same tree hash as upstream's commit. `git diff 0197ae86 HEAD` is the whole story of this fork;
+`git diff 0197ae86 HEAD -- src include` is every change to the engines.
+
+The history before that commit is UnbiasedStrata 1, a fork of Niko1221/Strata 0.1.39, ended at the tags
+`unbiasedstrata-1` and `unbiasedstrata-1-muse-spark-native`.
+
+## Rules
+
+A thing is removed only when it (1) reaches the network during setup, build or start-up, (2) puts Python
+between a request and a token, (3) breaks or complicates the one-command build, or (4) is marketing.
+Everything else stays, built or not. Engine changes are bug fixes for the target (Linux x86-64, one NVIDIA
+GPU, Pascal or newer, CUDA 12.x), each recorded below with the file, the reason and the measurement.
+
+## Build (`CMakeLists.txt`, `Makefile`, `.gitmodules`, `.gitignore`)
+
+- **ggml from the submodule, not a fetch.** `STRATA_GGML_DIR` defaults to `third_party/llama.cpp` and the
+  configure stops with the `git submodule update --init` line if `ggml/CMakeLists.txt` is missing. Upstream's
+  `FetchContent` of llama.cpp (the only network access of its build) is deleted. The three later
+  `if(STRATA_GGML_DIR)` blocks are unchanged; their `else()` branches are now dead. `.gitignore` no longer
+  ignores `/third_party/llama.cpp*`.
+- **llama.cpp changes are commits on a fork, not configure-time patches.** The submodule points at
+  robertkarl/llama.cpp, branch `UnbiasedStrata`: ggml-org `3cf03257` plus the two commits under "Changes to llama.cpp"
+  below. Until 2026-10-19 the same changes were `patches/*.patch`, applied to the submodule's working tree by CMake at
+  configure (UnbiasedStrata 1 did it in `make` and in CMake both), which left the submodule dirty after every build and
+  meant the pinned commit alone did not name the sources compiled. The pin now does; `git status` is clean after a build.
+- **llama.cpp's libraries for the front end.** A second `add_subdirectory` of the submodule with
+  `LLAMA_BUILD_COMMON` and `LLAMA_BUILD_MTMD` on and tests, tools, examples, server, app, UI, prebuilt UI,
+  OpenSSL and llguidance off. It reuses the ggml targets configured above. Gated by `STRATA_FRONTEND` (default on),
+  not by CUDA, so the front end also builds on a machine without a GPU.
+- **The front end, `unbiased-strata`.** Seven of llama.cpp's `tools/server` files are compiled unmodified from the
+  submodule into a static library (`server-http`, `server-queue`, `server-task`, `server-common`, `server-chat`,
+  `server-schema`, `server-stream`): the HTTP layer, the task queue, the OpenAI request and result types, SSE
+  framing, the request schema. The eighth, `server-context.cpp`, is bound to `llama_context` and is replaced by
+  `frontend/strata_context.cpp`, which runs the engine as a child process over its line protocol (`docs/BACKENDS.md`)
+  and uses a vocab-only `llama_model` for tokenizing, the chat template and the output parsers. `server-http.cpp`
+  references the web UI's asset table (`ui.h`, generated by `tools/ui` at build time, which downloads); `frontend/
+  ui_stub/` provides an empty one. No patch to llama.cpp was needed for this; the undocumented internal API of
+  `tools/server` is used as it is at the pinned commit.
+- **`Makefile`.** `make build` configures once and builds `strata`, `strata-poly`, `strata_kq` and `unbiased-strata`
+  into `build/bin/`, not upstream's `all`, which also builds about 70 parity and bench programs. `make frontend`
+  builds the front end alone without CUDA into `build-frontend/`; `make test` builds and runs the front end's tests
+  there against a fake engine (`frontend/tests/`): the adapter's cases and the HTTP surface a coding agent touches.
+  The nvcc check applies only to the `build` and `configure` goals.
+  `CUDA_ARCHS` defaults to `61;75;86;89`; an arch below 75 adds upstream's `STRATA_EXPERIMENTAL_SM60`
+  (upstream's default is `120`, which needs CUDA 13). `PORTABLE=1` gives the AVX2 baseline instead of
+  `-march=native`. One GCC for the C, C++ and nvcc host sides: the Makefile probes `g++-15`, `g++-14`, ... with
+  `nvcc -ccbin` and passes the newest accepted one as `CMAKE_C_COMPILER`, `CMAKE_CXX_COMPILER` and
+  `CMAKE_CUDA_HOST_COMPILER`. Without that, on a box whose default `g++` is newer than nvcc accepts (Debian 13 with
+  CUDA 12.4: GCC 14 against a GCC 13 limit), the C++ files were compiled by GCC 14 and the CUDA files by GCC 13, and
+  `strata` failed to link on `__cxa_call_terminate` (upstream's installer handles the same case, its #1645).
+  `HOSTCXX=/usr/bin/g++-13` overrides the probe.
+
+## Front end behaviour (`frontend/`), where it differs from llama-server or from upstream's server
+
+Recorded here because a client written for one of the two may notice.
+
+- **`/health`** returns llama.cpp's `{"status": "ok", "busy": ...}` plus upstream's `"service": "strata"`,
+  `"loaded": true`, `"model"`, `"max_context"` (commit 453d3015). Upstream's `tools/strata_bench.py` refuses a server
+  without the first two; the first step-9 fork arm was lost to that
+  (the step-9 record's README; records are in history at 7551f138, `bench/unbiased/`).
+- **Streams always end with a usage chunk** (empty `choices`, `usage`, `timings`), as upstream's server does,
+  whether or not the client sent `stream_options.include_usage`; llama-server sends it only on request (96f4ef1f).
+  Same reason: the bench client reads `prompt_tokens` from it.
+- **One slot.** Requests are served one at a time in arrival order, as upstream's server does with one engine.
+- **No constrained decoding.** `response_format` and tool schemas are parsed and used for output parsing, not
+  enforced at the sampler, because the engine samples; logged once per such request.
+- **Pictures are encoded in the front end** (`--mmproj FILE`, commit 71886db0 and after): llama.cpp's mtmd runs the
+  projector and the front end writes upstream's `SVE1` record file and sends `GENI … image_pad=<id> <file>`, the
+  protocol upstream's Python server spoke to `strata-vision`. Projector width is checked against the model's
+  embedding width at start. The default row budget is upstream's installer's (300 on the CPU, 1024 on the GPU;
+  `--image-max-tokens` overrides). The encoder runs on the CPU: the front end's ggml is built without CUDA, and
+  `--mmproj-gpu` is refused when ggml has no GPU device (17e27213). Measured in
+  2026-10-18 on the A6000 (record in history at 7551f138).
+- **`--sse-ping-interval`** is llama-server's (default 30 s); the measured Flash-Next runs used 10.
+- **SIGTERM exits 1**, not 0, after stopping the engine: the engine child dies with the process group and the front
+  end reports it as an engine death with an empty message. Open; matters only to a service manager.
+- **Default `min_p`** is llama-server's 0.05 when a request omits it; upstream's server sends none. pi sends 0.
+
+## Changes to llama.cpp (robertkarl/llama.cpp, branch `UnbiasedStrata`)
+
+Six commits on top of ggml-org `3cf03257`; `git -C third_party/llama.cpp diff 3cf03257 HEAD` is exactly these.
+
+- `9547d8d` (`common/parsers/qwen3-coder.cpp`): the Qwen3-Coder
+  tool-call grammar accepts a call's arguments in any order. Upstream takes the required ones first and the
+  optional ones after; Qwen3.8 Flash-Next often writes the optional ones first (`limit`, `offset`, `path`), and
+  because the grammar's tool-call group is optional and has no end anchor, such a call was dropped silently:
+  the client got `finish_reason=stop` and an empty answer (UnbiasedStrata 1, 2026-10-08, REGINA-104). Qwen3.6's
+  template routes to the same parser. Carried over from UnbiasedStrata 1 unchanged.
+- `a6de9af` (`common/chat-auto-parser-generator.cpp`, `common/parsers/deepseek.cpp`): the same for every
+  template the auto-generated PEG grammar serves (DeepSeek V4 Flash's DSML, GLM 5.3 Flash's `<arg_key>` form, and
+  the rest). Upstream accepts the required arguments only in the schema's order, which holds when its own sampler
+  is constrained by the grammar; this engine samples unconstrained, and both models wrote `content` before `path`
+  for a `write` tool that declares `path` first, so a finished, well-formed call was reported to the client as
+  "output does not match the expected peg-native format" (PLAN.md step 13, 2026-10-19, USTRAT-7). Whether every
+  required argument is present is left to the tool, as upstream already leaves it for optional-only tools.
+
+- `1421694` (`tools/server/server-task.cpp`): a partial re-parse that reports fewer tool calls than the previous
+  one no longer throws (the request died with a 500 mid-stream, "Invalid diff: now finding less tool calls!"); the
+  previous message is kept, nothing is emitted for that token, and the raw generated text is logged. A non-partial
+  parse failure returns the raw text as content instead of failing the request (issue #17, 2026-10-20).
+- `638a7e2` (`common/parsers/qwen3-coder.cpp`, `tests/test-chat.cpp`): the Qwen3-Coder grammar skips a stuttered
+  `</parameter>` close tag. Qwen3.8 Flash-Next Coder IQ1_M, sampled without the grammar, wrote the tag twice before
+  `</function>` in 7 of 673 requests of a BBW run (2026-10-20); each one failed the whole call and, through the diff
+  check above, the request. The value still ends at the first close. Test in the Qwen3-Coder section of test-chat.
+- `4174b21` (`common/parsers/qwen3-coder.cpp`, `tools/server/server-task.cpp`, `tests/test-chat.cpp`): the same
+  shard also leaves a blank line between the last `</parameter>` and `</function>` (memcached-bisect-deep,
+  2026-10-21); the grammar now skips blank lines between arguments and before `</function>` and `</tool_call>`.
+  And the final, non-partial parse gets the same guard as the partial one: when it finds fewer tool calls than were
+  streamed, the streamed calls stand (arguments as last parsed) and the raw text is logged, instead of the diff
+  check throwing and the request ending in a 500 after the hold-delta guard had kept it alive. Two blank-line cases
+  in test-chat.
+- `385445f` (`common/parsers/qwen3-coder.cpp`, `tests/test-chat.cpp`): the third shape (prime-frontend, 2026-10-21):
+  `</content>` and `</invoke>` after the real `</parameter>`, a blank line, `</parameter>` again. The stuttered-close
+  rule becomes general: any close tag that is not `</function>` or `</tool_call>` is skipped between arguments.
+## Engine source (`src/`, `include/`)
+
+No changes: `git diff 0197ae86 HEAD -- src include` is empty (checked 2026-10-18). The engines measured in step 9 are
+these sources built in this tree; their binaries differ from upstream's build of the same sources, and the step-9
+record says so where it matters.
+
+Step 12 (harness `bench/correctness/`; record in history at 7551f138, `bench/unbiased/correctness/`; 2026-10-18) checked these builds against llama.cpp `3cf03257`: upstream's
+parity programs that cover the kernels in use (38 pass, `poly_expert_parity` fails its own bound on one UD-Q3_K_M expert),
+and teacher-forced per-step distributions on 16 sequences per model (within llama.cpp's own CPU-vs-GPU spread on every set
+and arm). Two upstream claims did not hold and are not repeated here: the draft block is not bitwise inert above 4-token
+windows, and `strata`'s output is not reproducible across starts unless the expert cache is pinned. Tickets USTRAT-1 to 5.
+
+One test-only hunk since (2026-10-19, correctness checks of DeepSeek V4 Flash and GLM 5.3 Flash): `src/poly/main.cpp`
+`--tokens`, `--eos-ids` and `--follow` accept `@FILE` (the comma-separated ids read from that file), because a 31K-id
+list is over Linux's 128 KiB single-argument limit. `tools/qwen35/q36_llama_dump.cpp` (upstream's llama.cpp-side parity
+program, not part of the build) takes the same `@FILE` for `--tokens` and `--force`. Nothing on the serve path changes.
+
+## DeepSeek-V4.1 engine (`src/dsv41`, from Strata v0.2.4)
+
+Added 2026-10-24 to run DeepSeek-V4.1-Flash-1017 (ISTA-DASLab's GSQ-RCO GGUF sets) on the A6000 VM. Neither engine of
+this fork reads a `deepseek41` GGUF (`strata-poly` knows `deepseek4`, V4 Flash), and the pinned llama.cpp predates the
+architecture, so the engine is upstream Strata's third one, `strata-dsv41` - itself a port of Project Maya's `maya-ds4`
+(MIT; `third_party/project-maya/NOTICE.md`, the vendored EXL3 / sampler / window kernels under `src/dsv41/vendor/`).
+
+- **Taken unmodified from Niko1221/Strata `v0.2.4` (96ca4383):** `src/dsv41/`, `include/strata/dsv41/`, `tests/dsv41/`,
+  `tools/dsv41/{pack_gguf,smoke,tune}.py`, `data/dsv41/` (the shipped hot-expert profiles), `tools/trellis/tqenc.{cpp,hpp}`
+  (the tests' encoder), `third_party/project-maya/`, `third_party/ggml/ggml-common-tq.h`, and upstream's `docs/DEEPSEEK41.md`
+  (rewritten for this fork afterwards). `diff -r` against the tag's tree is the check.
+- **`src/kernels/cpu` and `include/strata/kernels/cpu`:** upstream's `iq_avx2.{cpp,hpp}`, `iq_avx2_rows.inl`,
+  `iq_avx512.{cpp,hpp}` replace this fork's v0.1.45-poly.1 copies - they add the engine's CPU lane rows `iq256x_rows` /
+  `iq512x_rows` (ggml's float order, so a token's dot is ggml-cpu's bit for bit) and, upstream states, leave `iq256_*` /
+  `iq512_*` as they were (`iq_avx2_parity` is the check here) - and the trellis CPU lane `tq_cpu.{hpp,cpp}`,
+  `tq_avx2.cpp`, `tq_avx512.cpp`, `tq_states.hpp`, `tq_computed.hpp` is new in `strata_kernels_cpu`. `expert_layout.hpp`
+  stays at layout version 4: upstream's 5 only adds Hadamard-folded packs, which nothing here makes or reads.
+  `iq_avx512.cpp` is built with `-mavx512vpopcntdq -mbmi2` as upstream does (`iq512x_rows` uses them).
+- **`CMakeLists.txt`:** upstream's `strata-dsv41` block as it is, but ggml.h / ggml-cpu.h come through
+  `strata_kernels_cpu`'s `ggml-cpu` link from the submodule (no FetchContent, rule 1), and the option is turned on by the
+  `Makefile` (`STRATA_BUILD_DSV41=ON`; `strata-dsv41` is in `TARGETS`). The engine is compiled with
+  `STRATA_DSV41_TQ_CPU=1`, the ggml-cpu lane the IST-DAS sets' experts beyond VRAM run on.
+- **Not taken:** upstream's `setup.py` / `strata launch` plumbing (rules 1 and 2), the signed engine-package feed, the
+  Python server's `serve/dsml.py` (this fork's front end parses DSML with llama.cpp's `common/parsers/deepseek.cpp`,
+  below) and the fixture template `serve/fixtures/deepseek41/chat_template.jinja` (the GGUF's own template is used).
+- **Serving:** the front end starts it like the other two, `--engine strata-dsv41 -m <shard 1> ... -- --pack <pack>
+  --max-context N --dspark auto`; `--serve` is added. Its line protocol is the one `frontend/engine.hpp` speaks
+  (`READY`, `INFO`, `T`, `DONE`, `ERR`); its extra `STAT` and `NOTE` lines are ignored as `OTHER`. The front end's
+  vocabulary load falls back to the `general.architecture` override (USTRAT-6's path) because the pinned llama.cpp
+  does not know `deepseek41`.
+
+## Removed
+
+Each entry names the rule above that it satisfies.
+
+- **Rule 1, installers and downloaders:** `setup.py` (8,223 lines: hardware detection, pip, CUDA, llama.cpp zips,
+  prebuilt engines from GitHub releases, model files from Hugging Face or ModelScope, pack and MTP orchestration,
+  run-config JSON, start), `setup.sh`, `SETUP.bat`, `START-HERE.bat`, `UPDATE.bat`, `update.sh`, `Dockerfile`,
+  `docker-entrypoint.sh`, `.dockerignore`, `flake.nix`, `flake.lock`, `requirements.txt` (replaced by
+  `tools/requirements.txt`: numpy and regex, for the offline tools only), `conftest.py` (pytest root for
+  `setup.py`'s tests), `tools/strata_mcp.py` (an installer driven over MCP), `tools/image/` (stable-diffusion.cpp,
+  Vulkan SDK and model downloads), `tools/hip/package_windows.py` (AMD nightly wheels), and their tests
+  (`tools/test_setup_*.py` with two golden JSONs, `test_strata_mcp.py`, `test_qimage.py`,
+  `test_docker_entrypoint.py`, `test_poly_prebuilt.py`). The jobs of `setup.py` that were not downloads (choosing
+  engine flags per card, RAM and context) become documented flags in `README.md`.
+- **Rule 2, Python in the serving path:** `serve/` (92 files, 33.9k lines: the HTTP server with the OpenAI,
+  Anthropic and Responses dialects, the jinja2 chat templating, the Python tokenizer path, the per-family
+  reasoning and tool-call parsers, MCP, structured output, replicas, Prometheus, the hardware monitor, the web
+  UI and 58 test files) and `polystrata.py` (the terminal front end, which imports `serve/`). Replaced by the C++
+  front end in `frontend/`, built from the pinned llama.cpp's `common`, `mtmd`, `cpp-httplib` and the
+  engine-agnostic files of `tools/server`. The engines' stdin/stdout protocol is unchanged.
+- **Rule 4, marketing:** the six translated READMEs (383 KB), `docs/media/` (12 MB: a 9.6 MB demo video still,
+  a 1.8 MB GIF, the figure SVGs and their generator), `.github/` (issue and PR templates), `SECURITY.md` (the
+  upstream project's advisory process) and `AGENTS.md` (contributor notes for upstream's tests and installers).
+  `README.md` is rewritten for this fork (PLAN.md step 10); the fork's model-file record is `docs/MODEL-FILES.md`,
+  its measurements are the "Measured" section of `README.md` (records in history at 7551f138).
+- **Documents only removed components (decided 2026-10-17):** `docs/INSTALL.md`, `AI_SETUP.md`, `MCP_SERVER.md`,
+  `IMAGES.md`, `LLAMA_SWAP.md`, `COMMUNITY_BENCHMARKS.md`, `FAQ.md`; `chat.py` (a terminal client) and
+  `tools/calibrate.py` (imports `setup` and `serve.server`), with their tests.
+- **Scripts that imported removed modules (decided 2026-10-17):** the engine gate scripts that drove the engine
+  through the Python server's `StrataEngine` class (`tools/batch_groups_cache_test.py`, `cancel_park_test.py`,
+  `conversation_cache_*.py`, `conversation_restore_speed.py`, `logit_bias_english_example.py`,
+  `logit_bias_http_probe.py`, `session_pressure_test.py`), `tools/strata_bench.py` with `bench.sh` and `BENCH.bat`
+  (one helper from `setup`), `tools/make_poly_release.py`, and the tests that imported `setup` or `serve`
+  (`test_mtp_fetch.py`, `test_shards.py`, `test_strata_tokenizer.py`, `test_effort_end_args.py`,
+  `test_research_run.py`, `test_benchmark_prompt.py`, `test_dll_closure.py`, `test_windows_amd_gpu.py`, the
+  `test_conversation_cache_*` and `test_strata_bench.py`). Upstream's copies run against upstream.
+- **Per-machine results and logs (decided 2026-10-19):** upstream's `bench/results/` (23 MB, one directory per
+  community machine) and the fork's own `bench/unbiased/` run directories (57 MB). A result from one machine is a
+  record, not source; the numbers that matter are in `README.md` "Measured", and the directories are in history at
+  7551f138. `bench/` keeps what is reusable: `bench_vs_llama.py` with `profile_corpus.json`, the kernel probes, and
+  `bench/correctness/` (the step-12 harness, moved from `bench/unbiased/correctness/scripts/`).

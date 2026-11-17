@@ -1,0 +1,10 @@
+# copies of real packs' native_experts.txt, parsed byte for byte by tests/core/expert_layout_test.cpp
+tests/data/native_experts/** -text
+
+# The upstream GDN copy and its imported helpers: kept byte for byte, LF line endings.
+src/poly/gdn_mma* text eol=lf
+src/kernels/cuda/gdn_mma* text eol=lf
+include/strata/kernels/gdn_mma* text eol=lf
+
+# llama.cpp's flash-attention kernel and the patch that records how it was adapted: LF line endings, byte for byte.
+src/poly/fattn_mma.* text eol=lf

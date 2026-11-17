@@ -1,0 +1,67 @@
+# Generated, not source: test models (upstream made them with tools/make_tiny_model.py, not in Pro-Strata) and
+# build products.
+bench/tiny-*.gguf
+bench/wide-*.gguf
+bench/micro/*.exe
+bench/micro/*.obj
+bench/micro/*.bin
+bench/micro/*.dll
+bench/micro/*.txt
+*.log
+build*/
+pack/
+logs/
+
+# plan v0.3 P1 (repository hygiene, review E1): profiler captures and large diagnostic dumps stay out of git.
+*.nsys-rep
+
+# Pi harness metadata (local session state, not project source)
+*.sqlite
+*.npz
+*.occ1
+td.log
+
+# build directories, models, and local launch scripts (never committed)
+/build/
+/models/
+/packs/
+/mtp/
+/run-*.bat
+/run-*.sh
+/strata-*.json
+/strata-*.json.bak
+/strata-*.log
+/strata-*.warm-start
+/build-strata.bat
+/build-strata-cuda12.bat
+/build-strata-hip-win.bat
+/build-cuda12/
+
+# image encoder (tools/vision): build output
+build-vision*/
+build-vision.bat
+build-vision-cuda12.bat
+
+# engine folders and release builds
+/engine/
+/engine-cuda12/
+/engine-poly/
+/build-strata-poly.bat
+/build-vision-poly.bat
+/engine-glm/
+/build-strata-glm.bat
+/build-release*/
+/dist/
+*.done
+/third_party/*.zip
+/third_party/metal-cpp/
+
+# IDEs
+.vscode/
+.idea/
+.cursor/
+
+/.ccache/
+
+# macOS Finder metadata
+.DS_Store
