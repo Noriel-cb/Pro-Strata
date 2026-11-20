@@ -23,6 +23,8 @@
 //      the verify window 3 (--spec-min-p 0.5) with the layer, 2 without
 //  11. --plan for a qwen4exp model (strata_plan): the contract's lines, every cache it lists is one a start passes, its
 //      kv8 is strata's int8, the refusal is route_engine's own words, nothing is made (no pack, profile or cache named)
+//  12. Windows (os_rules.hpp, checked on any system): strata-poly asked for by a Windows path with a space and
+//      ".exe" is strata-poly; a file written twice holds the second text (the replace that std::rename refuses there)
 #include "engine_route.hpp"
 
 #include <algorithm>
@@ -31,7 +33,12 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <filesystem>
+#include <system_error>
+#else
 #include <sys/stat.h>
+#endif
 
 using namespace strata_frontend;
 
@@ -321,8 +328,15 @@ int main(int argc, char ** argv) {
         }
     }
     // 8, 9: files, in a scratch folder
+#ifdef _WIN32
+    const std::u8string tmp_dir = (std::filesystem::temp_directory_path() / "pro-strata-route-test").u8string();
+    const std::string dir = argc > 1 ? std::string(argv[1]) : std::string(tmp_dir.begin(), tmp_dir.end());
+    std::error_code mkdir_ec;
+    std::filesystem::create_directories(u8_path(dir), mkdir_ec);
+#else
     const std::string dir = argc > 1 ? argv[1] : "/tmp/pro-strata-route-test";
     ::mkdir(dir.c_str(), 0755);
+#endif
     {
         const std::vector<ShardStamp> s = {{"a-00001-of-00002.gguf", 10, 7}, {"a-00002-of-00002.gguf", 20, 8}};
         const std::string t = stamp_text(s);
@@ -438,6 +452,22 @@ int main(int argc, char ** argv) {
         got = strata_plan(f, prompit_line);
         CHECK(got.size() == 5 && got[4].rfind("plan: refuse " + f.model + " is a 'qwen4exp' model, which strata-poly does not run", 0) == 0);
         CHECK(got.size() == 5 && got[4].find("internal") == std::string::npos);
+    }
+    // 12. Windows names and the file replace
+    {
+        CHECK(program_name("C:\\e run\\strata-poly.exe", true) == "strata-poly");
+        CHECK(dir_name("C:\\e run\\strata-poly.exe", true) == "C:\\e run");
+        if (kWin) {   // the route itself, on Windows
+            RouteFacts f = q38();
+            f.requested = "C:\\e run\\strata-poly.exe";
+            f.sibling_strata = "C:\\e run\\strata.exe";
+            const Route r = route_engine(f, prompit_line);
+            CHECK(r.error.empty() && r.routed && r.engine == "C:\\e run\\strata.exe");
+        }
+        std::string err, back;
+        CHECK(write_file_atomic(dir + "/twice.txt", "first", err));
+        CHECK(write_file_atomic(dir + "/twice.txt", "second", err));
+        CHECK(read_file(dir + "/twice.txt", back) && back == "second");
     }
     std::printf("route_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
