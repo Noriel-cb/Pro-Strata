@@ -1996,6 +1996,10 @@ if(STRATA_BUILD_TESTS)
   # Pro-Strata: --tight's decision and the RAM budget rule (src/poly/tight.hpp), arithmetic only
   add_executable(poly_tight_test src/poly/tight_test.cpp)
   add_test(NAME poly_tight_test COMMAND poly_tight_test)
+  # Pro-Strata: the caches and cache bias each model type takes, which Engine::open, the engines and --plan all ask
+  # (src/poly/kv_rules.hpp), pure
+  add_executable(poly_kv_rules_test src/poly/kv_rules_test.cpp)
+  add_test(NAME poly_kv_rules_test COMMAND poly_kv_rules_test)
 endif()
 
 # Shared prepared-input GDN recurrence. Either engine may link this library;

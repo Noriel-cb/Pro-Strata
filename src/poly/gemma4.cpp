@@ -80,12 +80,10 @@ void Gemma4::load_geometry() {
     // 32-value block, so a head is 64 values (8 lanes over it, attn_score_q8_kernel<8, 8>) or 128 and up (a lane a
     // warp step).  Both of this architecture's heads are read, so both are asked.  Saying so at load keeps the
     // model from being mapped and paged first, and keeps a silently unlocked switch from looking like it worked.
-    if (int8())
-        for (int d : {dim_full_, dim_swa_})
-            if (d % kQ8_0Values != 0 || (d != 64 && d < 128))
-                throw std::runtime_error(
-                    "unsupported model: --kv int8 needs a head of 64 values or of 128 and up (its readers give a "
-                    "lane a dp4a step of four codes); a head of this model is " + std::to_string(d) + " values");
+    // The rule is kv_rules.hpp's, which --plan asks too (kQ8_0Values is its 32).
+    static_assert(kQ8_0Values == 32, "kv_rules.hpp reads int8's blocks as 32 values");
+    if (const std::string why = kv_shape_refusal("gemma4", opt_.kv_format, {0, dim_full_, dim_swa_}); !why.empty())
+        throw std::runtime_error(why);
     const MetaValue* shared = find("attention.shared_kv_layers");
     need(!shared || shared->u == 0, "layers that read another layer's keys and values");
     const MetaValue* per_layer = find("embedding_length_per_layer_input");

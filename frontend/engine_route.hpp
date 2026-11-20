@@ -37,6 +37,26 @@ inline bool strata_only_arch(const std::string & arch) {
     return arch == "qwen4exp";
 }
 
+// The attention caches `strata` keeps for a model it runs (src/program/generate.cpp), in the order --plan lists them, each
+// with the other name strata-poly's options may give it. The --kv translation below and --plan (strata_plan) both read
+// this, so what --plan says strata takes is what a start passes.
+struct StrataKv {
+    const char * kv;    // strata's own --kv name
+    const char * also;  // the other name that means it in strata-poly's options, or nullptr
+};
+inline constexpr StrataKv kStrataKv[] = {{"fp16", "f16"}, {"int8", "q8_0"}, {"q4_0", "q4"}, {"k8v4", nullptr}};
+inline constexpr const char * kStrataKv8 = "int8";   // its 8-bit cache: one scale per 64 values, not q8_0's 32
+
+// strata's --kv for the name strata-poly's options give, or nullptr when strata keeps no such cache.
+inline const char * strata_kv(const std::string & val) {
+    for (const StrataKv & k : kStrataKv) {
+        if (val == k.kv || (k.also != nullptr && val == k.also)) {
+            return k.kv;
+        }
+    }
+    return nullptr;
+}
+
 inline std::string base_name(const std::string & path) {
     const size_t s = path.find_last_of('/');
     return s == std::string::npos ? path : path.substr(s + 1);
@@ -134,18 +154,12 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
             // strata's own four (src/program/generate.cpp): q4_0 and k8v4 rotate what they keep at 4 bits with a
             // 256-point Hadamard transform first (include/strata/kernels/kv_q4.hpp); both measured on Qwen3.8-Flash-Next
             // on the Steam Deck and an RTX 3080, 7 of 7 checks each (15 November 2026, docs/models/qwen38.md)
-            if (val == "q8_0" || val == "int8") {
-                kv = "int8";
-            } else if (val == "fp16" || val == "f16") {
-                kv = "fp16";
-            } else if (val == "q4_0" || val == "q4") {
-                kv = "q4_0";
-            } else if (val == "k8v4") {
-                kv = "k8v4";
-            } else {
+            const char * named = strata_kv(val);   // kStrataKv, which --plan lists
+            if (named == nullptr) {
                 r.error = "--kv " + val + ": strata keeps fp16, int8 (q8_0), q4_0 or k8v4 for this model";
                 return r;
             }
+            kv = named;
             if (val != kv) {
                 r.notes.push_back("--kv " + val + " is strata's --kv " + kv);
             }
@@ -273,6 +287,31 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     }
     r.args = out;
     return r;
+}
+
+// --plan for a model the front end hands to `strata` (main.cpp asks strata-poly's own --plan for the others): the
+// contract's lines (strata-poly's src/poly/kv_rules.hpp, kv_plan_lines), the caches being kStrataKv and the refusal
+// route_engine's own on the same options. Nothing is made: the pack, profile and expert cache are named only so that
+// route_engine reads the options as it would at a start.
+inline std::vector<std::string> strata_plan(RouteFacts f, const std::vector<std::string> & engine_args) {
+    f.pack_dir = f.profile = f.expert_cache = "(--plan: not made)";
+    const Route r = route_engine(f, engine_args);
+    std::string kv = "plan: kv";
+    for (const StrataKv & k : kStrataKv) {
+        kv += std::string(" ") + k.kv;
+    }
+    std::vector<std::string> out = {"plan: model " + f.arch + " strata", kv, std::string("plan: kv8 ") + kStrataKv8,
+                                    "plan: cache-bias yes"};
+    std::string why = r.error;
+    for (char & c : why) {
+        if (c == '\n' || c == '\r') {
+            c = ' ';
+        }
+    }
+    if (!why.empty()) {
+        out.push_back("plan: refuse " + why);
+    }
+    return out;
 }
 
 // ---- files: the pack's stamp, a profile's shape, a plain profile ---------------------------------------------------

@@ -1115,7 +1115,13 @@ void usage() {
                  // the formats this build keeps, on one line, for a program that starts it to ask before passing one
                  "  kv formats: fp16 q8_0 int8 int8k q4_0 k8v4\n"
 #endif
-                 "  --expert-swaps N       while an answer is written, up to N experts it keeps using are on their way\n"
+                 "  --plan                 with --model and the options a start would get: print what this model takes\n"
+                 "                         and exit, from its header alone (no weights read, no device asked):\n"
+                 "                         `plan: model ARCH strata-poly`, `plan: kv NAME...` (the --kv names it takes),\n"
+                 "                         `plan: kv8 NAME` (its 8-bit cache, if any), `plan: cache-bias yes|no`, and\n"
+                 "                         `plan: refuse WHY` when these options would be refused at load; exit 0, or 2\n"
+                 "                         when the model cannot be read\n"
+                 "  --expert-swaps N      while an answer is written, up to N experts it keeps using are on their way\n"
                  "                         into VRAM, in place of cached ones it uses less (default 64, 0 under\n"
                  "                         --tight; 0 = the cache stays as it was loaded)\n"
                  "  --ram-experts-mib N    hold N MiB of RAM for the experts outside VRAM, during answers too: the ones\n"
@@ -1206,7 +1212,7 @@ int main(int argc, char** argv) {
     Options o;
     CacheFlags cache;
     Sampling s;
-    bool want_serve = false;
+    bool want_serve = false, want_plan = false;
     long long max_new = 32;
     int top_probs = 0, lookup = 3, image_pad = -1, check = 0;
     std::string images;
@@ -1222,6 +1228,7 @@ int main(int argc, char** argv) {
         };
         if (a == "--model") o.model = val();
         else if (a == "--serve") want_serve = true;
+        else if (a == "--plan") want_plan = true;
 #if defined(STRATA_GPU_METAL)
         else if (a == "--metal-optimize") o.metal_optimize = true;
         else if (a == "--no-metal-optimize") o.metal_optimize = false;
@@ -1328,6 +1335,23 @@ int main(int argc, char** argv) {
             usage();
             return 2;
         }
+    }
+    // --plan (Pro-Strata, 20 November 2026): what this model takes, from its header, for a program that sets the options
+    // (PROMPIT's KV QUANT and CACHE BIAS); the lines on stdout, then out, before anything is loaded or a device asked.
+    // 0 for any answer, a refusal included; 2 when the model cannot be read.
+    if (want_plan) {
+        if (o.model.empty()) {
+            usage();
+            return 2;
+        }
+        std::vector<std::string> lines;
+        std::string err;
+        if (!Engine::plan(o, lines, err)) {
+            std::fprintf(stderr, "strata-poly: %s\n", err.c_str());
+            return 2;
+        }
+        for (const std::string& line : lines) std::printf("%s\n", line.c_str());
+        return 0;
     }
     if (o.model.empty() || (!want_serve && ids.empty()) || max_new < 1) {
         usage();

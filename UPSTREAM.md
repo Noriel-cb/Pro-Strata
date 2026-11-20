@@ -295,6 +295,44 @@ DeepSeek-V4.1 engine stays.
   64). The value side is the same.
 - Not run: Windows, Metal, a Qwen3.5 / 3.6 MoE model on CUDA (only its kernels, on the RTX 3080).
 
+### `--plan`: what a model takes, asked before a start (20 November 2026)
+
+- **`strata-poly --plan` and the front end's `--plan`** print what a model takes, from its header alone, given the
+  command line a start would get, then exit. The lines are `plan: model ARCH ENGINE`, `plan: kv NAME...`,
+  `plan: kv8 NAME` (when the model has an 8-bit cache), `plan: cache-bias yes|no`, and `plan: refuse WHY` when those
+  options would be refused at load. The exit code is 0 for any answer, 2 when the model cannot be read. This is for
+  PROMPIT's KV QUANT and CACHE BIAS on every model, so that PROMPIT asks the engine instead of keeping lists of its own.
+- **The rules are in one place, `src/poly/kv_rules.hpp`.** It holds, per model type:
+  - the caches it takes, by type and by its heads (q8_0's 32-value blocks, q4's 256-point rotation, Gemma 4 int8's 64
+    or 128+ values);
+  - its 8-bit cache, and whether it takes the cache bias;
+  - whether strata-poly runs it at all.
+
+  `Engine::open`, the four engines' head checks (`qwen35`, `kolibri1`, `lfm2moe`, `gemma4`) and `--plan` all call it.
+  Every refusal keeps its words byte for byte. `KvFmt` moved there from `engine.hpp` unchanged. One behaviour moved: a
+  model type with no engine is now refused right after the cache rules, before the device count, in the same words.
+- **The front end answers a `strata` model (qwen4exp) itself.**
+  - Its caches come from one table that its `--kv` translation also reads (`kStrataKv`: fp16, int8 (also q8_0),
+    q4_0 (also q4), k8v4; kv8 int8).
+  - Its refusal is `route_engine`'s own on the same options.
+  - Nothing is made: no pack, no MTP files.
+
+  Any other model goes to `strata-poly --plan` with the options after `--`; the front end execs it. `--plan` counts on
+  either side of `--` and needs `--engine strata-poly`. The default with no `--kv` (int8) is unchanged.
+- **Tests:**
+  - `poly_kv_rules_test` is new and host only (101 checks); `route_test` has case 11 (147 checks in all).
+  - Eight rules were broken one at a time, and each made its test fail.
+  - One new `route_test` check crashed on one of those breaks; it now guards its index.
+- **Measured on the Steam Deck** (gfx1033, a build beside the app's engine):
+  - Every model there answered in 0.06 to 0.25 s.
+  - Under strace, no `--plan` opened `/dev/kfd` or `/dev/dri`. A real load in the same trace opened them 3 times.
+  - A real start refused with the same words as the plan's refuse line, and opened no device.
+  - Qwen3.6-35B-A3B loaded at the plan's kv8 (q8_0) and at k8v4.
+  - The front end's relayed answers equal strata-poly's own.
+- **What it does not cover:** the plan answers for the caches, the bias and the model type, not for every check a load
+  makes. Gemma 4 E4B (per-layer embeddings) gets no refusal line and is still refused at load, in its own words.
+- Not run: the RTX 3080, Windows, Metal.
+
 ## UnbiasedStrata
 
 ## Sources

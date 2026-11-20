@@ -80,7 +80,9 @@ void Kolibri1::load_geometry() {
     swa_.resize((size_t) n_layer_);
     for (int il = 0; il < n_layer_; ++il) swa_[(size_t) il] = of_layer(pattern, il) != 0;
     need(swa_.front(), "the model does not begin with a window layer");
-    need(!q8() || (n_kv_ * head_dim_) % 32 == 0, "--kv q8_0 needs n_kv * head_dim to be a multiple of 32");
+    // q8_0's blocks of 32 values: kv_rules.hpp, which --plan asks too
+    if (const std::string why = kv_shape_refusal("kolibri1", opt_.kv_format, {n_kv_, head_dim_, 0}); !why.empty())
+        throw std::runtime_error(why);
     if (q8()) {
         const size_t row_bytes = (size_t) n_kv_ * head_dim_ + (size_t) n_kv_ * (head_dim_ / 32) * sizeof(uint16_t);
         std::fprintf(stderr, "strata-poly: q8_0 KV cache: %zu bytes a row\n", row_bytes);

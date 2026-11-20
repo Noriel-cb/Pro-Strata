@@ -62,7 +62,9 @@ void Lfm2Moe::load_geometry() {
     }
     need(n_kv_ > 0, "no attention layer");
     need(head_dim_ % 2 == 0 && head_dim_ <= 256, "bad head size");
-    need(!q8() || (n_kv_ * head_dim_) % 32 == 0, "--kv q8_0 needs n_kv * head_dim to be a multiple of 32");
+    // q8_0's blocks of 32 values: kv_rules.hpp, which --plan asks too
+    if (const std::string why = kv_shape_refusal("lfm2moe", opt_.kv_format, {n_kv_, head_dim_, 0}); !why.empty())
+        throw std::runtime_error(why);
     need(shape_i("shortconv.l_cache") == kTaps, "shortconv.l_cache is not 3");
     need(shape_i("expert_gating_func") == 2, "the expert gate is not a sigmoid");
     const MetaValue* dense = find("leading_dense_block_count");

@@ -65,6 +65,10 @@ void usage() {
         "                         sizes its expert cache only if the encoder loads first; for cards with room\n"
         "  --picture-cache N      keep the encoded rows of the last N pictures (default 64, up to 1 GiB) so a chat\n"
         "                         that resends its pictures every turn encodes each once; 0 turns it off\n"
+        "  --plan                 print what the engine would take for this model and exit, from the model's\n"
+        "                         header alone (nothing is made, loaded or started, no device asked): for a\n"
+        "                         model `strata` runs, this program's answer; for any other, strata-poly's\n"
+        "                         own --plan on the options after `--`. Needs --engine strata-poly\n"
         "  --                     everything after it is passed to the engine; --serve is added\n"
         "  -- --kv FMT            for a model `strata` runs (qwen4exp): fp16, q8_0 (strata's int8), q4_0 or k8v4;\n"
         "                         int8 when none is given. strata-poly's own are in its --help\n"
@@ -476,6 +480,67 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
     f.mtp_dir = dir;
 }
 
+// --plan (Pro-Strata, 20 November 2026; the contract is src/poly/kv_rules.hpp's, kv_plan_lines): what the engine this
+// front end would start takes for the model, for a program that sets its options (PROMPIT's KV QUANT and CACHE BIAS).
+// Only the model's header is read: no pack or draft layer is made (strata_facts and strata_mtp_facts are not called), and
+// neither llama.cpp, the HTTP server nor a device is touched. A model strata-poly runs is answered by strata-poly's own
+// --plan, which this process becomes (its lines and its exit code are the answer); a model only `strata` runs is answered
+// here (engine_route.hpp, strata_plan). 0 for any answer, a refusal included; 2 when the model cannot be read.
+int print_plan(const std::string & engine_exe, const std::vector<std::string> & engine_args,
+               const std::vector<char *> & llama_argv) {
+    using namespace strata_frontend;
+    if (base_name(engine_exe) != "strata-poly") {
+        std::fprintf(stderr, "unbiased-strata: --plan is answered for --engine strata-poly, which routes; %s is not it\n",
+                     engine_exe.c_str());
+        return 2;
+    }
+    RouteFacts f;
+    f.requested = engine_exe;
+    // the model: the engine's own (--model after `--`), as a start reads it, else this program's -m
+    for (size_t i = 0; i + 1 < engine_args.size(); ++i) {
+        if (engine_args[i] == "--model") {
+            f.model = engine_args[i + 1];
+        }
+    }
+    for (size_t i = 1; f.model.empty() && i < llama_argv.size(); ++i) {
+        const std::string a = llama_argv[i];
+        if ((a == "-m" || a == "--model") && i + 1 < llama_argv.size()) {
+            f.model = llama_argv[i + 1];
+        } else if (a.rfind("--model=", 0) == 0) {
+            f.model = a.substr(8);
+        }
+    }
+    if (f.model.empty()) {
+        usage();
+        return 2;
+    }
+    uint32_t splits = 1;
+    std::string err;
+    if (!read_model_head(f.model, f.arch, splits, err)) {
+        std::fprintf(stderr, "unbiased-strata: %s\n", err.c_str());
+        return 2;
+    }
+    if (!strata_only_arch(f.arch)) {
+        std::vector<std::string> args = {engine_exe, "--plan"};
+        args.insert(args.end(), engine_args.begin(), engine_args.end());
+        std::vector<char *> argv;
+        for (std::string & a : args) {
+            argv.push_back(a.data());
+        }
+        argv.push_back(nullptr);
+        std::fflush(stdout);
+        std::fflush(stderr);
+        ::execv(engine_exe.c_str(), argv.data());
+        std::fprintf(stderr, "unbiased-strata: cannot run %s: %s\n", engine_exe.c_str(), std::strerror(errno));
+        return 2;
+    }
+    f.sibling_strata = first_runnable({dir_name(engine_exe) + "/strata"});   // strata_facts' own rule
+    for (const std::string & line : strata_plan(f, engine_args)) {
+        std::printf("%s\n", line.c_str());
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char ** argv) {
@@ -490,11 +555,16 @@ int main(int argc, char ** argv) {
     std::vector<char *> llama_argv;
     bool mmproj_gpu = false; // the vision encoder on the card: only where the engine leaves room (a 48 GB card)
     long picture_cache = 64; // --picture-cache N: encoded pictures kept for the turns that resend them
+    bool plan = false;       // --plan: say what the engine would take (print_plan), start nothing
     llama_argv.push_back(argv[0]);
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--") {
             for (++i; i < argc; ++i) {
+                if (std::strcmp(argv[i], "--plan") == 0) {
+                    plan = true;   // the same ask on the engine's side; print_plan passes it on itself
+                    continue;
+                }
                 engine_args.push_back(argv[i]);
             }
             break;
@@ -510,6 +580,10 @@ int main(int argc, char ** argv) {
         }
         if (a == "--mmproj-gpu") {
             mmproj_gpu = true;
+            continue;
+        }
+        if (a == "--plan") {
+            plan = true;
             continue;
         }
         if (a == "--picture-cache") {
@@ -533,6 +607,9 @@ int main(int argc, char ** argv) {
     if (!file_exists(engine_exe)) {
         std::fprintf(stderr, "unbiased-strata: engine not found or not executable: %s\n", engine_exe.c_str());
         return 2;
+    }
+    if (plan) {
+        return print_plan(engine_exe, engine_args, llama_argv);
     }
 
     common_params params;

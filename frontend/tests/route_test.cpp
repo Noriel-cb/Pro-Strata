@@ -21,6 +21,8 @@
 //  10. the MTP draft layer: --draft-model with its files made gives --mtp and --mtp-hnorm stream, --no-draft (before
 //      or after it) leaves it out, a file not used says why; PROMPIT's line has none; its files' stamp as the pack's;
 //      the verify window 3 (--spec-min-p 0.5) with the layer, 2 without
+//  11. --plan for a qwen4exp model (strata_plan): the contract's lines, every cache it lists is one a start passes, its
+//      kv8 is strata's int8, the refusal is route_engine's own words, nothing is made (no pack, profile or cache named)
 #include "engine_route.hpp"
 
 #include <algorithm>
@@ -393,6 +395,49 @@ int main(int argc, char ** argv) {
         CHECK(write_file_atomic(dir + "/bad.bin", "STRQ" + std::string(20, '\0'), err));
         CHECK(!profile_fits(dir + "/bad.bin", 0, 0));
         CHECK(!write_plain_profile(dir + "/big.bin", 70000, 2, err));
+    }
+    // 11. --plan (strata_plan)
+    {
+        RouteFacts f = q38();
+        f.pack_dir.clear();   // --plan makes nothing: strata_plan names them itself
+        f.profile.clear();
+        f.expert_cache.clear();
+        std::vector<std::string> line = prompit_line;
+        line.insert(line.end(), {"--kv", "fp16", "--cache-bias", "1.5"});
+        const std::vector<std::string> want = {"plan: model qwen4exp strata", "plan: kv fp16 int8 q4_0 k8v4",
+                                               "plan: kv8 int8", "plan: cache-bias yes"};
+        CHECK(strata_plan(f, line) == want);
+        CHECK(strata_plan(f, prompit_line) == want);   // no --kv: the default is a start's, not the plan's
+        // what it lists is what a start passes, each under its own name, and its kv8 is strata's int8
+        const auto kv_of = [](const Route & x) {
+            const auto it = std::find(x.args.begin(), x.args.end(), "--kv");
+            return it != x.args.end() && it + 1 != x.args.end() ? *(it + 1) : std::string("<none>");
+        };
+        for (const StrataKv & k : kStrataKv) {
+            std::vector<std::string> a = prompit_line;
+            a.insert(a.end(), {"--kv", k.kv});
+            const Route r = route_engine(q38(), a);
+            CHECK(r.error.empty() && kv_of(r) == k.kv);
+            CHECK(strata_kv(k.kv) == std::string(k.kv));
+            if (k.also != nullptr) {
+                CHECK(strata_kv(k.also) == std::string(k.kv));
+            }
+        }
+        CHECK(std::string(kStrataKv8) == "int8" && strata_kv("q8_0") == std::string(kStrataKv8));
+        CHECK(strata_kv("int8k") == nullptr && strata_kv("q4_1") == nullptr && strata_kv("") == nullptr);
+        // a refusal is route_engine's own, on one line after "plan: refuse "
+        std::vector<std::string> bad = prompit_line;
+        bad.insert(bad.end(), {"--kv", "int8k"});
+        std::vector<std::string> got = strata_plan(f, bad);
+        CHECK(got.size() == 5 && got[4] == "plan: refuse --kv int8k: strata keeps fp16, int8 (q8_0), q4_0 or k8v4 for this model");
+        bad = prompit_line;
+        bad.insert(bad.end(), {"--cache-bias", "17"});
+        got = strata_plan(f, bad);
+        CHECK(got.size() == 5 && got[4] == "plan: refuse --cache-bias 17: a number from 0 (off) to 16");
+        f.sibling_strata.clear();
+        got = strata_plan(f, prompit_line);
+        CHECK(got.size() == 5 && got[4].rfind("plan: refuse " + f.model + " is a 'qwen4exp' model, which strata-poly does not run", 0) == 0);
+        CHECK(got.size() == 5 && got[4].find("internal") == std::string::npos);
     }
     std::printf("route_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

@@ -56,13 +56,9 @@ void Qwen35::load_geometry() {
     n_head_ = shape_i("attention.head_count");
     n_kv_ = shape_i("attention.head_count_kv");
     head_dim_ = shape_i("attention.key_length");
-    if (opt_.kv_format == KvFmt::kQ8_0 && (n_kv_ * head_dim_) % 32 != 0)
-        throw std::runtime_error("--kv q8_0 needs n_kv*head_dim to be a multiple of 32 (ggml QK8_0); this model "
-                                 "has " + std::to_string(n_kv_ * head_dim_));
-    // q4_0 and k8v4 rotate each head with the 256-point Hadamard transform before its 4-bit codes are taken
-    if ((kv_keys_q4(opt_.kv_format) || kv_values_q4(opt_.kv_format)) && head_dim_ != 256)
-        throw std::runtime_error(std::string("--kv ") + kv_name(opt_.kv_format) + " needs heads of 256 values (its "
-                                 "rotation's size); this model's have " + std::to_string(head_dim_) + "; use q8_0");
+    // q8_0's blocks of 32 values, and q4_0's and k8v4's 256-point rotation of a head: kv_rules.hpp, which --plan asks too
+    if (const std::string why = kv_shape_refusal("qwen35moe", opt_.kv_format, {n_kv_, head_dim_, 0}); !why.empty())
+        throw std::runtime_error(why);
     const MetaValue* rot = find("rope.dimension_count");
     n_rot_ = rot ? (int) rot->u : head_dim_;
     s_dim_ = shape_i("ssm.state_size");

@@ -15,6 +15,7 @@
 #pragma once
 
 #include "cpu_experts.hpp"
+#include "kv_rules.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -39,35 +40,6 @@ namespace strata::poly {
 
 class Shards;
 struct Likeliest;
-
-/// The attention caches' storing format, opt-in via --kv.  q8_0 is ggml's blocks (one fp16 scale a 32-value
-/// block of int8 codes) and reads them back element by element; int8 is the same rule with the codes and the
-/// deltas in two arrays, which a reader can take four codes to a load, and int8k keeps only the keys' side
-/// quantized.  q8_0 is qwen35moe's; int8 and int8k are Gemma 4's - the two readers are not the same arithmetic,
-/// so a model has one or the other rather than a choice between them.  Auto is resolved from model
-/// geometry before allocation on Metal; other backends default to fp16.
-/// q4_0 (Pro-Strata, 15 November 2026) keeps keys and values as ggml's Q4_0 blocks (one fp16 scale a 32-value block,
-/// two 4-bit codes a byte) after a 256-point Hadamard rotation of each head, as `strata --kv q4_0` does
-/// (include/strata/kernels/kv_q4.hpp); k8v4 keeps the keys as q8_0 and the values as that rotated q4_0.  Both are
-/// qwen35moe's, with heads of 256 values, and not Metal's.
-enum class KvFmt { kAuto = -1, kFp16 = 0, kQ8_0 = 1, kInt8 = 2, kInt8K = 3, kQ4_0 = 4, kK8V4 = 5 };
-
-/// The formats with q8_0's or q4_0's blocks on a side: what the Qwen35 caches and attention read per side.
-inline bool kv_blocks(KvFmt f) { return f == KvFmt::kQ8_0 || f == KvFmt::kQ4_0 || f == KvFmt::kK8V4; }
-inline bool kv_keys_q4(KvFmt f) { return f == KvFmt::kQ4_0; }
-inline bool kv_values_q4(KvFmt f) { return f == KvFmt::kQ4_0 || f == KvFmt::kK8V4; }
-/// The name --kv takes for a format, as the start-up line says it.
-inline const char* kv_name(KvFmt f) {
-    switch (f) {
-    case KvFmt::kFp16: return "fp16";
-    case KvFmt::kQ8_0: return "q8_0";
-    case KvFmt::kInt8: return "int8";
-    case KvFmt::kInt8K: return "int8k";
-    case KvFmt::kQ4_0: return "q4_0";
-    case KvFmt::kK8V4: return "k8v4";
-    default: return "auto";
-    }
-}
 
 struct Options {
 #if defined(STRATA_GPU_METAL)
@@ -242,6 +214,10 @@ public:
     /// The engine of the architecture the model file names, loaded.  Throws std::runtime_error, as do eval and
     /// the other calls that touch the device.
     static std::unique_ptr<Engine> open(const Options& o);
+    /// --plan (kv_rules.hpp, kv_plan_lines): what a load of o.model with these options would take and refuse, from
+    /// the model's header alone.  No weight is read and no device is touched.  False with `err` when the header
+    /// cannot be read.
+    static bool plan(const Options& o, std::vector<std::string>& lines, std::string& err);
     void load(const Options& o);
 
     int n_vocab() const { return n_vocab_; }

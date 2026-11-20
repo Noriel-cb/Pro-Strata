@@ -1618,34 +1618,66 @@ void Engine::load_moe(int il, bool shared) {
     ++n_moe_;
 }
 
+#if defined(STRATA_GPU_METAL)
+constexpr bool kMetal = true;
+#else
+constexpr bool kMetal = false;
+#endif
+
+// --plan's view of a model's heads: the header values each engine's load_geometry reads (kv_rules.hpp, KvShape).
+// lfm2moe's head is its width over its heads, and its key heads are a list a layer, 0 for a convolution layer's.
+static KvShape plan_shape(const Shards& file, const std::string& name) {
+    const auto get = [&](const char* key) { return file.get(name + "." + key); };
+    const auto num = [&](const char* key) {
+        const MetaValue* v = get(key);
+        return v ? (int) v->u : 0;
+    };
+    KvShape s;
+    s.kv_heads = num("attention.head_count_kv");
+    s.head = num("attention.key_length");
+    s.head_swa = num("attention.key_length_swa");
+    if (name == "lfm2moe") {
+        const int heads = num("attention.head_count");
+        s.head = heads > 0 ? num("embedding_length") / heads : 0;
+        s.kv_heads = 0;
+        if (const MetaValue* kv = get("attention.head_count_kv"); kv && kv->type == MetaType::ARRAY)
+            for (const MetaValue& h : kv->items)
+                if (h.u) {
+                    s.kv_heads = (int) h.u;
+                    break;
+                }
+    }
+    return s;
+}
+
+// --plan: the model's header is mapped and read, nothing behind it, and no device is asked anything.
+bool Engine::plan(const Options& o, std::vector<std::string>& lines, std::string& err) {
+    try {
+        const Shards file(o.model);
+        const MetaValue* arch = file.get("general.architecture");
+        if (!arch || arch->type != MetaType::STRING || arch->s.empty()) {
+            err = o.model + " has no general.architecture";
+            return false;
+        }
+        lines = kv_plan_lines(o.model, arch->s, plan_shape(file, arch->s), o.kv_format, o.cache_bias, kMetal);
+        return true;
+    } catch (const std::exception& e) {
+        err = e.what();
+        return false;
+    }
+}
+
 // The engine for a model file: its general.architecture says which.
 std::unique_ptr<Engine> Engine::open(const Options& o) {
     const Shards file(o.model);
     const MetaValue* arch = file.get("general.architecture");
     const std::string name = arch ? arch->s : std::string();
     // Clover is a qwen35moe model trained to also guess a block of tokens at once (Qwen35)
-    const bool qwen35 = name == "qwen35moe" || name == "clover_moe";
-    if (o.kv_format == KvFmt::kQ8_0 && !qwen35 && name != "kolibri1" && name != "flint" && name != "lfm2moe")
-        throw std::runtime_error("--kv q8_0 is supported for qwen35moe, kolibri1, flint and lfm2moe models in v1; "
-                                 "this is a '" + name + "' model");
-    // int8 and int8k are Gemma 4's: their readers are not the arithmetic q8_0's are, so a model takes one
-    // family or the other rather than a choice between them.
-    if (name != "gemma4" && (o.kv_format == KvFmt::kInt8 || o.kv_format == KvFmt::kInt8K))
-        throw std::runtime_error("--kv int8 and --kv int8k are Gemma 4's; for a qwen35moe or kolibri1 model use "
-                                 "--kv q8_0 (this is a '" + name + "' model)");
-    // q4_0 and k8v4 are read only by Qwen35's attention (heads of 256 values: the rotation's size, checked when the
-    // geometry is read); every other architecture would read their blocks as fp16
-    if ((o.kv_format == KvFmt::kQ4_0 || o.kv_format == KvFmt::kK8V4) && !qwen35)
-        throw std::runtime_error(std::string("--kv ") + kv_name(o.kv_format) + " is supported for qwen35moe models; "
-                                 "this is a '" + name + "' model (q8_0 halves the cache for kolibri1, flint and "
-                                 "lfm2moe, int8 for gemma4)");
-#if defined(STRATA_GPU_METAL)
-    if (o.kv_format == KvFmt::kQ4_0 || o.kv_format == KvFmt::kK8V4)
-        throw std::runtime_error(std::string("--kv ") + kv_name(o.kv_format) + " is not built for Metal; use q8_0");
-#endif
-    // moe() weighs the picks as a softmax of their scores, which is how only this architecture's router does
-    if (o.cache_bias > 0.f && !qwen35)
-        throw std::runtime_error("--cache-bias is supported for qwen35moe models; this is a '" + name + "' model");
+    const bool qwen35 = arch_qwen35(name);
+    // which caches and whether the cache bias a model type takes: kv_rules.hpp, which --plan asks too
+    if (const std::string why = kv_type_refusal(name, o.kv_format, o.cache_bias, kMetal); !why.empty())
+        throw std::runtime_error(why);
+    if (!arch_runs(name)) throw std::runtime_error(arch_refusal(o.model, name));
     const auto make = [&]() -> std::unique_ptr<Engine> {
         if (name == "glm5-next" || name == "glm5next") return std::make_unique<Glm5Next>();   // Unsloth: no hyphen
         if (qwen35) return std::make_unique<Qwen35>();
