@@ -22,19 +22,26 @@
 #include <algorithm>
 #include <cerrno>
 #include <atomic>
+#include <chrono>
 #include <clocale>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#include "os_win.hpp"
+#else
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace {
 
@@ -50,6 +57,18 @@ void signal_handler(int signal) {
         shutdown_handler(signal);
     }
 }
+
+#ifdef _WIN32
+// Ctrl+C and Ctrl+Break in the console: the same shutdown as SIGINT on Linux (llama-server does the same). The engine
+// is the root of its own process group, so Ctrl+C reaches only this process, which sends it QUIT.
+BOOL WINAPI console_ctrl_handler(DWORD type) {
+    if (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT) {
+        signal_handler(SIGINT);
+        return TRUE;
+    }
+    return FALSE;
+}
+#endif
 
 void usage() {
     std::fprintf(stderr,
@@ -87,6 +106,9 @@ void usage() {
 }
 
 std::string self_dir() {
+#ifdef _WIN32
+    return strata_frontend::win::self_dir();
+#else
     char buf[4096];
     const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0) {
@@ -96,10 +118,15 @@ std::string self_dir() {
     std::string p(buf);
     const size_t slash = p.find_last_of('/');
     return slash == std::string::npos ? "." : p.substr(0, slash);
+#endif
 }
 
 bool file_exists(const std::string & p) {
+#ifdef _WIN32
+    return strata_frontend::win::file_runnable(p);
+#else
     return ::access(p.c_str(), X_OK) == 0;
+#endif
 }
 
 // ---- one engine for every model (engine_route.hpp) -----------------------------------------------------------------
@@ -151,6 +178,15 @@ bool model_shards(const std::string & first, uint32_t splits, std::vector<std::s
 bool stamp_shards(const std::vector<std::string> & files, std::vector<strata_frontend::ShardStamp> & out, std::string & err) {
     out.clear();
     for (const std::string & f : files) {
+#ifdef _WIN32
+        strata_frontend::ShardStamp s;
+        if (!strata_frontend::win::file_stamp(f, s.size, s.mtime_ns)) {
+            err = "the model's file " + f + " is missing";
+            return false;
+        }
+        s.name = strata_frontend::base_name(f);
+        out.push_back(s);
+#else
         struct stat st {};
         if (::stat(f.c_str(), &st) != 0) {
             err = "the model's file " + f + " is missing";
@@ -161,11 +197,15 @@ bool stamp_shards(const std::vector<std::string> & files, std::vector<strata_fro
         s.size = (uint64_t) st.st_size;
         s.mtime_ns = (int64_t) st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
         out.push_back(s);
+#endif
     }
     return true;
 }
 
 bool make_dirs(const std::string & path) {
+#ifdef _WIN32
+    return strata_frontend::win::make_dirs(path);
+#else
     for (size_t i = 1; i <= path.size(); ++i) {
         if (i == path.size() || path[i] == '/') {
             const std::string p = path.substr(0, i);
@@ -175,35 +215,38 @@ bool make_dirs(const std::string & path) {
         }
     }
     return true;
+#endif
 }
 
 // Where a model's pack is kept: the user's cache folder, never beside the model (a models folder may be read-only, or
 // a project's). The name carries the model's file name and a hash of its full path, so two copies do not share one.
+// Linux: ~/.cache/pro-strata (XDG_CACHE_HOME first); Windows: %LOCALAPPDATA%\pro-strata. The rule is os_rules.hpp's;
+// "" on Windows when neither LOCALAPPDATA nor USERPROFILE gives a folder.
 std::string cache_dir_for(const std::string & kind, const std::string & model) {
-    const char * xdg = std::getenv("XDG_CACHE_HOME");
-    const char * home = std::getenv("HOME");
-    std::string root = xdg != nullptr && xdg[0] == '/' ? std::string(xdg)
-                     : std::string(home != nullptr && home[0] == '/' ? home : "/tmp") + "/.cache";
-    uint64_t h = 1469598103934665603ULL;   // FNV-1a
-    for (unsigned char c : model) {
-        h = (h ^ c) * 1099511628211ULL;
+#ifdef _WIN32
+    std::string lad, up;
+    const bool has_lad = strata_frontend::win::getenv_utf8("LOCALAPPDATA", lad);
+    const bool has_up  = strata_frontend::win::getenv_utf8("USERPROFILE", up);
+    const std::string root = strata_frontend::cache_root(nullptr, nullptr, has_lad ? lad.c_str() : nullptr,
+                                                         has_up ? up.c_str() : nullptr);
+    if (root.empty()) {
+        return std::string();
     }
-    std::string stem = strata_frontend::base_name(model);
-    if (stem.size() > 5 && stem.compare(stem.size() - 5, 5, ".gguf") == 0) {
-        stem.resize(stem.size() - 5);
-    }
-    const size_t of = stem.find("-00001-of-");
-    if (of != std::string::npos) {
-        stem.resize(of);
-    }
-    char hex[20];
-    std::snprintf(hex, sizeof hex, "%08llx", (unsigned long long) (h & 0xffffffffULL));
-    return root + "/pro-strata/" + kind + "/" + stem + "-" + hex;
+#else
+    const std::string root = strata_frontend::cache_root(std::getenv("XDG_CACHE_HOME"), std::getenv("HOME"), nullptr, nullptr);
+#endif
+    return strata_frontend::cache_dir(root, kind, model);
 }
+#ifdef _WIN32
+const char * const kNoCacheFolder = "cannot find the cache folder: LOCALAPPDATA is not set";
+#endif
 std::string pack_dir_for(const std::string & model) { return cache_dir_for("packs", model); }
 
 // Runs a program to its end, its output on this process's stderr; its exit code (-1: not started or killed).
 int run_to_end(const std::string & exe, const std::vector<std::string> & args) {
+#ifdef _WIN32
+    return strata_frontend::win::run_to_end(exe, args);
+#else
     const pid_t pid = ::fork();
     if (pid < 0) {
         return -1;
@@ -223,6 +266,7 @@ int run_to_end(const std::string & exe, const std::vector<std::string> & args) {
     while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {
     }
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+#endif
 }
 
 std::string first_runnable(const std::vector<std::string> & candidates) {
@@ -268,6 +312,9 @@ bool pack_shape(const std::string & dir, uint32_t & layers, uint32_t & experts, 
 // process's group and its ancestors (a container's, or a systemd unit's MemoryMax), that room being the limit less
 // what the group holds that is not clean, inactive file cache (strata reads it the same way, expert_source.cpp).
 uint64_t mem_available_bytes() {
+#ifdef _WIN32
+    return strata_frontend::win::mem_available();
+#else
     std::string m;
     if (!strata_frontend::read_file("/proc/meminfo", m)) {
         return 0;
@@ -304,6 +351,7 @@ uint64_t mem_available_bytes() {
         rel = slash == 0 || slash == std::string::npos ? "/" : rel.substr(0, slash);
     }
     return avail;
+#endif
 }
 
 // The profile for a model of this shape: one shipped in a data/ folder beside the programs (the first, by name, whose
@@ -311,6 +359,17 @@ uint64_t mem_available_bytes() {
 std::string profile_for(const std::vector<std::string> & dirs, const std::string & pack_dir, uint32_t layers,
                         uint32_t experts, std::string & note, std::string & err) {
     for (const std::string & d : dirs) {
+#ifdef _WIN32
+        std::vector<std::string> all, names;
+        if (!strata_frontend::win::list_names(d, all)) {
+            continue;
+        }
+        for (const std::string & n : all) {
+            if (n.rfind("expert-profile", 0) == 0 && n.size() > 4 && n.compare(n.size() - 4, 4, ".bin") == 0) {
+                names.push_back(n);
+            }
+        }
+#else
         DIR * dp = ::opendir(d.c_str());
         if (dp == nullptr) {
             continue;
@@ -323,6 +382,7 @@ std::string profile_for(const std::vector<std::string> & dirs, const std::string
             }
         }
         ::closedir(dp);
+#endif
         std::sort(names.begin(), names.end());
         for (const std::string & n : names) {
             if (strata_frontend::profile_fits(d + "/" + n, layers, experts)) {
@@ -346,7 +406,7 @@ bool strata_facts(const std::string & model, uint32_t splits, const std::string 
                   strata_frontend::RouteFacts & f, std::vector<std::string> & notes, std::string & err) {
     using namespace strata_frontend;
     const std::string here = dir_name(engine_exe), up = dir_name(here), self = self_dir();
-    f.sibling_strata = first_runnable({here + "/strata"});
+    f.sibling_strata = first_runnable({here + "/" + exe_file("strata")});
     if (f.sibling_strata.empty()) {
         return true;   // route_engine says what is missing
     }
@@ -356,8 +416,15 @@ bool strata_facts(const std::string & model, uint32_t splits, const std::string 
         return false;
     }
     f.pack_dir = pack_dir_for(model);
+#ifdef _WIN32
+    if (f.pack_dir.empty()) {
+        err = kNoCacheFolder;
+        return false;
+    }
+#endif
     if (!pack_ready(f.pack_dir, stamps)) {
-        const std::string packer = first_runnable({self + "/strata-pack", here + "/strata-pack", up + "/strata-pack"});
+        const std::string pack_exe = exe_file("strata-pack");
+        const std::string packer = first_runnable({self + "/" + pack_exe, here + "/" + pack_exe, up + "/" + pack_exe});
         if (packer.empty()) {
             err = "the model needs a pack for strata and there is no strata-pack beside " + self + " or " + here;
             return false;
@@ -366,7 +433,7 @@ bool strata_facts(const std::string & model, uint32_t splits, const std::string 
             err = "cannot create " + f.pack_dir;
             return false;
         }
-        std::remove((f.pack_dir + "/pack-source.txt").c_str());
+        remove_file(f.pack_dir + "/pack-source.txt");
         std::fprintf(stderr, "unbiased-strata: making the pack strata reads for %s in %s (once for these files)\n",
                      base_name(model).c_str(), f.pack_dir.c_str());
         const int rc = run_to_end(packer, {"--gguf", model, "--out", f.pack_dir, "--compat-bf16"});
@@ -447,12 +514,19 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
         return;
     }
     const std::string dir = cache_dir_for("mtp", file);
+#ifdef _WIN32
+    if (dir.empty()) {
+        f.mtp_why = kNoCacheFolder;
+        return;
+    }
+#endif
     if (mtp_ready(dir, stamp)) {
         f.mtp_dir = dir;
         return;
     }
     const std::string here = dir_name(engine_exe), up = dir_name(here), self = self_dir();
-    const std::string maker = first_runnable({self + "/strata-mtp", here + "/strata-mtp", up + "/strata-mtp"});
+    const std::string mtp_exe = exe_file("strata-mtp");
+    const std::string maker = first_runnable({self + "/" + mtp_exe, here + "/" + mtp_exe, up + "/" + mtp_exe});
     if (maker.empty()) {
         f.mtp_why = "there is no strata-mtp beside " + self + " or " + here + " to make its files";
         return;
@@ -463,8 +537,8 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
     }
     // what files of another draft GGUF left: strata-mtp writes only into a folder without them
     for (const char * n : {"mtp-source.txt", "dense.txt", "dense.bin", "experts.bin", "draft_vocab.bin", "strata-mtp.json"}) {
-        std::remove((dir + "/" + n).c_str());
-        std::remove((dir + "/" + n + ".tmp").c_str());
+        remove_file(dir + "/" + n);
+        remove_file(dir + "/" + n + ".tmp");
     }
     std::fprintf(stderr, "unbiased-strata: making the MTP draft layer's files for %s in %s (once for this file)\n",
                  base_name(file).c_str(), dir.c_str());
@@ -489,7 +563,7 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
 int print_plan(const std::string & engine_exe, const std::vector<std::string> & engine_args,
                const std::vector<char *> & llama_argv) {
     using namespace strata_frontend;
-    if (base_name(engine_exe) != "strata-poly") {
+    if (program_name(engine_exe) != "strata-poly") {
         std::fprintf(stderr, "unbiased-strata: --plan is answered for --engine strata-poly, which routes; %s is not it\n",
                      engine_exe.c_str());
         return 2;
@@ -523,6 +597,19 @@ int print_plan(const std::string & engine_exe, const std::vector<std::string> & 
     if (!strata_only_arch(f.arch)) {
         std::vector<std::string> args = {engine_exe, "--plan"};
         args.insert(args.end(), engine_args.begin(), engine_args.end());
+#ifdef _WIN32
+        // no exec on Windows (_execv starts a new process and ends this one at once, so this program's caller would
+        // read exit 0 before the answer exists): strata-poly runs as a child on this console, and its code is ours
+        std::fflush(stdout);
+        std::fflush(stderr);
+        DWORD code = 0;
+        std::string run_err;
+        if (!strata_frontend::win::run_inherit(engine_exe, args, code, run_err)) {
+            std::fprintf(stderr, "unbiased-strata: cannot run %s: %s\n", engine_exe.c_str(), run_err.c_str());
+            return 2;
+        }
+        return (int) code;
+#else
         std::vector<char *> argv;
         for (std::string & a : args) {
             argv.push_back(a.data());
@@ -533,8 +620,9 @@ int print_plan(const std::string & engine_exe, const std::vector<std::string> & 
         ::execv(engine_exe.c_str(), argv.data());
         std::fprintf(stderr, "unbiased-strata: cannot run %s: %s\n", engine_exe.c_str(), std::strerror(errno));
         return 2;
+#endif
     }
-    f.sibling_strata = first_runnable({dir_name(engine_exe) + "/strata"});   // strata_facts' own rule
+    f.sibling_strata = first_runnable({dir_name(engine_exe) + "/" + exe_file("strata")});   // strata_facts' own rule
     for (const std::string & line : strata_plan(f, engine_args)) {
         std::printf("%s\n", line.c_str());
     }
@@ -544,6 +632,19 @@ int print_plan(const std::string & engine_exe, const std::vector<std::string> & 
 } // namespace
 
 int main(int argc, char ** argv) {
+#ifdef _WIN32
+    // the arguments in UTF-8 (argv is in the ANSI code page): a model path with any character arrives whole
+    std::vector<std::string> u8_args = strata_frontend::win::utf8_argv();
+    std::vector<char *> u8_argv;
+    for (std::string & a : u8_args) {
+        u8_argv.push_back(a.data());
+    }
+    u8_argv.push_back(nullptr);
+    if (!u8_args.empty()) {
+        argc = (int) u8_args.size();
+        argv = u8_argv.data();
+    }
+#endif
     std::setlocale(LC_NUMERIC, "C");
 #ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);
@@ -598,12 +699,17 @@ int main(int argc, char ** argv) {
         usage();
         return 2;
     }
-    if (engine_exe.find('/') == std::string::npos) {
-        const std::string beside = self_dir() + "/" + engine_exe;
+    if (strata_frontend::is_bare_name(engine_exe)) {
+        const std::string beside = self_dir() + "/" + strata_frontend::exe_file(engine_exe);
         if (file_exists(beside)) {
             engine_exe = beside;
         }
     }
+#ifdef _WIN32
+    if (!file_exists(engine_exe) && file_exists(strata_frontend::exe_file(engine_exe))) {
+        engine_exe = strata_frontend::exe_file(engine_exe);   // a path given without its .exe
+    }
+#endif
     if (!file_exists(engine_exe)) {
         std::fprintf(stderr, "unbiased-strata: engine not found or not executable: %s\n", engine_exe.c_str());
         return 2;
@@ -664,7 +770,7 @@ int main(int argc, char ** argv) {
     }
     std::vector<std::string> route_notes;
     uint32_t splits = 1;
-    if (strata_frontend::base_name(engine_exe) == "strata-poly") {
+    if (strata_frontend::program_name(engine_exe) == "strata-poly") {
         if (!read_model_head(facts.model, facts.arch, splits, err)) {
             SRV_ERR("%s\n", err.c_str());
             return 1;
@@ -734,12 +840,16 @@ int main(int argc, char ** argv) {
     shutdown_handler = [&](int) {
         ctx_server.terminate();
     };
+#ifdef _WIN32
+    ::SetConsoleCtrlHandler(console_ctrl_handler, TRUE);
+#else
     struct sigaction sigint_action;
     sigint_action.sa_handler = signal_handler;
     sigemptyset(&sigint_action.sa_mask);
     sigint_action.sa_flags = 0;
     sigaction(SIGINT,  &sigint_action, NULL);
     sigaction(SIGTERM, &sigint_action, NULL);
+#endif
 
     // the engine's exit ends this process too, with a non-zero code, so a unit with Restart=on-failure brings both
     // back. A replacement engine is not forked from this multithreaded process (UnbiasedStrata 1 main.cpp:873).

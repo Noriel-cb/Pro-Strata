@@ -28,8 +28,9 @@ struct strata_context {
     // Registers the HTTP routes on `http`. Handlers run only once http.is_ready is set, after load().
     void init_routes(server_http_context & http);
 
-    // fork+exec the engine. Call before any thread exists (before http.start()). `env`: set in the engine's
-    // environment where not already set; `poly`: the engine is strata-poly (the dialect the front end speaks).
+    // fork+exec the engine (Windows: CreateProcessW in the kill-on-close job, os_win.hpp). Call before any thread exists
+    // (before http.start()). `env`: set in the engine's environment where not already set; `poly`: the engine is
+    // strata-poly (the dialect the front end speaks).
     bool start_engine(const common_params & params, const std::string & engine_exe, const std::vector<std::string> & engine_args,
                       const std::vector<std::pair<std::string, std::string>> & env, bool poly, std::string & err);
 
