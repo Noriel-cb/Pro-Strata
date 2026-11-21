@@ -25,6 +25,21 @@ static bool read_file(const char * path, std::string & out) {
     return true;
 }
 
+// every "\r\n" made "\n". Git for Windows' installer sets core.autocrlf=true system-wide, and the submodule takes it
+// (the repo's own config does not reach a submodule), so on Windows the submodule's server-task.cpp is checked out with
+// CRLF while the copy is LF: the same file, compared as line ends. Every other byte is still compared.
+static void lf_only(std::string & text) {
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') {
+            continue;
+        }
+        out.push_back(text[i]);
+    }
+    text.swap(out);
+}
+
 // split on '\n'; a text ending in '\n' gives a last empty element, so joining with '\n' gives the text back exactly
 static std::vector<std::string> split_lines(const std::string & text) {
     std::vector<std::string> lines;
@@ -55,6 +70,8 @@ int main(int argc, char ** argv) {
         std::fprintf(stderr, "FAIL: cannot read %s or %s\n", argv[1], argv[2]);
         return 1;
     }
+    lf_only(copy_text);
+    lf_only(upstream_text);
 
     int failures = 0;
     const std::vector<std::string> copy = split_lines(copy_text);
@@ -106,7 +123,7 @@ int main(int argc, char ** argv) {
         ++failures;
     }
 
-    // 1. the copy, restored, is the submodule's file, byte for byte
+    // 1. the copy, restored, is the submodule's file, byte for byte but for CRLF line ends (lf_only)
     const std::vector<std::string> upstream = split_lines(upstream_text);
     const size_t n = restored.size() < upstream.size() ? restored.size() : upstream.size();
     size_t first_diff = n;

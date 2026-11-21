@@ -333,10 +333,32 @@ DeepSeek-V4.1 engine stays.
   makes. Gemma 4 E4B (per-layer embeddings) gets no refusal line and is still refused at load, in its own words.
 - Run since on an RTX 3080 under WSL. Not run: Windows, Metal.
 
-### Windows x64 with MSVC 2022 and CUDA 12.x (written 20 November 2026)
+### Windows x64 with MSVC 2022 and CUDA 12.x (written 20 November 2026; built and run 21 November 2026)
 
-**Not built or run on Windows.** No line of this has been compiled by MSVC or started on a Windows machine. It was
-written from the code and checked on Linux only. This paragraph stays until a Windows build and run are recorded here.
+**Built and run on Windows once** (21 November 2026, at 63fd695): Windows 11, Visual Studio 2022 17.14 (MSVC 14.44),
+CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one RTX 3080 (20 GB, sm_86).
+
+- **Build.** The commands as first written failed on one file, llama.cpp's `src/llama-chat.cpp` (15 errors): its `LU8`
+  macro picks a branch on `__cplusplus >= 202000L`, and MSVC reports `__cplusplus` as 199711L unless `/Zc:__cplusplus`
+  is passed, so under C++20 its u8 literals stayed `char8_t`. With `-DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc
+  /Zc:__cplusplus"` (now in the commands below) all 738 steps built: the six programs and `strata_kq.dll`, no error.
+  That build differed from the printed commands: `-DSTRATA_BUILD_DSV41=OFF` (so no `strata-dsv41`) and
+  `-DSTRATA_BUILD_TESTS=ON` (the engine tests below), the toolkit given by `CMAKE_CUDA_COMPILER` and `CUDAToolkit_ROOT`.
+  The commands as printed were not run.
+- **Tests.** The five engine tests (poly_kv_rules 101 checks, poly_tight 26, auto_setup 22, reasoning_cap 31, route
+  153) and the front end's ten passed. `server_task_copy_test` failed only on line ends: Git for Windows' installer sets
+  `core.autocrlf=true` system-wide, the submodule takes it (the repository's own config does not reach a submodule),
+  and its `server-task.cpp` was checked out with CRLF. The test now reads `\r\n` as `\n` on both sides: it passes on
+  that checkout and on an LF copy, and fails a copy with a changed line on both (MSVC; the same with g++ on Linux).
+- **Run.** Qwen3.6-35B-A3B (UD-IQ3_XXS) served by `unbiased-strata.exe` and `strata-poly.exe`: up in 6 to 20 s, the
+  right answer, 10,496 of 10,496 routed experts in VRAM (11.2 GiB), about 140 tokens/s generating. `--plan` answered as
+  on Linux. The programs need `cudart64_12.dll`, `cublas64_12.dll` and `cublasLt64_12.dll` (beside them, or on
+  `PATH`) and the Visual C++ runtime.
+- **Inside another Job Object.** A program that runs the front end in a job allowing one active process stops the
+  engine from starting: the front end's `CreateProcessW` is refused, "Not enough quota" (1816). Such a job needs room
+  for two; `strata-pack` and `strata-mtp` are waited for before the engine starts, so two is the most at once. The
+  front end ended with TerminateProcess ended the engine (its own job).
+- **Not run on Windows:** Ctrl+C or Ctrl+Break in a console, a picture, a pack or MTP model, any GPU but that RTX 3080.
 
 - **Front end.** The engine is started with `CreateProcessW` inside a Job Object with
   `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so it ends with the front end however that ends (Linux: `PR_SET_PDEATHSIG`,
@@ -365,7 +387,8 @@ written from the code and checked on Linux only. This paragraph stays until a Wi
     `KILL_ON_JOB_CLOSE`, arguments joined without quoting, `_wrename` in place of a replacing rename.
 - **Checked short of a Windows run:** the front end's Windows branches and the new tests compile with MinGW-w64 g++
   (not MSVC; nothing was run).
-- **Not run:** MSVC, CUDA 12.x on Windows, any engine on Windows, the Job Object, `%LOCALAPPDATA%`.
+- **Not run when written:** MSVC, CUDA 12.x on Windows, any engine on Windows, the Job Object, `%LOCALAPPDATA%` (the
+  first four ran on 21 November, above).
 - **Build and test commands** (x64 Native Tools Command Prompt for VS 2022; Ninja and CMake come with Visual Studio;
   a CUDA 12.x toolkit, 12.4 or newer with VS 2022 17.10 and later; `C:\Pro-Strata` is the checkout):
 
@@ -374,12 +397,14 @@ written from the code and checked on Linux only. This paragraph stays until a Wi
   git submodule update --init
   rem the seven programs for an RTX 3080 (sm_86)
   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+    -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /Zc:__cplusplus" ^
     -DSTRATA_ENABLE_CUDA=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_MMQ_KQUANTS=ON -DSTRATA_Q6K_EXPERTS=ON ^
     -DSTRATA_BUILD_DSV41=ON -DSTRATA_BUILD_TESTS=OFF -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_CUDA_RUNTIME_LIBRARY=Shared ^
     -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=C:/Pro-Strata/build/bin -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=C:/Pro-Strata/build/bin
   cmake --build build --target strata strata-poly strata-dsv41 strata_kq unbiased-strata strata-pack strata-mtp
   rem the front end's tests, no GPU toolkit needed
   cmake -S . -B build-frontend -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+    -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /Zc:__cplusplus" ^
     -DSTRATA_ENABLE_CUDA=OFF -DSTRATA_BUILD_TESTS=OFF -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=C:/Pro-Strata/build-frontend/bin
   cmake --build build-frontend --target unbiased-strata literals_test picture_cache_test route_test ^
     reasoning_cap_test os_rules_test fake_engine engine_test plan_test parse_drop_log_test server_task_copy_test
@@ -395,8 +420,9 @@ written from the code and checked on Linux only. This paragraph stays until a Wi
   ```
 
   `-DCMAKE_CUDA_RUNTIME_LIBRARY=Shared` follows upstream's #585 note (MSVC with CUDA 12.x fails with LNK1169 on the
-  static runtime); not confirmed on this tree. The programs then need `cudart64_12.dll`, which the toolkit puts on
-  `PATH`.
+  static runtime); built this way on 21 November, the static runtime not tried. `/Zc:__cplusplus` is the flag the
+  first build lacked; the other three are CMake's MSVC defaults, which `CMAKE_CXX_FLAGS` replaces. The programs then
+  need `cudart64_12.dll`, which the toolkit puts on `PATH`.
 
 ### Tool-call parse drops logged without the model's text (21 November 2026)
 
