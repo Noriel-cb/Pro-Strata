@@ -76,11 +76,14 @@ frontend:
 # build box and on a laptop.  Pro-Strata does not run engine_test (the adapter against a fake engine) or e2e.sh (the
 # HTTP surface): upstream's fake engine was Python and e2e.sh needed curl, and neither is shipped here.
 test: frontend
-	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test route_test reasoning_cap_test
+	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test route_test reasoning_cap_test \
+	                                                  parse_drop_log_test server_task_copy_test
 	$(BUILD_DIR)-frontend/bin/literals_test
 	$(BUILD_DIR)-frontend/bin/picture_cache_test
 	$(BUILD_DIR)-frontend/bin/route_test $(BUILD_DIR)-frontend/route-test
 	$(BUILD_DIR)-frontend/bin/reasoning_cap_test
+	$(BUILD_DIR)-frontend/bin/parse_drop_log_test
+	$(BUILD_DIR)-frontend/bin/server_task_copy_test frontend/server-task.cpp third_party/llama.cpp/tools/server/server-task.cpp
 
 clean:
 	rm -rf $(BUILD_DIR)
