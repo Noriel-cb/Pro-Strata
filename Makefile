@@ -77,10 +77,12 @@ frontend:
 # fake engine) and plan_test runs `unbiased-strata --plan` with it; Pro-Strata does not run e2e.sh (the HTTP surface),
 # which needed curl and is not shipped here.
 test: frontend
-	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test route_test reasoning_cap_test \
-	      os_rules_test fake_engine engine_test plan_test parse_drop_log_test server_task_copy_test
+	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test picture_placeholder_test \
+	      route_test reasoning_cap_test os_rules_test fake_engine engine_test plan_test parse_drop_log_test \
+	      server_task_copy_test
 	$(BUILD_DIR)-frontend/bin/literals_test
 	$(BUILD_DIR)-frontend/bin/picture_cache_test
+	$(BUILD_DIR)-frontend/bin/picture_placeholder_test
 	$(BUILD_DIR)-frontend/bin/route_test $(BUILD_DIR)-frontend/route-test
 	$(BUILD_DIR)-frontend/bin/reasoning_cap_test
 	$(BUILD_DIR)-frontend/bin/os_rules_test

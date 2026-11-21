@@ -7,6 +7,7 @@
 #include "engine.hpp"
 #include "literals.hpp"
 #include "picture_cache.hpp"
+#include "picture_placeholder.hpp"
 #include "reasoning_cap.hpp"
 
 #include "server-common.h"
@@ -517,8 +518,9 @@ struct strata_context_impl {
     // ---- pictures (step 8) ------------------------------------------------------------------------------------------
 
     // The projector file and the vision encoder, on the CPU: the GPU is the engine's. Fails when the projector's
-    // output width is not the model's embedding width (the wrong mmproj for this model) or the vocabulary has no
-    // <|image_pad|> token (a model family whose picture placeholders this front end does not know yet).
+    // output width is not the model's embedding width (the wrong mmproj for this model) or the front end has no token
+    // for a picture's rows in this vocabulary: <|image_pad|> (Qwen), else the architecture's entry in
+    // picture_placeholder.hpp (gemma4: <|image|>), which must be one control token.
     bool init_vision(const common_params & p, std::string & err) {
         int32_t proj_width = 0;
         {
@@ -554,9 +556,12 @@ struct strata_context_impl {
                                 proj_width, want, p.mmproj.path.c_str());
             return false;
         }
-        const llama_tokens pad = common_tokenize(vocab, "<|image_pad|>", false, true);
-        if (pad.size() != 1) {
-            err = "the model has no <|image_pad|> token; pictures are supported for the Qwen family only so far";
+        const strata_frontend::PicturePlaceholder pad = strata_frontend::choose_picture_placeholder(
+            arch,
+            [this](const std::string & text) { return std::vector<int32_t>(common_tokenize(vocab, text, false, true)); },
+            [this](int32_t id) { return (llama_vocab_get_attr(vocab, id) & LLAMA_TOKEN_ATTR_CONTROL) != 0; });
+        if (!pad.ok) {
+            err = pad.err;
             return false;
         }
         if (p.mmproj_use_gpu && ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) == nullptr) {
@@ -595,7 +600,7 @@ struct strata_context_impl {
             return false;
         }
         vision_width = proj_width;
-        image_pad_id = pad[0];
+        image_pad_id = pad.id;
         p_mmproj_gpu = p.mmproj_use_gpu;
         LOG_INF("vision: %s, rows of %d, encoder on the %s (%d CPU threads), at most %d rows a picture, image_pad=%d\n",
                 p.mmproj.path.c_str(), vision_width, cp.use_gpu ? "GPU" : "CPU", cp.n_threads, cp.image_max_tokens, image_pad_id);
@@ -763,7 +768,9 @@ struct strata_context_impl {
         return true;
     }
 
-    // the grid from the decoder positions of the last row (strata-vision does the same)
+    // the grid from the decoder positions of the last row (strata-vision does the same). A model without M-RoPE
+    // (Gemma 4: its rope is NEOX, so mtmd's MTMD_POS_TYPE_NORMAL) gives every row x = y = i, so the last row says
+    // n_tok by n_tok: that is a line of n_tok rows, nx = n_tok and ny = 1, as mtmd itself counts it.
     static bool picture_grid(const mtmd_image_tokens * it, int32_t n_tok, int32_t & nx, int32_t & ny) {
         const mtmd_decoder_pos last = mtmd_image_tokens_get_decoder_pos(it, 0, (size_t) n_tok - 1);
         nx = (int32_t) last.x + 1;

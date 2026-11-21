@@ -2427,6 +2427,11 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   target_compile_features(picture_cache_test PRIVATE cxx_std_20)
   find_package(Threads REQUIRED)
   target_link_libraries(picture_cache_test PRIVATE Threads::Threads)
+  # The token in a picture's place in the ids (frontend/picture_placeholder.hpp): <|image_pad|>, else the
+  # architecture's entry (gemma4: <|image|>). No model, no llama.cpp.
+  add_executable(picture_placeholder_test EXCLUDE_FROM_ALL frontend/tests/picture_placeholder_test.cpp)
+  target_include_directories(picture_placeholder_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(picture_placeholder_test PRIVATE cxx_std_20)
   # The front end's engine for a model (frontend/engine_route.hpp): strata-poly's options for `strata`, the pack's
   # stamp, the profiles. No model, no GPU, no llama.cpp; its argument is a scratch folder.
   add_executable(route_test EXCLUDE_FROM_ALL frontend/tests/route_test.cpp)
@@ -2454,8 +2459,8 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   if(WIN32)
     target_compile_definitions(strata_llama_server PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
   endif()
-  foreach(_t engine_test fake_engine plan_test os_rules_test literals_test picture_cache_test route_test reasoning_cap_test
-          parse_drop_log_test server_task_copy_test)
+  foreach(_t engine_test fake_engine plan_test os_rules_test literals_test picture_cache_test picture_placeholder_test
+          route_test reasoning_cap_test parse_drop_log_test server_task_copy_test)
     if(MSVC)
       target_compile_options(${_t} PRIVATE /utf-8)
     endif()

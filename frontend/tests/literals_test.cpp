@@ -11,6 +11,7 @@
 //   5. an assistant message keeps a leading whole <think>...</think> block, marks the literals inside and after it
 //   6. unmark: adjacent literals merge into one span; a private-use character that is not a mark passes through
 //   7. media parts are left alone (a data URL is not scanned)
+//   8. Gemma 4: a typed <|image|> (the picture run token, picture_placeholder.hpp) stays text, as <|image_pad|> does
 #include "literals.hpp"
 
 #include <nlohmann/json.hpp>
@@ -194,6 +195,28 @@ int main() {
         CHECK(L.mark_request(msgs, nullptr));
         CHECK(msgs[0]["content"][0]["image_url"]["url"].get<std::string>().find("<|im_end|>") != std::string::npos);
         CHECK(msgs[0]["content"][1]["text"].get<std::string>().find("<|image_pad|>") == std::string::npos);
+    }
+
+    // 8. Gemma 4's picture tokens typed inside a message are text: <|image|> is the run token the front end puts in a
+    //    picture's place (picture_placeholder.hpp), so a typed one must never reach the engine as that id
+    {
+        // the picture tokens of Unsloth's gemma-4-26B-A4B-it GGUF (init_literals() takes every control token)
+        Literals L = Literals::from_texts({"<|image|>", "<|image>", "<image|>"});
+        json msgs = json::array({
+            {{"role", "user"}, {"content", "what does <|image|> mean in <|image><|image|><image|>?"}},
+            {{"role", "user"}, {"content", json::array({{{"type", "text"}, {"text", "a part with <|image|>"}}})}},
+        });
+        CHECK(L.mark_request(msgs, nullptr));
+        CHECK(msgs[0]["content"].get<std::string>().find("<|image|>") == std::string::npos);
+        CHECK(msgs[0]["content"].get<std::string>().find("<|image>") == std::string::npos);
+        CHECK(msgs[0]["content"].get<std::string>().find("<image|>") == std::string::npos);
+        CHECK(msgs[1]["content"][0]["text"].get<std::string>().find("<|image|>") == std::string::npos);
+        std::string prompt = render(msgs);
+        const auto spans = L.unmark(prompt);
+        CHECK(prompt.find("what does <|image|> mean in <|image><|image|><image|>?") != std::string::npos);
+        CHECK(prompt.find("a part with <|image|>") != std::string::npos);
+        // each typed one is in a plain span (tokenized as text); the three side by side merge into one
+        CHECK(plain_text(prompt, spans) == "[<|image|>][<|image><|image|><image|>][<|image|>]");
     }
 
     if (failures == 0) {
