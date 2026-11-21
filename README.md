@@ -44,7 +44,7 @@ has its own section in [docs/AMD_HIP.md](docs/AMD_HIP.md#steam-deck-gfx1033-van-
 git submodule update --init
 make build                 # NVIDIA: build/bin/{strata,strata-poly,strata-dsv41,libstrata_kq.so,unbiased-strata,strata-pack,strata-mtp}
 make frontend              # the front end alone, no GPU toolkit needed
-make test                  # the front end's C++ tests (seven programs), no GPU needed
+make test                  # the front end's C++ tests (nine programs), no GPU needed
 ```
 
 AMD (HIP): this is the configure line the Steam Deck's builds use. `R` is the ROCm SDK root; the Deck uses AMD's

@@ -382,7 +382,7 @@ written from the code and checked on Linux only. This paragraph stays until a Wi
   cmake -S . -B build-frontend -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
     -DSTRATA_ENABLE_CUDA=OFF -DSTRATA_BUILD_TESTS=OFF -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=C:/Pro-Strata/build-frontend/bin
   cmake --build build-frontend --target unbiased-strata literals_test picture_cache_test route_test ^
-    reasoning_cap_test os_rules_test fake_engine engine_test plan_test
+    reasoning_cap_test os_rules_test fake_engine engine_test plan_test parse_drop_log_test server_task_copy_test
   build-frontend\bin\literals_test.exe
   build-frontend\bin\picture_cache_test.exe
   build-frontend\bin\route_test.exe "%TEMP%\pro-strata route test"
@@ -390,11 +390,36 @@ written from the code and checked on Linux only. This paragraph stays until a Wi
   build-frontend\bin\os_rules_test.exe
   build-frontend\bin\engine_test.exe build-frontend\bin\fake_engine.exe
   build-frontend\bin\plan_test.exe build-frontend\bin\unbiased-strata.exe build-frontend\bin\fake_engine.exe "%TEMP%\pro-strata plan test"
+  build-frontend\bin\parse_drop_log_test.exe
+  build-frontend\bin\server_task_copy_test.exe frontend\server-task.cpp third_party\llama.cpp\tools\server\server-task.cpp
   ```
 
   `-DCMAKE_CUDA_RUNTIME_LIBRARY=Shared` follows upstream's #585 note (MSVC with CUDA 12.x fails with LNK1169 on the
   static runtime); not confirmed on this tree. The programs then need `cudart64_12.dll`, which the toolkit puts on
   `PATH`.
+
+### Tool-call parse drops logged without the model's text (21 November 2026)
+
+- **What it was.** `update_chat_msg` in the submodule's `tools/server/server-task.cpp` (UnbiasedStrata's "the final
+  parse keeps streamed calls") printed the whole generated text, thinking included, between `=== BEGIN ===` and
+  `=== END ===` on two warnings: a parse that failed, and a re-parse that dropped tool calls. A partial drop fires on
+  every token while a call is incomplete and reprints the growing text each time, so the log grew with the square of
+  the reply, and the conversation landed in the engine log that PROMPIT shows and may keep.
+- **Measured** (a Pump run on Qwen3.8 Flash-Next through the front end, WSL, RTX 3080, 21 November 2026, about 3 hours
+  of one load): 22,042 engine log lines; 514 dumps (504 partial, 10 final, 0 failed); 10,251 lines of raw model text.
+  The runs were unaffected: the streamed calls were kept.
+- **Now** each warning is one line with no model text: partial or final, the call counts, what was done, the parser's
+  `e.what()` for a failure, and the text's length in characters. Only a request's first partial drop is logged; the
+  count is on its final drop line, or on one summary line at its final parse when that parse dropped nothing. The
+  returns, diffs and kept calls are unchanged; only the logging changed.
+- **Where.** The submodule is not ours and nothing is patched at configure, so `strata_llama_server` builds
+  `frontend/server-task.cpp`, a copy with only marked blocks changed (the upstream lines they replace kept in them),
+  as `strata_context.cpp` replaces `server-context.cpp`. The lines are made in `frontend/parse_drop_log.hpp`.
+- **Tests:** `parse_drop_log_test` (no model text in any line, one line each, partial drops once per request, the
+  counts) and `server_task_copy_test` (the copy with its blocks restored equals the submodule's file byte for byte,
+  so a pin bump that changes `server-task.cpp` fails `make test`; no code line of the copy prints the text).
+- **Not covered:** `common_chat_peg_parse` (`common/chat.cpp`, submodule) still logs the unparsed tail of the text
+  with `LOG_WRN` when a parse fails (0 times in the run above). Not run: a real load.
 
 ## UnbiasedStrata
 
@@ -437,10 +462,12 @@ GPU, Pascal or newer, CUDA 12.x), each recorded below with the file, the reason 
   `LLAMA_BUILD_COMMON` and `LLAMA_BUILD_MTMD` on and tests, tools, examples, server, app, UI, prebuilt UI,
   OpenSSL and llguidance off. It reuses the ggml targets configured above. Gated by `STRATA_FRONTEND` (default on),
   not by CUDA, so the front end also builds on a machine without a GPU.
-- **The front end, `unbiased-strata`.** Seven of llama.cpp's `tools/server` files are compiled unmodified from the
-  submodule into a static library (`server-http`, `server-queue`, `server-task`, `server-common`, `server-chat`,
-  `server-schema`, `server-stream`): the HTTP layer, the task queue, the OpenAI request and result types, SSE
-  framing, the request schema. The eighth, `server-context.cpp`, is bound to `llama_context` and is replaced by
+- **The front end, `unbiased-strata`.** Seven of llama.cpp's `tools/server` files are compiled into a static library
+  (`server-http`, `server-queue`, `server-task`, `server-common`, `server-chat`, `server-schema`, `server-stream`),
+  unmodified from the submodule except `server-task`, built since 21 November 2026 from `frontend/server-task.cpp`, a
+  copy with its parse-drop log lines changed (see above): the HTTP layer, the task queue, the OpenAI request and
+  result types, SSE framing, the request schema. The eighth, `server-context.cpp`, is bound to `llama_context` and
+  is replaced by
   `frontend/strata_context.cpp`, which runs the engine as a child process over its line protocol (`docs/BACKENDS.md`)
   and uses a vocab-only `llama_model` for tokenizing, the chat template and the output parsers. `server-http.cpp`
   references the web UI's asset table (`ui.h`, generated by `tools/ui` at build time, which downloads); `frontend/
