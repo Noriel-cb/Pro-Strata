@@ -11,11 +11,13 @@
 //      3c: --cache-bias is STRATA_ROUTE_PRIOR; 3d: a projector (--mmproj) starts `strata` with --vision; 3e: experts
 //      read from the disk get STRATA_PREFILL_STREAM_MIN=16384 unless it is already set; 3f: on Linux they also get
 //      --resident-budget-gib 2 and STRATA_PROMPT_DIRECT=1 unless STRATA_PROMPT_DIRECT is already set, and with those
-//      STRATA_PREFILL_STREAM_MIN=5120 (16384 when the operator set STRATA_PROMPT_DIRECT)
+//      STRATA_PREFILL_STREAM_MIN=5120 (16384 when the operator set STRATA_PROMPT_DIRECT); 3g: on Windows they get
+//      --resident-budget-gib 2 alone (no STRATA_PROMPT_DIRECT, STRATA_PREFILL_STREAM_MIN=16384) unless
+//      STRATA_PROMPT_DIRECT is already set
 //   4. --kv: q8_0 is int8, fp16 stays, q4_0 (or q4) and k8v4 pass as strata's own, anything else refused; none given
 //      is int8
 //   5. no `strata` beside the strata-poly asked for: refused, naming the folder
-//   6. the experts in RAM (no --mmap-experts) or not on Linux: no whole-expert read switches
+//   6. the experts in RAM (no --mmap-experts) or neither Linux nor Windows: no whole-expert read switches
 //   7. guessing: --lookup N > 0 and --no-draft keep strata's own repeats, --lookup 0 turns them off; --draft-model
 //      without a draft layer made from it is not passed
 //   8. the pack's stamp: ready only with its last file and this model's stamp
@@ -253,7 +255,7 @@ int main(int argc, char ** argv) {
             without.erase(at, at + 2);
         }
         CHECK(without == other.args);
-        // not Linux: nothing of it, and the routed reads' 16,384
+        // neither Linux nor Windows: nothing of it, and the routed reads' 16,384
         CHECK(count_of(other, "--resident-budget-gib") == 0 && env_of(other, "STRATA_PROMPT_DIRECT") == "<unset>");
         CHECK(!note_has(other, "unbuffered"));
         CHECK(env_of(other, "STRATA_PREFILL_STREAM_MIN") == "16384" && !note_has(other, "5120"));
@@ -287,6 +289,62 @@ int main(int argc, char ** argv) {
         }
         // a model strata-poly runs: untouched on Linux too
         RouteFacts p = lin;
+        p.arch = "qwen35moe";
+        r = route_engine(p, prompit_line);
+        CHECK(!r.routed && r.args == prompit_line && r.env.empty() && r.notes.empty());
+    }
+    // 3g. experts read from the disk on Windows: the 2 GiB RAM budget alone, which turns on strata's unbuffered file
+    //     tier there (22 November 2026); no STRATA_PROMPT_DIRECT (strata reads it on Linux only) and the routed reads'
+    //     16,384; not with the experts in RAM; a STRATA_PROMPT_DIRECT already in the environment (even empty) is kept
+    //     and said, and then no budget is asked for; a model strata-poly runs is untouched
+    {
+        const auto count_of = [](const Route & x, const std::string & a) { return std::count(x.args.begin(), x.args.end(), a); };
+        const auto value_after = [](const Route & x, const std::string & a) {
+            const auto it = std::find(x.args.begin(), x.args.end(), a);
+            return it != x.args.end() && it + 1 != x.args.end() ? *(it + 1) : std::string("<none>");
+        };
+        RouteFacts win = q38();
+        win.windows_host = true;
+        Route r = route_engine(win, prompit_line);
+        CHECK(r.error.empty() && r.routed);
+        CHECK(count_of(r, "--resident-budget-gib") == 1 && value_after(r, "--resident-budget-gib") == "2");
+        CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>");
+        CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384" && env_of(r, "STRATA_ROUTE_TAIL_SKIP") == "4");
+        CHECK(r.env.size() == 2 && !note_has(r, "5120"));
+        CHECK(note_has(r, "unbuffered") && note_has(r, "--resident-budget-gib 2") && !note_has(r, "PROMPT_DIRECT=1"));
+        // everything else on the line is as on any other system (the budget after --mmap-experts)
+        const Route other = route_engine(q38(), prompit_line);
+        std::vector<std::string> without = r.args;
+        const auto at = std::find(without.begin(), without.end(), "--resident-budget-gib");
+        CHECK(at != without.end() && at != without.begin() && *(at - 1) == "--mmap-experts");
+        if (at != without.end() && at + 1 != without.end()) {
+            without.erase(at, at + 2);
+        }
+        CHECK(without == other.args);
+        // both facts at once (never from main.cpp): Linux's way, once
+        RouteFacts both = win;
+        both.linux_host = true;
+        r = route_engine(both, prompit_line);
+        CHECK(count_of(r, "--resident-budget-gib") == 1 && env_of(r, "STRATA_PROMPT_DIRECT") == "1");
+        // the experts in RAM: nothing of it
+        RouteFacts ram = win;
+        ram.mmap_experts = false;
+        r = route_engine(ram, prompit_line);
+        CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0 && !note_has(r, "unbuffered"));
+        CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "<unset>");
+        // the operator's STRATA_PROMPT_DIRECT, kept: no budget asked for, said once
+        for (const char * given : {"0", "1", ""}) {
+            RouteFacts s = win;
+            s.prompt_direct_set = true;
+            s.prompt_direct_env = given;
+            r = route_engine(s, prompit_line);
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0 && !note_has(r, "unbuffered"));
+            CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>");
+            CHECK(note_has(r, std::string("STRATA_PROMPT_DIRECT=") + given + ": as set"));
+            CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");
+        }
+        // a model strata-poly runs: untouched on Windows too
+        RouteFacts p = win;
         p.arch = "qwen35moe";
         r = route_engine(p, prompit_line);
         CHECK(!r.routed && r.args == prompit_line && r.env.empty() && r.notes.empty());

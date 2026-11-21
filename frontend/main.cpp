@@ -767,6 +767,8 @@ int main(int argc, char ** argv) {
     }
 #if defined(__linux__)
     facts.linux_host = true;   // strata's unbuffered prompt reads exist here only (engine_route.hpp)
+#elif defined(_WIN32)
+    facts.windows_host = true;   // strata's unbuffered file tier, in its RAM-budget mode (engine_route.hpp)
 #endif
     if (const char * pd = std::getenv("STRATA_PROMPT_DIRECT")) {   // the operator's, kept (engine_route.hpp)
         facts.prompt_direct_set = true;

@@ -80,6 +80,8 @@ struct RouteFacts {
     std::string stream_min_env;  // operator's, kept; its value
     bool linux_host = false;     // main.cpp: Linux, where strata's unbuffered prompt reads exist (expert_source.cpp,
                                  // open_prompt_direct: "Linux only")
+    bool windows_host = false;   // main.cpp: Windows, where strata's file tier reads unbuffered in its RAM-budget mode
+                                 // (generate.cpp, set_unbuffered: FILE_FLAG_NO_BUFFERING)
     bool prompt_direct_set = false; // STRATA_PROMPT_DIRECT is already in this environment (even empty): the
     std::string prompt_direct_env;  // operator's, kept; its value
 };
@@ -90,8 +92,9 @@ struct RouteFacts {
 inline constexpr int kStreamMinFromDisk = 16384;
 inline constexpr int kStreamMinUnbuffered = 5120;
 
-// The RAM budget (GiB) asked of `strata` with the unbuffered prompt reads when its experts come from the disk on Linux
-// (route_engine says why). strata clamps it to what the machine has free and keeps the unbuffered reads either way.
+// The RAM budget (GiB) asked of `strata` with the unbuffered prompt reads when its experts come from the disk on Linux,
+// and alone on Windows, where it turns on the unbuffered file tier (route_engine says why). strata clamps it to what
+// the machine has free and keeps the unbuffered reads either way.
 inline constexpr int kPromptDirectBudgetGiB = 2;
 
 struct Route {
@@ -248,9 +251,10 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     // (22 November 2026, WSL, RTX 3080, Flash-Next UD-IQ3_XXS, cold, two runs each way, PROMPIT archive/a3): streaming
     // every expert against the routed reads took 1.20 / 1.06 / 1.02 of the time at 2.1K / 3.2K / 3.9K tokens and
     // 0.945 / 0.881 / 0.914 / 0.931 at 6.0K / 8.2K / 12.3K / 16.9K, the answers moving no more than two routed runs
-    // moved from each other; so chunks from 5,120 tokens stream there. Windows (buffered reads) showed no gain and keeps
-    // 16,384; the Steam Deck's chunks are 1,024 tokens, under either. A STRATA_PROMPT_DIRECT the operator set keeps
-    // 16,384 too: the read mode is then theirs, and the buffered measurements above are what holds for it.
+    // moved from each other; so chunks from 5,120 tokens stream there. Windows showed no gain with its buffered reads,
+    // and its unbuffered file tier (below) is not measured against this, so it keeps 16,384; the Steam Deck's chunks are
+    // 1,024 tokens, under either. A STRATA_PROMPT_DIRECT the operator set keeps 16,384 too: the read mode is then
+    // theirs, and the buffered measurements above are what holds for it.
     const bool unbuffered_by_us = f.linux_host && !f.prompt_direct_set;
     const int stream_min = unbuffered_by_us ? kStreamMinUnbuffered : kStreamMinFromDisk;
     if (f.mmap_experts) {
@@ -287,6 +291,29 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
                                   "RAM (--resident-budget-gib " + std::to_string(kPromptDirectBudgetGiB) +
                                   ", STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set "
                                   "STRATA_PROMPT_DIRECT to choose otherwise)");
+            } else {
+                r.notes.push_back("STRATA_PROMPT_DIRECT=" + f.prompt_direct_env + ": as set (no RAM budget is asked for "
+                                  "in its place)");
+            }
+        } else if (f.windows_host) {
+            // Windows has no unbuffered prompt reads, but the RAM budget alone turns on strata's unbuffered FILE TIER
+            // there (generate.cpp #286: FILE_FLAG_NO_BUFFERING and overlapped reads in place of the mapping's page
+            // faults), and only when the file cache could not keep the experts anyway (#577 decides again once the RAM
+            // copy is built, so a PC with the RAM for them keeps the file cache). Measured on Flash-Next UD-IQ3_XXS,
+            // RTX 3080, 32 GB, the same requests each way, mirrored (PROMPIT archive/a3, findings 2j-2k, 22 November
+            // 2026): prompts of 1.3K / 4.4K / 8.3K tokens 99-111 / 224-231 / 291-357 tok/s -> 165-168 / 436-440 /
+            // 551-554 at 2 GiB (4 GiB: 2-10% more); decoding 600-token replies 51-62 -> 58-72 tok/s; the start 30 s ->
+            // 12-15 s; twelve questions about the manual right 48 of 48 at 4 GiB, and 48 of 48 through this front end
+            // at 2 GiB against the old way (prompts 226-237 -> 397-402 tok/s on average, decoding 57-59 -> 69-70), the
+            // answers moving from the old way's about as much as the old way moved from itself. The operator's STRATA_PROMPT_DIRECT (even
+            // empty), which strata does not read on Windows, says the read mode is theirs here too: no budget then.
+            if (!f.prompt_direct_set) {
+                out.insert(out.end(), {"--resident-budget-gib", std::to_string(kPromptDirectBudgetGiB)});
+                r.notes.push_back("the experts are read from the disk, so strata reads them unbuffered and up to " +
+                                  std::to_string(kPromptDirectBudgetGiB) + " GiB of the most used stay in RAM "
+                                  "(--resident-budget-gib " + std::to_string(kPromptDirectBudgetGiB) +
+                                  "; strata keeps less, or none, where memory is short, and the file cache where RAM "
+                                  "can keep the experts; set STRATA_PROMPT_DIRECT to choose otherwise)");
             } else {
                 r.notes.push_back("STRATA_PROMPT_DIRECT=" + f.prompt_direct_env + ": as set (no RAM budget is asked for "
                                   "in its place)");
