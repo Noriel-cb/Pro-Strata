@@ -5,7 +5,7 @@
 #   git submodule update --init
 #   make build                      # build/bin/{strata,strata-poly,strata-dsv41,libstrata_kq.so,unbiased-strata,
 #                                   #   strata-pack,strata-mtp}
-#   make test                       # the front end's two C++ tests; no GPU needed
+#   make test                       # the front end's C++ tests; no GPU needed
 #
 BUILD_DIR  ?= build
 # CUDA archs: GTX 10 (61), RTX 20 / GTX 16 (75), RTX 30 (86), RTX 40 (89).  Any arch below 75 turns on upstream's
@@ -73,14 +73,20 @@ frontend:
 	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target unbiased-strata
 
 # The front end's own C++ tests: no GPU, no model, no Python.  Runs in the CUDA-free build directory, so it works on the
-# build box and on a laptop.  Pro-Strata does not run engine_test (the adapter against a fake engine) or e2e.sh (the
-# HTTP surface): upstream's fake engine was Python and e2e.sh needed curl, and neither is shipped here.
+# build box and on a laptop.  engine_test runs the adapter against fake_engine (a C++ stand-in for upstream's Python
+# fake engine) and plan_test runs `unbiased-strata --plan` with it; Pro-Strata does not run e2e.sh (the HTTP surface),
+# which needed curl and is not shipped here.
 test: frontend
-	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test route_test reasoning_cap_test
+	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test route_test reasoning_cap_test \
+	      os_rules_test fake_engine engine_test plan_test
 	$(BUILD_DIR)-frontend/bin/literals_test
 	$(BUILD_DIR)-frontend/bin/picture_cache_test
 	$(BUILD_DIR)-frontend/bin/route_test $(BUILD_DIR)-frontend/route-test
 	$(BUILD_DIR)-frontend/bin/reasoning_cap_test
+	$(BUILD_DIR)-frontend/bin/os_rules_test
+	$(BUILD_DIR)-frontend/bin/engine_test $(BUILD_DIR)-frontend/bin/fake_engine
+	$(BUILD_DIR)-frontend/bin/plan_test $(BUILD_DIR)-frontend/bin/unbiased-strata $(BUILD_DIR)-frontend/bin/fake_engine \
+	      "$(BUILD_DIR)-frontend/plan test"
 
 clean:
 	rm -rf $(BUILD_DIR)

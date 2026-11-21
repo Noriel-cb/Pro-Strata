@@ -4,8 +4,13 @@
 // `T <id>` per token, `PP`, `RESUME`, `DONE ...`, `ERR ...` out, `STOP` to cancel, `QUIT` to end (docs/BACKENDS.md,
 // "How a backend works"). This class owns one such child. It never blocks longer than the caller allows: the server
 // loop polls it between tasks so a cancel from a disconnected client is seen within the poll interval.
+//
+// Linux: fork+exec, pipes, poll, and PR_SET_PDEATHSIG so the engine ends with the front end. Windows (os_win.hpp):
+// CreateProcessW inside a Job Object that kills it when the front end ends, anonymous pipes, and a reader thread that
+// stands in for poll() (an anonymous pipe cannot be waited on).
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <csignal>
@@ -18,6 +23,14 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+#include "os_win.hpp"
+#else
 #include <fcntl.h>
 #include <poll.h>
 #if defined(__linux__)
@@ -25,9 +38,11 @@
 #endif
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 namespace strata_frontend {
 
+#ifndef _WIN32
 // Reap a dead child: kill(pid, 0) would report a zombie as alive. The pid slot is shared with quit() on another
 // thread (the supervisor polls this while a SIGTERM handler shuts down), so it is read once and cleared by
 // compare-exchange. Nothing here or in quit() may pass a pid that is not > 0 to kill(): kill(-1, SIGKILL) kills every
@@ -54,6 +69,7 @@ inline bool child_running(std::atomic<pid_t> & pid_slot, std::string & why) {
     pid_slot.compare_exchange_strong(pid, -1);
     return false;
 }
+#endif
 
 // One line from the engine, already classified.
 struct EngineLine {
@@ -82,6 +98,9 @@ public:
     // the child's environment where not already set (a value the operator exported wins).
     bool start(const std::string & executable, const std::vector<std::string> & args, std::string & err,
                const std::vector<std::pair<std::string, std::string>> & env = {}) {
+#ifdef _WIN32
+        return start_win(executable, args, err, env);
+#else
         int to_child[2], from_child[2];
         if (::pipe(to_child) != 0 || ::pipe(from_child) != 0) {
             err = std::string("pipe: ") + std::strerror(errno);
@@ -128,6 +147,7 @@ public:
         out_fd_ = from_child[0];
         alive_  = true;
         return true;
+#endif
     }
 
     // Reads start-up lines until READY. Loading a model takes minutes; `timeout_s` bounds the wait (<= 0: forever).
@@ -240,6 +260,9 @@ public:
 
     // Stop the engine: QUIT, up to 10 s for it to leave, then SIGKILL. Safe against reap_exit() on another thread.
     void quit() {
+#ifdef _WIN32
+        quit_win();
+#else
         // Take the pid out of the shared slot first: from here only this call owns the child, and kill() below
         // targets this positive local copy, never the slot (which reads -1 once the supervisor has reaped it).
         const pid_t pid = pid_.exchange(-1);
@@ -258,15 +281,39 @@ public:
         if (in_fd_  >= 0) { ::close(in_fd_);  in_fd_  = -1; }
         if (out_fd_ >= 0) { ::close(out_fd_); out_fd_ = -1; }
         alive_ = false;
+#endif
     }
 
     // Non-blocking: has the child exited? `why` names the signal or code.
     bool reap_exit(std::string & why) {
+#ifdef _WIN32
+        // the handle slot is shared with quit() on another thread, as the pid slot is on Linux
+        std::lock_guard<std::mutex> lk(proc_mu_);
+        if (proc_ != nullptr) {
+            const DWORD w = ::WaitForSingleObject(proc_, 0);
+            if (w == WAIT_TIMEOUT) {
+                return false;
+            }
+            DWORD code = 0;
+            if (w != WAIT_OBJECT_0) {
+                why = "WaitForSingleObject: " + win::error_text(::GetLastError());
+            } else if (!::GetExitCodeProcess(proc_, &code)) {
+                why = "GetExitCodeProcess: " + win::error_text(::GetLastError());
+            } else {
+                why = exit_words(code);
+            }
+            ::CloseHandle(proc_);
+            proc_ = nullptr;
+        }
+        alive_ = false;
+        return true;
+#else
         if (child_running(pid_, why)) {
             return false;
         }
         alive_ = false;
         return true;
+#endif
     }
 
     bool alive() const { return alive_; }
@@ -275,16 +322,41 @@ public:
     bool can_stop() const { return can_stop_; }
     long long max_context() const { return max_context_; }
     const std::map<std::string, std::string> & info() const { return info_; }
+#ifdef _WIN32
+    unsigned long pid() const { return pid_win_; }
+#else
     pid_t pid() const { return pid_; }
+#endif
 
     static int64_t now_ms() {
+#ifdef _WIN32
+        return (int64_t) std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch()).count();
+#else
         struct timespec ts;
         ::clock_gettime(CLOCK_MONOTONIC, &ts);
         return (int64_t) ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#endif
     }
 
 private:
     bool send(const std::string & s) {
+#ifdef _WIN32
+        if (in_h_ == nullptr) {
+            return false;
+        }
+        size_t off = 0;
+        while (off < s.size()) {
+            DWORD n = 0;
+            const DWORD want = (DWORD) std::min<size_t>(s.size() - off, (size_t) 1 << 30);
+            if (!::WriteFile(in_h_, s.data() + off, want, &n, nullptr) || n == 0) {
+                alive_ = false;
+                return false;
+            }
+            off += (size_t) n;
+        }
+        return true;
+#else
         if (in_fd_ < 0) {
             return false;
         }
@@ -301,11 +373,47 @@ private:
             off += (size_t) n;
         }
         return true;
+#endif
     }
 
     // 1: a line; 0: timeout; -1: EOF/error
     int read_line(std::string & line, int timeout_ms) {
         const int64_t deadline = now_ms() + timeout_ms;
+#ifdef _WIN32
+        // the reader thread fills inbox_; the same answers as poll() and read() below
+        std::unique_lock<std::mutex> lk(inbox_mu_);
+        while (true) {
+            if (!inbox_.empty()) {
+                buf_.append(inbox_);
+                inbox_.clear();
+                inbox_cv_.notify_all();   // a reader waiting for room
+            }
+            const size_t nl = buf_.find('\n');
+            if (nl != std::string::npos) {
+                line.assign(buf_, 0, nl);
+                buf_.erase(0, nl + 1);
+                while (!line.empty() && line.back() == '\r') {
+                    line.pop_back();
+                }
+                return 1;
+            }
+            if (inbox_eof_) {
+                // EOF: the engine closed stdout. Hand out what is buffered without a newline, then -1.
+                if (!buf_.empty()) {
+                    line.swap(buf_);
+                    buf_.clear();
+                    return 1;
+                }
+                alive_ = false;
+                return -1;
+            }
+            const int64_t left = timeout_ms <= 0 ? 0 : deadline - now_ms();
+            if (left <= 0) {
+                return 0;
+            }
+            inbox_cv_.wait_for(lk, std::chrono::milliseconds(left));
+        }
+#else
         while (true) {
             const size_t nl = buf_.find('\n');
             if (nl != std::string::npos) {
@@ -349,6 +457,7 @@ private:
             }
             buf_.append(chunk, (size_t) n);
         }
+#endif
     }
 
     void parse_info(const std::string & kv) {
@@ -399,9 +508,152 @@ private:
         }
     }
 
+#ifdef _WIN32
+    bool start_win(const std::string & executable, const std::vector<std::string> & args, std::string & err,
+                   const std::vector<std::pair<std::string, std::string>> & env) {
+        if (reader_.joinable()) {
+            err = "the engine was already started";
+            return false;
+        }
+        SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+        HANDLE in_r = nullptr, in_w = nullptr, out_r = nullptr, out_w = nullptr;
+        if (!::CreatePipe(&in_r, &in_w, &sa, 0)) {
+            err = "CreatePipe: " + win::error_text(::GetLastError());
+            return false;
+        }
+        if (!::CreatePipe(&out_r, &out_w, &sa, 0)) {
+            err = "CreatePipe: " + win::error_text(::GetLastError());
+            win::close_handle(in_r);
+            win::close_handle(in_w);
+            return false;
+        }
+        // this process's ends are not inherited (the handle list in spawn() already names only the child's)
+        ::SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
+        ::SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
+        HANDLE err_h = win::inheritable_std(STD_ERROR_HANDLE, true);   // the engine's log: this process's stderr
+        win::Child c;
+        const bool ok = win::spawn(executable, args, env, in_r, out_w, err_h, /* new_group */ true, c, err);
+        win::close_handle(in_r);
+        win::close_handle(out_w);
+        win::close_handle(err_h);
+        if (!ok) {
+            win::close_handle(in_w);
+            win::close_handle(out_r);
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> lk(proc_mu_);
+            proc_ = c.process;
+        }
+        pid_win_ = c.pid;
+        in_h_    = in_w;
+        out_h_   = out_r;
+        {
+            std::lock_guard<std::mutex> lk(inbox_mu_);
+            inbox_.clear();
+            inbox_eof_   = false;
+            stop_reader_ = false;
+        }
+        reader_done_ = false;
+        reader_tid_  = 0;
+        reader_ = std::thread([this, h = out_r] { reader_loop(h); });
+        alive_ = true;
+        return true;
+    }
+
+    // Blocking reads of the engine's stdout into inbox_, at most kInboxMax bytes ahead of the reader of lines (a full
+    // inbox holds the engine back, as a full pipe does on Linux). Ends at EOF (ERROR_BROKEN_PIPE), on any read error
+    // and when quit() asks (stop_reader_, or a cancelled read).
+    void reader_loop(HANDLE h) {
+        reader_tid_ = ::GetCurrentThreadId();   // for quit(): CancelSynchronousIo needs this thread's handle
+        std::vector<char> chunk(65536);
+        while (true) {
+            {
+                std::unique_lock<std::mutex> lk(inbox_mu_);
+                inbox_cv_.wait(lk, [this] { return stop_reader_ || inbox_.size() < kInboxMax; });
+                if (stop_reader_) {
+                    break;
+                }
+            }
+            DWORD n = 0;
+            const BOOL ok = ::ReadFile(h, chunk.data(), (DWORD) chunk.size(), &n, nullptr);
+            std::lock_guard<std::mutex> lk(inbox_mu_);
+            if (!ok) {
+                inbox_eof_ = true;
+                inbox_cv_.notify_all();
+                break;
+            }
+            inbox_.append(chunk.data(), (size_t) n);
+            inbox_cv_.notify_all();
+        }
+        reader_done_ = true;
+    }
+
+    // QUIT, up to 10 s for the engine to leave, then TerminateProcess (Linux: SIGKILL). Safe against reap_exit().
+    void quit_win() {
+        HANDLE h = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(proc_mu_);   // from here only this call owns the process
+            h = proc_;
+            proc_ = nullptr;
+        }
+        if (h != nullptr) {
+            send("QUIT\n");
+            if (::WaitForSingleObject(h, 10000) != WAIT_OBJECT_0) {
+                ::TerminateProcess(h, 1);
+                ::WaitForSingleObject(h, INFINITE);
+            }
+            ::CloseHandle(h);
+        }
+        win::close_handle(in_h_);
+        if (reader_.joinable()) {
+            {
+                std::lock_guard<std::mutex> lk(inbox_mu_);
+                stop_reader_ = true;
+            }
+            inbox_cv_.notify_all();
+            // a read still blocked (a process the engine started may hold its stdout open) is cancelled; asked again
+            // until the thread is out, since a cancel that comes between two reads is lost
+            HANDLE th = nullptr;
+            while (!reader_done_) {
+                if (th == nullptr && reader_tid_ != 0) {
+                    th = ::OpenThread(THREAD_TERMINATE, FALSE, reader_tid_);   // the right CancelSynchronousIo needs
+                }
+                if (th != nullptr) {
+                    ::CancelSynchronousIo(th);
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            win::close_handle(th);
+            reader_.join();
+        }
+        win::close_handle(out_h_);
+        {
+            std::lock_guard<std::mutex> lk(inbox_mu_);
+            inbox_eof_ = true;
+        }
+        alive_ = false;
+    }
+
+    static constexpr size_t kInboxMax = (size_t) 1 << 20;
+    std::mutex proc_mu_;
+    HANDLE proc_    = nullptr;   // the engine's process, nullptr once reaped or quit
+    DWORD  pid_win_ = 0;
+    HANDLE in_h_    = nullptr;   // the write end of its stdin
+    HANDLE out_h_   = nullptr;   // the read end of its stdout (read by reader_ only)
+    std::thread reader_;
+    std::mutex inbox_mu_;
+    std::condition_variable inbox_cv_;
+    std::string inbox_;          // bytes read, not yet taken by read_line (guarded by inbox_mu_)
+    bool inbox_eof_   = true;    // the engine's stdout ended, or there is none (guarded by inbox_mu_)
+    bool stop_reader_ = false;   // (guarded by inbox_mu_)
+    std::atomic<bool> reader_done_{false};
+    std::atomic<DWORD> reader_tid_{0};
+#else
     std::atomic<pid_t> pid_{-1};
     int in_fd_   = -1;
     int out_fd_  = -1;
+#endif
     std::string buf_;
     std::atomic<bool> alive_{false};
     bool busy_      = false;

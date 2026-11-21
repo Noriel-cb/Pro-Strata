@@ -44,7 +44,7 @@ has its own section in [docs/AMD_HIP.md](docs/AMD_HIP.md#steam-deck-gfx1033-van-
 git submodule update --init
 make build                 # NVIDIA: build/bin/{strata,strata-poly,strata-dsv41,libstrata_kq.so,unbiased-strata,strata-pack,strata-mtp}
 make frontend              # the front end alone, no GPU toolkit needed
-make test                  # the front end's three C++ tests, no GPU needed
+make test                  # the front end's C++ tests (seven programs), no GPU needed
 ```
 
 AMD (HIP): this is the configure line the Steam Deck's builds use. `R` is the ROCm SDK root; the Deck uses AMD's
@@ -125,8 +125,8 @@ Not yet run on a real 4 GB card or on Windows. Auto leaves it off for an integra
   BF16 checkpoint `mtp_fetch.py` downloaded, so that route is gone. An FP8 table still needs files made with
   upstream's tools. The draft vocabularies and expert profiles those tools made are shipped in `data/`, and the engine
   can learn an expert profile by itself (`--expert-profile-save`).
-- **Some tests.** The front end's adapter test (`engine_test`) still builds, but its fake engine was Python, so it is
-  not run. The HTTP end-to-end script, the i-quant fixture test (its generator was Python) and the AVX-512 disassembly
+- **Some tests.** Upstream's Python fake engine: the front end's adapter test (`engine_test`) now runs against a C++
+  stand-in (`frontend/tests/fake_engine.cpp`) instead. The HTTP end-to-end script, the i-quant fixture test (its generator was Python) and the AVX-512 disassembly
   check are also gone. The Intel SDE runs are kept.
 - **The Intel Arc (SYCL) and Apple Metal ports**, the monitoring samples, and upstream's non-MIT control vector.
 

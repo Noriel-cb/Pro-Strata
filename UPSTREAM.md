@@ -331,7 +331,70 @@ DeepSeek-V4.1 engine stays.
   - The front end's relayed answers equal strata-poly's own.
 - **What it does not cover:** the plan answers for the caches, the bias and the model type, not for every check a load
   makes. Gemma 4 E4B (per-layer embeddings) gets no refusal line and is still refused at load, in its own words.
-- Not run: the RTX 3080, Windows, Metal.
+- Run since on an RTX 3080 under WSL. Not run: Windows, Metal.
+
+### Windows x64 with MSVC 2022 and CUDA 12.x (written 20 November 2026)
+
+**Not built or run on Windows.** No line of this has been compiled by MSVC or started on a Windows machine. It was
+written from the code and checked on Linux only. This paragraph stays until a Windows build and run are recorded here.
+
+- **Front end.** The engine is started with `CreateProcessW` inside a Job Object with
+  `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so it ends with the front end however that ends (Linux: `PR_SET_PDEATHSIG`,
+  unchanged). It gets the same environment additions as on Linux (`STRATA_ROUTE_PRIOR` and the others), a variable
+  already set being kept. `strata-pack`, `strata-mtp` and `strata-poly --plan` are started the same way; `--plan`
+  returns strata-poly's exit code (0 for an answer, 2 when the model cannot be read).
+- **Paths.** Caches are under `%LOCALAPPDATA%\pro-strata` (Linux: `~/.cache/pro-strata`, unchanged). Drive letters,
+  `\` and spaces are handled; programs are found with `.exe`. Not handled:
+  - a shard file name with a space (upstream's `native_experts.txt` is space-separated);
+  - a pictures temp folder whose path has a space or `=` and no short name (refused with a message);
+  - paths over 260 characters.
+
+  The engines open files with both ANSI and UTF-8 calls, so a path with a character outside ASCII is not promised to
+  work in them.
+- **Stopping.** Ctrl+C stops the front end, which sends the engine `QUIT`, so the learned expert profile is saved.
+  Ctrl+Break, or closing the console window, ends the engine at once and the profile of that run is not saved. A
+  stopped front end exits 1, as on Linux.
+- **Rules in one place:** `frontend/os_rules.hpp` (pure, tested on Linux for both systems), `frontend/os_win.hpp` (the
+  Win32 calls). `frontend/tests/fake_engine.cpp` is a C++ stand-in for an engine, so `engine_test` runs again.
+- **Tests on Linux** (`make test`): literals_test and picture_cache_test all passed; route_test 152 checks (147 before,
+  5 new); reasoning_cap_test 31; os_rules_test 73 (new); engine_test 10 cases (7 before, 3 new); plan_test 17 (new).
+  - Breaks seen failing on Linux (10): `\` not a separator, `.exe` kept, USERPROFILE before LOCALAPPDATA, the Linux
+    cache path changed, the closing backslashes not doubled, a set variable overwritten, any pictures path accepted,
+    `--plan` exiting 0 on an unreadable model, no `PR_SET_PDEATHSIG`, a dead engine's code off by one.
+  - Breaks written for Windows and not run (4): `--plan` returning 0 in place of strata-poly's code, a job without
+    `KILL_ON_JOB_CLOSE`, arguments joined without quoting, `_wrename` in place of a replacing rename.
+- **Checked short of a Windows run:** the front end's Windows branches and the new tests compile with MinGW-w64 g++
+  (not MSVC; nothing was run).
+- **Not run:** MSVC, CUDA 12.x on Windows, any engine on Windows, the Job Object, `%LOCALAPPDATA%`.
+- **Build and test commands** (x64 Native Tools Command Prompt for VS 2022; Ninja and CMake come with Visual Studio;
+  a CUDA 12.x toolkit, 12.4 or newer with VS 2022 17.10 and later; `C:\Pro-Strata` is the checkout):
+
+  ```bat
+  cd /d C:\Pro-Strata
+  git submodule update --init
+  rem the seven programs for an RTX 3080 (sm_86)
+  cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+    -DSTRATA_ENABLE_CUDA=ON -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_MMQ_KQUANTS=ON -DSTRATA_Q6K_EXPERTS=ON ^
+    -DSTRATA_BUILD_DSV41=ON -DSTRATA_BUILD_TESTS=OFF -DCMAKE_CUDA_ARCHITECTURES=86 -DCMAKE_CUDA_RUNTIME_LIBRARY=Shared ^
+    -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=C:/Pro-Strata/build/bin -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=C:/Pro-Strata/build/bin
+  cmake --build build --target strata strata-poly strata-dsv41 strata_kq unbiased-strata strata-pack strata-mtp
+  rem the front end's tests, no GPU toolkit needed
+  cmake -S . -B build-frontend -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+    -DSTRATA_ENABLE_CUDA=OFF -DSTRATA_BUILD_TESTS=OFF -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=C:/Pro-Strata/build-frontend/bin
+  cmake --build build-frontend --target unbiased-strata literals_test picture_cache_test route_test ^
+    reasoning_cap_test os_rules_test fake_engine engine_test plan_test
+  build-frontend\bin\literals_test.exe
+  build-frontend\bin\picture_cache_test.exe
+  build-frontend\bin\route_test.exe "%TEMP%\pro-strata route test"
+  build-frontend\bin\reasoning_cap_test.exe
+  build-frontend\bin\os_rules_test.exe
+  build-frontend\bin\engine_test.exe build-frontend\bin\fake_engine.exe
+  build-frontend\bin\plan_test.exe build-frontend\bin\unbiased-strata.exe build-frontend\bin\fake_engine.exe "%TEMP%\pro-strata plan test"
+  ```
+
+  `-DCMAKE_CUDA_RUNTIME_LIBRARY=Shared` follows upstream's #585 note (MSVC with CUDA 12.x fails with LNK1169 on the
+  static runtime); not confirmed on this tree. The programs then need `cudart64_12.dll`, which the toolkit puts on
+  `PATH`.
 
 ## UnbiasedStrata
 

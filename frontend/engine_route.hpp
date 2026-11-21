@@ -19,8 +19,11 @@
 //
 // route_engine() is pure: what it needs from the files and the machine comes in RouteFacts, which main.cpp fills.
 // The file helpers below it (the pack's stamp, a profile's shape, a plain profile) use the C++ library only, so
-// frontend/tests/route_test.cpp runs them without a model, a GPU or llama.cpp.
+// frontend/tests/route_test.cpp runs them without a model, a GPU or llama.cpp. Names and files go through os_rules.hpp,
+// which gives on Linux what this file had before and on Windows its own rule (`\`, drive letters, ".exe").
 #pragma once
+
+#include "os_rules.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -55,16 +58,6 @@ inline const char * strata_kv(const std::string & val) {
         }
     }
     return nullptr;
-}
-
-inline std::string base_name(const std::string & path) {
-    const size_t s = path.find_last_of('/');
-    return s == std::string::npos ? path : path.substr(s + 1);
-}
-
-inline std::string dir_name(const std::string & path) {
-    const size_t s = path.find_last_of('/');
-    return s == std::string::npos ? std::string(".") : (s == 0 ? std::string("/") : path.substr(0, s));
 }
 
 struct RouteFacts {
@@ -111,7 +104,7 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     Route r;
     r.engine = f.requested;
     r.args   = engine_args;
-    const bool asked_poly = base_name(f.requested) == "strata-poly";
+    const bool asked_poly = program_name(f.requested) == "strata-poly";
     r.poly = f.requested.find("strata-poly") != std::string::npos;   // the front end's rule before this file
     if (!asked_poly || !strata_only_arch(f.arch)) {
         return r;                                                    // as given
@@ -333,7 +326,7 @@ inline std::string stamp_text(const std::vector<ShardStamp> & shards) {
 }
 
 inline bool read_file(const std::string & path, std::string & out) {
-    std::FILE * f = std::fopen(path.c_str(), "rb");
+    std::FILE * f = open_file(path, "rb");
     if (f == nullptr) {
         return false;
     }
@@ -350,19 +343,19 @@ inline bool read_file(const std::string & path, std::string & out) {
 // Written beside, then renamed: a reader never sees half a file.
 inline bool write_file_atomic(const std::string & path, const std::string & data, std::string & err) {
     const std::string tmp = path + ".tmp";
-    std::FILE * f = std::fopen(tmp.c_str(), "wb");
+    std::FILE * f = open_file(tmp, "wb");
     if (f == nullptr) {
         err = "cannot create " + tmp;
         return false;
     }
     const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
     if (std::fclose(f) != 0 || !ok) {
-        std::remove(tmp.c_str());
+        remove_file(tmp);
         err = "cannot write " + tmp;
         return false;
     }
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-        std::remove(tmp.c_str());
+    if (!replace_file(tmp, path)) {
+        remove_file(tmp);
         err = "cannot rename " + tmp;
         return false;
     }
@@ -386,7 +379,7 @@ inline bool mtp_ready(const std::string & dir, const std::vector<ShardStamp> & f
 
 // Whether `path` is an expert profile (strata's: "STRP", version 1, layers, experts, slots, ranked) of this shape.
 inline bool profile_fits(const std::string & path, uint32_t n_layers, uint32_t n_expert) {
-    std::FILE * f = std::fopen(path.c_str(), "rb");
+    std::FILE * f = open_file(path, "rb");
     if (f == nullptr) {
         return false;
     }
