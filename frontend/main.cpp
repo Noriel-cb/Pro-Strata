@@ -238,7 +238,8 @@ std::string cache_dir_for(const std::string & kind, const std::string & model) {
     return strata_frontend::cache_dir(root, kind, model);
 }
 #ifdef _WIN32
-const char * const kNoCacheFolder = "cannot find the cache folder: LOCALAPPDATA is not set";
+const char * const kNoCacheFolder =
+    "cannot find the cache folder: neither LOCALAPPDATA nor USERPROFILE is set to a full path";
 #endif
 std::string pack_dir_for(const std::string & model) { return cache_dir_for("packs", model); }
 

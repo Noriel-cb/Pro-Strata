@@ -141,10 +141,20 @@ inline bool file_runnable(const std::string & p) {
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-// A file's size and last write time in ns since 1970 (Linux: stat's st_size and st_mtim).
+// A file's size and last write time in ns since 1970 (Linux: stat's st_size and st_mtim). As stat does, a symbolic
+// link is followed: CreateFileW without FILE_FLAG_OPEN_REPARSE_POINT opens the link's target, where
+// GetFileAttributesExW would describe the link itself (size 0, the link's own time). A folder cannot be opened without
+// FILE_FLAG_BACKUP_SEMANTICS, so a folder gives false, as before.
 inline bool file_stamp(const std::string & p, uint64_t & size, int64_t & mtime_ns) {
-    WIN32_FILE_ATTRIBUTE_DATA d{};
-    if (!::GetFileAttributesExW(widen(p).c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+    const HANDLE h = ::CreateFileW(widen(p).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    BY_HANDLE_FILE_INFORMATION d{};
+    const bool ok = ::GetFileInformationByHandle(h, &d) && (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+    ::CloseHandle(h);
+    if (!ok) {
         return false;
     }
     size = ((uint64_t) d.nFileSizeHigh << 32) | d.nFileSizeLow;
