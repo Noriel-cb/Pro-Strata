@@ -765,6 +765,13 @@ int main(int argc, char ** argv) {
         facts.stream_min_set = true;
         facts.stream_min_env = sm;
     }
+#if defined(__linux__)
+    facts.linux_host = true;   // strata's unbuffered prompt reads exist here only (engine_route.hpp)
+#endif
+    if (const char * pd = std::getenv("STRATA_PROMPT_DIRECT")) {   // the operator's, kept (engine_route.hpp)
+        facts.prompt_direct_set = true;
+        facts.prompt_direct_env = pd;
+    }
     for (size_t i = 0; i + 1 < engine_args.size(); ++i) {
         if (engine_args[i] == "--model") {
             facts.model = engine_args[i + 1];   // the engine's own model, when it is given one

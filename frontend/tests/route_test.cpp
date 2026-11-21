@@ -9,7 +9,9 @@
 //   3. a qwen4exp model given to strata-poly with PROMPIT's line and the Steam Deck app's options: `strata` beside it,
 //      every option translated or dropped by name, nothing of strata-poly's passed, the environment it gets
 //      3c: --cache-bias is STRATA_ROUTE_PRIOR; 3d: a projector (--mmproj) starts `strata` with --vision; 3e: experts
-//      read from the disk get STRATA_PREFILL_STREAM_MIN=16384 unless it is already set
+//      read from the disk get STRATA_PREFILL_STREAM_MIN=16384 unless it is already set; 3f: on Linux they also get
+//      --resident-budget-gib 2 and STRATA_PROMPT_DIRECT=1 unless STRATA_PROMPT_DIRECT is already set, and with those
+//      STRATA_PREFILL_STREAM_MIN=5120 (16384 when the operator set STRATA_PROMPT_DIRECT)
 //   4. --kv: q8_0 is int8, fp16 stays, q4_0 (or q4) and k8v4 pass as strata's own, anything else refused; none given
 //      is int8
 //   5. no `strata` beside the strata-poly asked for: refused, naming the folder
@@ -220,6 +222,74 @@ int main(int argc, char ** argv) {
         p.arch = "qwen35moe";
         r = route_engine(p, prompit_line);
         CHECK(!r.routed && r.env.empty() && !note_has(r, "STREAM_MIN"));
+    }
+    // 3f. experts read from the disk on Linux: the prompt's expert reads unbuffered (STRATA_PROMPT_DIRECT=1) with a
+    //     2 GiB RAM budget, which strata honours them in (21 November 2026); not on another system, not with the
+    //     experts in RAM; a STRATA_PROMPT_DIRECT already in the environment (even empty) is kept and said, and then no
+    //     budget is asked for; a model strata-poly runs is untouched
+    {
+        const auto count_of = [](const Route & x, const std::string & a) { return std::count(x.args.begin(), x.args.end(), a); };
+        const auto value_after = [](const Route & x, const std::string & a) {
+            const auto it = std::find(x.args.begin(), x.args.end(), a);
+            return it != x.args.end() && it + 1 != x.args.end() ? *(it + 1) : std::string("<none>");
+        };
+        RouteFacts lin = q38();
+        lin.linux_host = true;
+        Route r = route_engine(lin, prompit_line);
+        CHECK(r.error.empty() && r.routed);
+        CHECK(count_of(r, "--resident-budget-gib") == 1 && value_after(r, "--resident-budget-gib") == "2");
+        CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "1");
+        // with the unbuffered reads, chunks from 5,120 tokens stream every expert (22 November 2026)
+        CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "5120" && env_of(r, "STRATA_ROUTE_TAIL_SKIP") == "4");
+        CHECK(note_has(r, "STRATA_PREFILL_STREAM_MIN=5120") && !note_has(r, "16384"));
+        CHECK(r.env.size() == 3);
+        CHECK(note_has(r, "unbuffered") && note_has(r, "--resident-budget-gib 2") && note_has(r, "STRATA_PROMPT_DIRECT=1"));
+        // everything else on the line is as on any other system (case 3's line, with the budget after --mmap-experts)
+        const Route other = route_engine(q38(), prompit_line);
+        std::vector<std::string> without = r.args;
+        const auto at = std::find(without.begin(), without.end(), "--resident-budget-gib");
+        CHECK(at != without.end() && at != without.begin() && *(at - 1) == "--mmap-experts");
+        if (at != without.end() && at + 1 != without.end()) {
+            without.erase(at, at + 2);
+        }
+        CHECK(without == other.args);
+        // not Linux: nothing of it, and the routed reads' 16,384
+        CHECK(count_of(other, "--resident-budget-gib") == 0 && env_of(other, "STRATA_PROMPT_DIRECT") == "<unset>");
+        CHECK(!note_has(other, "unbuffered"));
+        CHECK(env_of(other, "STRATA_PREFILL_STREAM_MIN") == "16384" && !note_has(other, "5120"));
+        // the operator's STRATA_PREFILL_STREAM_MIN on Linux: kept, said against this front end's 5120
+        {
+            RouteFacts s = lin;
+            s.stream_min_set = true;
+            s.stream_min_env = "8192";
+            const Route k = route_engine(s, prompit_line);
+            CHECK(k.error.empty() && env_of(k, "STRATA_PREFILL_STREAM_MIN") == "<unset>" && env_of(k, "STRATA_PROMPT_DIRECT") == "1");
+            CHECK(note_has(k, "STRATA_PREFILL_STREAM_MIN=8192: as set (kept in place of 5120"));
+        }
+        // the experts in RAM: nothing of it
+        RouteFacts ram = lin;
+        ram.mmap_experts = false;
+        r = route_engine(ram, prompit_line);
+        CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0 && env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>");
+        CHECK(!note_has(r, "unbuffered") && !note_has(r, "PROMPT_DIRECT"));
+        CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "<unset>");
+        // the operator's own value, kept: no budget asked for, said once
+        for (const char * given : {"0", "1", ""}) {
+            RouteFacts s = lin;
+            s.prompt_direct_set = true;
+            s.prompt_direct_env = given;
+            r = route_engine(s, prompit_line);
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0);
+            CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>");   // main.cpp keeps what is set; nothing to add
+            CHECK(note_has(r, std::string("STRATA_PROMPT_DIRECT=") + given + ": as set"));
+            // the read mode is the operator's: the routed reads' 16,384, as on any other system
+            CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");
+        }
+        // a model strata-poly runs: untouched on Linux too
+        RouteFacts p = lin;
+        p.arch = "qwen35moe";
+        r = route_engine(p, prompit_line);
+        CHECK(!r.routed && r.args == prompit_line && r.env.empty() && r.notes.empty());
     }
     // 4. --kv
     {

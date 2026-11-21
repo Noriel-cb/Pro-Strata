@@ -78,11 +78,21 @@ struct RouteFacts {
     bool vision = false;         // the front end was given a projector (--mmproj): it will send pictures' rows (GENI)
     bool stream_min_set = false; // STRATA_PREFILL_STREAM_MIN is already in this environment (even empty): the
     std::string stream_min_env;  // operator's, kept; its value
+    bool linux_host = false;     // main.cpp: Linux, where strata's unbuffered prompt reads exist (expert_source.cpp,
+                                 // open_prompt_direct: "Linux only")
+    bool prompt_direct_set = false; // STRATA_PROMPT_DIRECT is already in this environment (even empty): the
+    std::string prompt_direct_env;  // operator's, kept; its value
 };
 
 // The prompt chunk size from which `strata` reads every expert it does not hold, given to it as
-// STRATA_PREFILL_STREAM_MIN when its experts come from the disk (route_engine says why).
+// STRATA_PREFILL_STREAM_MIN when its experts come from the disk (route_engine says why); the second where this front end
+// also turns on the unbuffered prompt reads (Linux).
 inline constexpr int kStreamMinFromDisk = 16384;
+inline constexpr int kStreamMinUnbuffered = 5120;
+
+// The RAM budget (GiB) asked of `strata` with the unbuffered prompt reads when its experts come from the disk on Linux
+// (route_engine says why). strata clamps it to what the machine has free and keeps the unbuffered reads either way.
+inline constexpr int kPromptDirectBudgetGiB = 2;
 
 struct Route {
     std::string error;           // non-empty: start nothing, say this
@@ -234,16 +244,53 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     // Flash-Next UD-IQ3_XXS): Ubuntu VM (RTX 3080, 11 GB RAM) 3K / 4K / 7K / 13K tokens 27 / 29 / 32 / 38% faster, the
     // Steam Deck 4K 15%; six long-document questions answered word for word the same on both. Chunks of 16,384 tokens or
     // more keep the old path, since none that long was measured. A value already in the environment is the operator's.
+    // With the unbuffered prompt reads below (Linux, this front end's own STRATA_PROMPT_DIRECT=1) the crossover moved
+    // (22 November 2026, WSL, RTX 3080, Flash-Next UD-IQ3_XXS, cold, two runs each way, PROMPIT archive/a3): streaming
+    // every expert against the routed reads took 1.20 / 1.06 / 1.02 of the time at 2.1K / 3.2K / 3.9K tokens and
+    // 0.945 / 0.881 / 0.914 / 0.931 at 6.0K / 8.2K / 12.3K / 16.9K, the answers moving no more than two routed runs
+    // moved from each other; so chunks from 5,120 tokens stream there. Windows (buffered reads) showed no gain and keeps
+    // 16,384; the Steam Deck's chunks are 1,024 tokens, under either. A STRATA_PROMPT_DIRECT the operator set keeps
+    // 16,384 too: the read mode is then theirs, and the buffered measurements above are what holds for it.
+    const bool unbuffered_by_us = f.linux_host && !f.prompt_direct_set;
+    const int stream_min = unbuffered_by_us ? kStreamMinUnbuffered : kStreamMinFromDisk;
     if (f.mmap_experts) {
         if (!f.stream_min_set) {
-            r.env.emplace_back("STRATA_PREFILL_STREAM_MIN", std::to_string(kStreamMinFromDisk));
+            r.env.emplace_back("STRATA_PREFILL_STREAM_MIN", std::to_string(stream_min));
             r.notes.push_back("the experts are read from the disk, so a prompt chunk under " +
-                              std::to_string(kStreamMinFromDisk) + " tokens reads only the experts its tokens use "
-                              "(STRATA_PREFILL_STREAM_MIN=" + std::to_string(kStreamMinFromDisk) +
+                              std::to_string(stream_min) + " tokens reads only the experts its tokens use "
+                              "(STRATA_PREFILL_STREAM_MIN=" + std::to_string(stream_min) +
                               "; set it to choose otherwise)");
         } else {
             r.notes.push_back("STRATA_PREFILL_STREAM_MIN=" + f.stream_min_env + ": as set (kept in place of " +
-                              std::to_string(kStreamMinFromDisk) + " for experts read from the disk)");
+                              std::to_string(stream_min) + " for experts read from the disk)");
+        }
+        // the prompt's expert reads unbuffered (the operator, 21 November 2026: "a consistent 500 tok/s"): strata's
+        // STRATA_PROMPT_DIRECT=1 reads the prompt path's experts with O_DIRECT while decoding keeps the file cache,
+        // and strata honours it only in its RAM-budget mode (generate.cpp, after the RAM copy is built), so a small
+        // budget is asked with it. Measured on Flash-Next UD-IQ3_XXS from a cold file cache, the same requests each
+        // way (PROMPIT archive/prefill-ab, findings 2e-2f):
+        //   - WSL, RTX 3080, 13 GB: 1.3K / 4.3K / 8.3K tokens 123-126 / 266-272 / 339-346 tok/s ->
+        //     166-168 / 398-423 / 520-524. The unbuffered reads are most of it: the budget mode alone (0.01 GiB) read as
+        //     before. Decoding over 1,000 tokens 48 -> 53 tok/s. The first ~100 tokens after a short prompt decode
+        //     slower (25-32 against 33-45: the prompt no longer warms the file cache), caught up by ~600.
+        //   - Steam Deck, 14.8 GB shared: strata clamped the budget to 0 (it keeps 4 GiB of headroom) and read every
+        //     expert unbuffered: 1.3K / 4.4K tokens 16-18 / 20-22 -> 21-22 / 28-29 tok/s, decoding the same.
+        //   - The answers moved no more than two runs of the old way moved from each other.
+        // Linux only: strata has no unbuffered prompt reads elsewhere. A STRATA_PROMPT_DIRECT already in the environment
+        // (even empty) is the operator's: kept, and then no budget is asked for either.
+        if (f.linux_host) {
+            if (!f.prompt_direct_set) {
+                out.insert(out.end(), {"--resident-budget-gib", std::to_string(kPromptDirectBudgetGiB)});
+                r.env.emplace_back("STRATA_PROMPT_DIRECT", "1");
+                r.notes.push_back("the experts are read from the disk, so the prompt's expert reads go unbuffered and up "
+                                  "to " + std::to_string(kPromptDirectBudgetGiB) + " GiB of the most used experts stay in "
+                                  "RAM (--resident-budget-gib " + std::to_string(kPromptDirectBudgetGiB) +
+                                  ", STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set "
+                                  "STRATA_PROMPT_DIRECT to choose otherwise)");
+            } else {
+                r.notes.push_back("STRATA_PROMPT_DIRECT=" + f.prompt_direct_env + ": as set (no RAM budget is asked for "
+                                  "in its place)");
+            }
         }
     }
     // pictures (the operator, 16 November 2026: Flash-Next with its projector said "started without --vision" on every
