@@ -34,7 +34,9 @@
 #include <set>
 #include <chrono>
 #include <thread>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 using strata_frontend::Engine;
 using strata_frontend::EngineLine;
@@ -93,7 +95,11 @@ struct Slot {
 
     void release() {
         if (!images_path.empty()) {
+#ifdef _WIN32
+            strata_frontend::remove_file(images_path);
+#else
             ::unlink(images_path.c_str());
+#endif
         }
         *this = Slot{};
     }
@@ -627,6 +633,28 @@ struct strata_context_impl {
 
     // the request's pictures file (slot.images_path, unlinked when the slot is released)
     std::FILE * open_pictures_file(std::string & err) {
+#ifdef _WIN32
+        // %TEMP%\unbiased-strata-pictures-<pid>-<random>, made exclusively. Its path goes on the GENI line as one
+        // field, so a temporary folder with a space or '=' is given by its short (8.3) name, or refused
+        std::string path;
+        std::FILE * f = strata_frontend::win::temp_file(path, err);
+        if (f == nullptr) {
+            return nullptr;
+        }
+        if (!strata_frontend::protocol_path_ok(path)) {
+            const std::string short_name = strata_frontend::win::short_path(path);
+            if (short_name.empty() || !strata_frontend::protocol_path_ok(short_name)) {
+                std::fclose(f);
+                strata_frontend::remove_file(path);
+                err = "cannot hand the engine a pictures file: the temporary folder's path has a space or '=' (" +
+                      strata_frontend::dir_name(path) + "); set TMP to a folder without one";
+                return nullptr;
+            }
+            path = short_name;
+        }
+        slot.images_path = path;
+        return f;
+#else
         char name[] = "/tmp/unbiased-strata-pictures-XXXXXX";
         const int fd = ::mkstemp(name);
         if (fd < 0) {
@@ -640,6 +668,7 @@ struct strata_context_impl {
             err = "cannot open the pictures file";
         }
         return f;
+#endif
     }
 
     // the ids with every picture's rows written to `f` and image_pad in their place; slot.image_keys for the GENI line

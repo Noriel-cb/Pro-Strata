@@ -2397,11 +2397,25 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   target_compile_features(unbiased-strata PRIVATE cxx_std_20)
 
   # The engine adapter's test, run against a fake engine given as its argument: no GPU, no model, no llama.cpp.
-  # Upstream's fake engine was Python (frontend/tests/fake-engine.py) and is not in Pro-Strata, so `make test` does not
-  # run this; it still builds on request.
+  # Upstream's fake engine was Python and is not in Pro-Strata; fake_engine is its C++ stand-in (C++ library only),
+  # and `make test` runs engine_test against it.
   add_executable(engine_test EXCLUDE_FROM_ALL frontend/tests/engine_test.cpp)
   target_include_directories(engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
   target_compile_features(engine_test PRIVATE cxx_std_20)
+  target_link_libraries(engine_test PRIVATE Threads::Threads)
+  add_executable(fake_engine EXCLUDE_FROM_ALL frontend/tests/fake_engine.cpp)
+  target_compile_features(fake_engine PRIVATE cxx_std_20)
+  target_link_libraries(fake_engine PRIVATE Threads::Threads)
+  # `unbiased-strata --plan` run as a program (its lines and exit codes) with fake_engine as strata-poly and strata.
+  # Its arguments: the built unbiased-strata, fake_engine and a scratch folder.
+  add_executable(plan_test EXCLUDE_FROM_ALL frontend/tests/plan_test.cpp)
+  target_include_directories(plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(plan_test PRIVATE cxx_std_20)
+  target_link_libraries(plan_test PRIVATE Threads::Threads)
+  # The front end's rules that differ between Linux and Windows (frontend/os_rules.hpp), both flavours on any system.
+  add_executable(os_rules_test EXCLUDE_FROM_ALL frontend/tests/os_rules_test.cpp)
+  target_include_directories(os_rules_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(os_rules_test PRIVATE cxx_std_20)
 
   # The literal marking (frontend/literals.hpp) over llama.cpp's vendored nlohmann json, which has the same interface
   # as common_json: no model, no llama.cpp library.
@@ -2429,6 +2443,26 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   target_compile_features(parse_drop_log_test PRIVATE cxx_std_20)
   add_executable(server_task_copy_test EXCLUDE_FROM_ALL frontend/tests/server_task_copy_test.cpp)
   target_compile_features(server_task_copy_test PRIVATE cxx_std_20)
+
+  # Windows (not built or run there yet; see UPSTREAM.md): these targets are defined outside llama.cpp's directory, so
+  # they do not get its MSVC options. /utf-8 reads the sources as UTF-8, /bigobj takes llama.cpp's large server files;
+  # NOMINMAX keeps <windows.h> from defining min and max; _CRT_SECURE_NO_WARNINGS quiets the CRT's C4996 as llama.cpp
+  # does for itself.
+  if(MSVC)
+    target_compile_options(strata_llama_server PUBLIC /bigobj /utf-8)
+  endif()
+  if(WIN32)
+    target_compile_definitions(strata_llama_server PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
+  endif()
+  foreach(_t engine_test fake_engine plan_test os_rules_test literals_test picture_cache_test route_test reasoning_cap_test
+          parse_drop_log_test server_task_copy_test)
+    if(MSVC)
+      target_compile_options(${_t} PRIVATE /utf-8)
+    endif()
+    if(WIN32)
+      target_compile_definitions(${_t} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    endif()
+  endforeach()
 endif()
 
 if(STRATA_BUILD_TESTS)
