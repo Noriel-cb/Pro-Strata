@@ -10,9 +10,11 @@
 //   a. streaming, a slow picture: the client has the begin result while the picture is still being encoded; the
 //      engine's tokens follow it
 //   b. streaming, the picture fails after the pause: begin, then the error (in the stream)
-//   c. streaming, the engine is not running: begin, then the error (in the stream)
+//   c. streaming, the engine is not running: the error alone, no begin result (a check before it: the plain error
+//      response with its own status, unchanged)
 //   d. not streaming, the picture fails: the error alone, no begin result (unchanged)
 //   e. not streaming, a slow picture: no begin result; the engine's tokens
+//   f. streaming, the engine stops while the picture is encoded: begin, then the error (in the stream)
 #include "engine.hpp"
 #include "request_start.hpp"
 
@@ -103,23 +105,31 @@ struct Client {
 
 struct Picture {
     bool    fails = false;
+    bool    stops_engine = false;   // the engine stops while the picture is encoded
     int64_t start_ms = 0, end_ms = 0;
 };
 
-// launch() in strata_context.cpp, with the picture step as above: begin result, checks, picture, the engine's request;
-// a failure is sent as an error result. Then, when started, the engine's lines are read to DONE and sent on.
+// launch() in strata_context.cpp, with the picture step as above: the check (start_checks), the begin result, the
+// picture and the engine's request (start_steps); a failure is sent as an error result. Then, when started, the
+// engine's lines are read to DONE and sent on.
 static bool launch(Engine & e, bool stream, Picture & pic, Client & c) {
     StartFailure failure;
     const bool started = strata_frontend::start_request(
         stream,
-        [&] { c.send({Result::BEGIN}); },
         [&](StartFailure & f) {
             if (!e.alive()) {
                 f = {"the engine is not running", TEST_ERROR_UNAVAILABLE};
                 return false;
             }
+            return true;
+        },
+        [&] { c.send({Result::BEGIN}); },
+        [&](StartFailure & f) {
             pic.start_ms = Engine::now_ms();
             std::this_thread::sleep_for(std::chrono::milliseconds(PICTURE_MS));
+            if (pic.stops_engine) {
+                e.quit();
+            }
             pic.end_ms = Engine::now_ms();
             if (pic.fails) {
                 f = {"picture 1: the encoder failed", TEST_ERROR_SERVER};
@@ -208,7 +218,7 @@ int main(int argc, char ** argv) {
         e.quit();
     }
 
-    // c. streaming, the engine is not running: begin, then the error
+    // c. streaming, the engine is not running: the error alone (its own status), no begin result, no picture step
     {
         Engine e;
         CHECK(start_engine(e, fake));
@@ -218,8 +228,9 @@ int main(int argc, char ** argv) {
         Picture pic;
         CHECK(!launch(e, /* stream */ true, pic, c));
         c.close();
-        CHECK((c.kinds() == std::vector<K>{K::BEGIN, K::ERR}));
-        CHECK(c.got.size() == 2 && c.got[1].text == "the engine is not running" && c.got[1].type == TEST_ERROR_UNAVAILABLE);
+        CHECK((c.kinds() == std::vector<K>{K::ERR}));
+        CHECK(c.got.size() == 1 && c.got[0].text == "the engine is not running" && c.got[0].type == TEST_ERROR_UNAVAILABLE);
+        CHECK(pic.start_ms == 0);
     }
 
     // d. not streaming, the picture fails: the error alone
@@ -246,6 +257,20 @@ int main(int argc, char ** argv) {
         c.close();
         CHECK((c.kinds() == std::vector<K>{K::TOKEN, K::TOKEN, K::TOKEN, K::DONE}));
         e.quit();
+    }
+
+    // f. streaming, the engine stops while the picture is encoded: begin, then the error in the stream
+    {
+        Engine e;
+        CHECK(start_engine(e, fake));
+        Client c;
+        Picture pic;
+        pic.stops_engine = true;
+        CHECK(!launch(e, /* stream */ true, pic, c));
+        c.close();
+        CHECK((c.kinds() == std::vector<K>{K::BEGIN, K::ERR}));
+        CHECK(c.got.size() == 2 && c.got[1].text == "the engine is not running" && c.got[1].type == TEST_ERROR_UNAVAILABLE);
+        CHECK(c.got.size() == 2 && c.got[0].at_ms + PICTURE_MS / 2 <= pic.end_ms);
     }
 
     std::printf("request_start_test: %d checks, %d failed\n", checks, failures);

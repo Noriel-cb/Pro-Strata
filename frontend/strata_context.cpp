@@ -369,9 +369,10 @@ struct strata_context_impl {
 
     // ---- one request --------------------------------------------------------------------------------------------
 
-    // mirrors launch_slot_with_task. A streaming request's begin result goes out before anything else
-    // (request_start.hpp): encoding a picture on the CPU can take seconds, and a client that hears nothing gives up.
-    // A step that fails after it reaches the client inside the stream.
+    // mirrors launch_slot_with_task. The instant checks first, whose failures keep their own status; then a streaming
+    // request's begin result, before the pictures (request_start.hpp): encoding a picture on the CPU can take seconds,
+    // and a client that hears nothing gives up. A step that fails after the begin result reaches the client inside the
+    // stream.
     void launch(server_task && task) {
         slot.release();
         slot.task = std::make_unique<server_task>(std::move(task));
@@ -381,6 +382,7 @@ struct strata_context_impl {
         strata_frontend::StartFailure failure;
         const bool started = strata_frontend::start_request(
             t.params.stream,
+            [&](strata_frontend::StartFailure & f) { return start_checks(t, f); },
             [&] {
                 // the HTTP side sends the 200 and the stream headers on this, before the pictures are encoded
                 send_partial_response(completion_token_output{}, /* is_progress */ false, /* is_begin */ true);
@@ -401,19 +403,31 @@ struct strata_context_impl {
         }
     }
 
-    // launch's steps after the begin result: the checks, the pictures, the thinking cap and the engine's request.
-    // false with `f` filled when one fails; `force_first`: a thinking cap of 0, whose forced tokens the reply starts with
-    bool start_steps(const server_task & t, bool & force_first, strata_frontend::StartFailure & f) {
+    // launch's checks before the begin result, none of which takes time: the engine running, a prompt, room in the
+    // context. A failure here is the plain error response with its own status (503, 400), as before the begin result
+    // moved: a client tells an engine that is gone from a request that does not fit by it.
+    bool start_checks(const server_task & t, strata_frontend::StartFailure & f) {
         if (!engine.alive()) {
             f = {"the engine is not running", ERROR_TYPE_UNAVAILABLE};
             return false;
         }
-
         const int32_t n_prompt = t.n_tokens();
         if (n_prompt == 0) {
             f = {"the prompt is empty", ERROR_TYPE_INVALID_REQUEST};
             return false;
         }
+        if (n_ctx - n_prompt - ENGINE_CONTEXT_RESERVE <= 0) {
+            f = {string_format("the request exceeds the available context size: %d prompt tokens, context %lld (%d kept back)",
+                               n_prompt, n_ctx, ENGINE_CONTEXT_RESERVE), ERROR_TYPE_EXCEED_CONTEXT_SIZE};
+            return false;
+        }
+        return true;
+    }
+
+    // launch's steps after the begin result: the pictures, the thinking cap and the engine's request. false with `f`
+    // filled when one fails; `force_first`: a thinking cap of 0, whose forced tokens the reply starts with
+    bool start_steps(const server_task & t, bool & force_first, strata_frontend::StartFailure & f) {
+        const int32_t n_prompt = t.n_tokens();
         std::vector<int32_t> ids;
         if (t.tokens.has_mtmd) {
             std::string ierr;
@@ -424,12 +438,7 @@ struct strata_context_impl {
         } else {
             ids = t.tokens.get_text_tokens();
         }
-        const long long room = n_ctx - n_prompt - ENGINE_CONTEXT_RESERVE;
-        if (room <= 0) {
-            f = {string_format("the request exceeds the available context size: %d prompt tokens, context %lld (%d kept back)",
-                               n_prompt, n_ctx, ENGINE_CONTEXT_RESERVE), ERROR_TYPE_EXCEED_CONTEXT_SIZE};
-            return false;
-        }
+        const long long room = n_ctx - n_prompt - ENGINE_CONTEXT_RESERVE;   // > 0: start_checks
         // n_predict: -1 and anything past the context become what is left, as llama-server does
         slot.n_predict = t.params.n_predict;
         if (slot.n_predict < 0 || slot.n_predict > room) {
