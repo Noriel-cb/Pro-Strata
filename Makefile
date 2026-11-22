@@ -78,8 +78,8 @@ frontend:
 # which needed curl and is not shipped here.
 test: frontend
 	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test picture_placeholder_test \
-	      route_test reasoning_cap_test os_rules_test fake_engine engine_test plan_test parse_drop_log_test \
-	      server_task_copy_test upstream_copy_test inkling_media_test
+	      route_test reasoning_cap_test os_rules_test fake_engine engine_test plan_test request_start_test \
+	      parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test
 	$(BUILD_DIR)-frontend/bin/literals_test
 	$(BUILD_DIR)-frontend/bin/picture_cache_test
 	$(BUILD_DIR)-frontend/bin/picture_placeholder_test
@@ -90,6 +90,7 @@ test: frontend
 	$(BUILD_DIR)-frontend/bin/engine_test $(BUILD_DIR)-frontend/bin/fake_engine
 	$(BUILD_DIR)-frontend/bin/plan_test $(BUILD_DIR)-frontend/bin/unbiased-strata $(BUILD_DIR)-frontend/bin/fake_engine \
 	      "$(BUILD_DIR)-frontend/plan test"
+	$(BUILD_DIR)-frontend/bin/request_start_test $(BUILD_DIR)-frontend/bin/fake_engine
 	$(BUILD_DIR)-frontend/bin/parse_drop_log_test
 	$(BUILD_DIR)-frontend/bin/server_task_copy_test frontend/server-task.cpp third_party/llama.cpp/tools/server/server-task.cpp
 	$(BUILD_DIR)-frontend/bin/upstream_copy_test frontend/chat.cpp third_party/llama.cpp/common/chat.cpp \
