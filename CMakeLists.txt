@@ -2450,6 +2450,12 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   target_include_directories(plan_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
   target_compile_features(plan_test PRIVATE cxx_std_20)
   target_link_libraries(plan_test PRIVATE Threads::Threads)
+  # The order of a request's first steps (frontend/request_start.hpp): a streaming request's begin result before a
+  # slow picture step, and an error after it in the stream. Its argument: fake_engine. No model, no llama.cpp.
+  add_executable(request_start_test EXCLUDE_FROM_ALL frontend/tests/request_start_test.cpp)
+  target_include_directories(request_start_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(request_start_test PRIVATE cxx_std_20)
+  target_link_libraries(request_start_test PRIVATE Threads::Threads)
   # The front end's rules that differ between Linux and Windows (frontend/os_rules.hpp), both flavours on any system.
   add_executable(os_rules_test EXCLUDE_FROM_ALL frontend/tests/os_rules_test.cpp)
   target_include_directories(os_rules_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
@@ -2505,8 +2511,8 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   if(WIN32)
     target_compile_definitions(strata_llama_server PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
   endif()
-  foreach(_t engine_test fake_engine plan_test os_rules_test literals_test picture_cache_test picture_placeholder_test
-          route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test)
+  foreach(_t engine_test fake_engine plan_test request_start_test os_rules_test literals_test picture_cache_test
+          picture_placeholder_test route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test)
     if(MSVC)
       target_compile_options(${_t} PRIVATE /utf-8)
     endif()

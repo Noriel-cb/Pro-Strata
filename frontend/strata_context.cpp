@@ -10,6 +10,7 @@
 #include "picture_placeholder.hpp"
 #include "inkling_media.hpp"
 #include "reasoning_cap.hpp"
+#include "request_start.hpp"
 
 #include "server-common.h"
 #include "server-task.h"
@@ -368,41 +369,66 @@ struct strata_context_impl {
 
     // ---- one request --------------------------------------------------------------------------------------------
 
-    // mirrors launch_slot_with_task
+    // mirrors launch_slot_with_task. A streaming request's begin result goes out before anything else
+    // (request_start.hpp): encoding a picture on the CPU can take seconds, and a client that hears nothing gives up.
+    // A step that fails after it reaches the client inside the stream.
     void launch(server_task && task) {
         slot.release();
         slot.task = std::make_unique<server_task>(std::move(task));
         const server_task & t = *slot.task;
 
-        if (!engine.alive()) {
-            send_error(t, "the engine is not running", ERROR_TYPE_UNAVAILABLE);
+        bool force_first = false;
+        strata_frontend::StartFailure failure;
+        const bool started = strata_frontend::start_request(
+            t.params.stream,
+            [&] {
+                // the HTTP side sends the 200 and the stream headers on this, before the pictures are encoded
+                send_partial_response(completion_token_output{}, /* is_progress */ false, /* is_begin */ true);
+            },
+            [&](strata_frontend::StartFailure & f) { return start_steps(t, force_first, f); },
+            failure);
+        if (!started) {
+            send_error(t, failure.message, (error_type) failure.type);
             slot.release();
             return;
+        }
+        if (force_first) {
+            for (const int32_t tok : std::vector<int32_t>(slot.cap->forced())) {
+                on_token(tok, /* forced */ true);
+            }
+            slot.cap->forced_written();
+            SRV_INF("task %d: thinking cap 0: the reply starts with the forced tokens\n", t.id);
+        }
+    }
+
+    // launch's steps after the begin result: the checks, the pictures, the thinking cap and the engine's request.
+    // false with `f` filled when one fails; `force_first`: a thinking cap of 0, whose forced tokens the reply starts with
+    bool start_steps(const server_task & t, bool & force_first, strata_frontend::StartFailure & f) {
+        if (!engine.alive()) {
+            f = {"the engine is not running", ERROR_TYPE_UNAVAILABLE};
+            return false;
         }
 
         const int32_t n_prompt = t.n_tokens();
         if (n_prompt == 0) {
-            send_error(t, "the prompt is empty", ERROR_TYPE_INVALID_REQUEST);
-            slot.release();
-            return;
+            f = {"the prompt is empty", ERROR_TYPE_INVALID_REQUEST};
+            return false;
         }
         std::vector<int32_t> ids;
         if (t.tokens.has_mtmd) {
             std::string ierr;
             if (!encode_pictures(t, ids, ierr)) {
-                send_error(t, ierr, ERROR_TYPE_SERVER);
-                slot.release();
-                return;
+                f = {ierr, ERROR_TYPE_SERVER};
+                return false;
             }
         } else {
             ids = t.tokens.get_text_tokens();
         }
         const long long room = n_ctx - n_prompt - ENGINE_CONTEXT_RESERVE;
         if (room <= 0) {
-            send_error(t, string_format("the request exceeds the available context size: %d prompt tokens, context %lld (%d kept back)",
-                                        n_prompt, n_ctx, ENGINE_CONTEXT_RESERVE), ERROR_TYPE_EXCEED_CONTEXT_SIZE);
-            slot.release();
-            return;
+            f = {string_format("the request exceeds the available context size: %d prompt tokens, context %lld (%d kept back)",
+                               n_prompt, n_ctx, ENGINE_CONTEXT_RESERVE), ERROR_TYPE_EXCEED_CONTEXT_SIZE};
+            return false;
         }
         // n_predict: -1 and anything past the context become what is left, as llama-server does
         slot.n_predict = t.params.n_predict;
@@ -443,7 +469,7 @@ struct strata_context_impl {
             }
         }
         // a cap of 0 tokens: the forced tokens go first (the engine reads them with the prompt)
-        const bool force_first = slot.cap && slot.cap->due();
+        force_first = slot.cap && slot.cap->due();
         if (force_first) {
             ids.insert(ids.end(), slot.cap->forced().begin(), slot.cap->forced().end());
         }
@@ -451,9 +477,8 @@ struct strata_context_impl {
         const std::string header = gen_header(t, force_first ? std::max<int32_t>(1, slot.n_predict - (int32_t) slot.cap->forced().size())
                                                              : slot.n_predict, slot.images_path, slot.image_keys);
         if (!engine.send_request(header, ids)) {
-            send_error(t, "the engine is not running", ERROR_TYPE_UNAVAILABLE);
-            slot.release();
-            return;
+            f = {"the engine is not running", ERROR_TYPE_UNAVAILABLE};
+            return false;
         }
         slot.started = true;
         slot.prompt_ids.assign(ids.begin(), ids.end() - (force_first ? (std::ptrdiff_t) slot.cap->forced().size() : 0));
@@ -461,18 +486,7 @@ struct strata_context_impl {
         slot.gens = 1;
         slot.stats.update_prompt_start();
         SRV_INF("task %d: %s prompt=%d n_predict=%d\n", t.id, header.c_str(), n_prompt, slot.n_predict);
-
-        if (t.params.stream) {
-            // the HTTP side sends the 200 and the stream headers on this, before the first token
-            send_partial_response(completion_token_output{}, /* is_progress */ false, /* is_begin */ true);
-        }
-        if (force_first) {
-            for (const int32_t tok : std::vector<int32_t>(slot.cap->forced())) {
-                on_token(tok, /* forced */ true);
-            }
-            slot.cap->forced_written();
-            SRV_INF("task %d: thinking cap 0: the reply starts with the forced tokens\n", t.id);
-        }
+        return true;
     }
 
     // `GEN <max_new> key=value...` from the request's sampling parameters. Absent keys mean greedy to the engine
