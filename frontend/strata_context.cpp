@@ -8,6 +8,7 @@
 #include "literals.hpp"
 #include "picture_cache.hpp"
 #include "picture_placeholder.hpp"
+#include "inkling_media.hpp"
 #include "reasoning_cap.hpp"
 
 #include "server-common.h"
@@ -193,6 +194,9 @@ std::string file_stem(const std::string & path) {
 
 } // namespace
 
+// frontend/chat-inkling.cpp (in llama-common): whether a chat template is Inkling 1 or 2's
+bool is_inkling_template(const std::string & src);
+
 struct strata_context_impl {
     common_params params;
 
@@ -204,6 +208,7 @@ struct strata_context_impl {
     // by a GENI request. Without --mmproj mctx stays null and image_url parts are refused by
     // oaicompat_chat_params_parse with llama.cpp's own message.
     mtmd_context *        mctx = nullptr;
+    bool                  inkling_media = false; // Inkling's template with a vision encoder: inkling_media.hpp
     mtmd_helper_init_opt  init_opt{};
     int32_t               vision_width = 0;  // the projector's output width, checked against the model's embedding
     int32_t               image_pad_id = -1; // the token whose runs in the ids the engine replaces with picture rows
@@ -1508,11 +1513,33 @@ bool strata_context::load(common_params & params, std::string & err) {
         // still has an ordinary vocabulary and chat template; the engine, not llama.cpp, runs the tensors. A
         // vocabulary-only load reads nothing architecture-specific, so the name is overridden to one llama.cpp knows.
         LOG_WRN("vocabulary load failed; retrying with general.architecture overridden to \"llama\" (vocabulary only)\n");
-        llama_model_kv_override ov[2] = {};
+        llama_model_kv_override ov[3] = {};
         snprintf(ov[0].key, sizeof(ov[0].key), "%s", "general.architecture");
         ov[0].tag = LLAMA_KV_OVERRIDE_TYPE_STR;
         snprintf(ov[0].val_str, sizeof(ov[0].val_str), "%s", "llama");
         ov[1].key[0] = 0;
+        // A pre-tokenizer this llama.cpp knows under another name: Inkling 2's "inkling2" is, in llama.cpp's own
+        // entry for it, GPT-4o's split with clean_spaces off, which is this llama.cpp's "gpt-4o" entry.  That
+        // entry also clears the BOS id, which the file never uses (add_bos_token is false and its chat template
+        // has no bos_token).
+        std::string pre;
+        {
+            gguf_init_params gp{ /* no_alloc */ true, /* ctx */ nullptr };
+            if (gguf_context * gg = gguf_init_from_file(params.model.path.c_str(), gp)) {
+                const int64_t k = gguf_find_key(gg, "tokenizer.ggml.pre");
+                if (k >= 0 && gguf_get_kv_type(gg, k) == GGUF_TYPE_STRING) {
+                    pre = gguf_get_val_str(gg, k);
+                }
+                gguf_free(gg);
+            }
+        }
+        if (pre == "inkling2") {
+            LOG_WRN("pre-tokenizer \"inkling2\" read as \"gpt-4o\" (the same split; vocabulary only)\n");
+            snprintf(ov[1].key, sizeof(ov[1].key), "%s", "tokenizer.ggml.pre");
+            ov[1].tag = LLAMA_KV_OVERRIDE_TYPE_STR;
+            snprintf(ov[1].val_str, sizeof(ov[1].val_str), "%s", "gpt-4o");
+            ov[2].key[0] = 0;
+        }
         mparams.kv_overrides = ov;
         I.model = llama_model_load_from_file(params.model.path.c_str(), mparams);
     }
@@ -1562,6 +1589,7 @@ bool strata_context::load(common_params & params, std::string & err) {
             /* force_pure_content    */ params.force_pure_content_parser
         };
         I.chat_caps = common_chat_templates_get_caps(I.chat_params.tmpls.get());
+        I.inkling_media = I.mctx != nullptr && is_inkling_template(common_chat_templates_source(I.chat_params.tmpls.get()));
     }
 
     // the engine: READY carries the context it allocated
@@ -1679,6 +1707,12 @@ void strata_context::init_routes(server_http_context & http) {
             marked = I->literals.mark_request(body.at("messages"), tools);
         }
         json data = oaicompat_chat_params_parse(body, I->chat_params, files);
+        if (I->inkling_media && !files.empty()) {
+            // a picture gets a message block of its own (inkling_media.hpp), before the literals are unmarked
+            std::string prompt = data.at("prompt").get<std::string>();
+            strata_frontend::inkling_split_media(prompt, get_media_marker());
+            data["prompt"] = std::move(prompt);
+        }
         if (marked) {
             std::string prompt = data.at("prompt").get<std::string>();
             plain = I->literals.unmark(prompt);

@@ -54,6 +54,13 @@ struct CpuExpert {
     const uint8_t* down;
     float weight;
     int row = 0;
+    float gu_scale = 1.f;   ///< its gate and up products are multiplied by this first (inkling2's NVFP4)
+};
+
+/// The SITU activation (inkling2) in place of SwiGLU: beta tanh(g / beta) sigmoid(g) * lb tanh(u / lb), the second
+/// factor u itself where lb is 0.
+struct ExpertSitu {
+    float beta = 0.f, linear_beta = 0.f;
 };
 
 /// Checks that ggml-cpu has a dot product for both types.  Call once per layer format at load.
@@ -72,6 +79,6 @@ bool cpu_expert_types_ok(int gu_type, int d_type, int n_embd, int n_ff, std::str
 void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, int gu_type, int u_type, int d_type,
                  int n_embd, int n_ff, const float* x, float limit, bool gelu, float* out,
                  const std::function<void()>* meanwhile = nullptr, const uint8_t* late = nullptr,
-                 const std::function<void(int)>* wait = nullptr);
+                 const std::function<void(int)>* wait = nullptr, const ExpertSitu* situ = nullptr);
 
 }  // namespace strata::poly

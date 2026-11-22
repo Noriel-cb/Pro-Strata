@@ -54,6 +54,9 @@ set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 set(GGML_CUDA ${STRATA_VISION_CUDA} CACHE BOOL "" FORCE)
 
 add_subdirectory(${LLAMA_DIR} llama EXCLUDE_FROM_ALL)
+# mtmd with Inkling 2's picture encoder (inkling2v), as the front end builds it: ../../cmake/strata_mtmd.cmake
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/strata_mtmd.cmake)
+strata_mtmd_from_copies(${LLAMA_DIR}/tools/mtmd ${CMAKE_CURRENT_SOURCE_DIR}/../../frontend/mtmd)
 
 add_executable(strata-vision strata_vision.cpp)
 target_link_libraries(strata-vision PRIVATE mtmd llama)

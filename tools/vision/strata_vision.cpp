@@ -120,6 +120,33 @@ int main(int argc, char** argv) {
     llama_model_params mp = llama_model_default_params();
     mp.vocab_only = true;
     llama_model* text = llama_model_load_from_file(model.c_str(), mp);
+    if (!text) {
+        // An architecture this llama.cpp does not know (Inkling 2's "inkling2", GLM 5.3 Flash's "glm5-next") still has
+        // an ordinary vocabulary; a vocabulary-only load reads nothing architecture-specific, so the name is read as
+        // one llama.cpp knows, as the front end does (frontend/strata_context.cpp load()). Inkling 2's pre-tokenizer
+        // "inkling2" is GPT-4o's split with clean_spaces off, this llama.cpp's "gpt-4o" entry.
+        llama_model_kv_override ov[3] = {};
+        std::snprintf(ov[0].key, sizeof(ov[0].key), "%s", "general.architecture");
+        ov[0].tag = LLAMA_KV_OVERRIDE_TYPE_STR;
+        std::snprintf(ov[0].val_str, sizeof(ov[0].val_str), "%s", "llama");
+        std::string pre;
+        {
+            gguf_init_params gp{true, nullptr};
+            if (gguf_context* gg = gguf_init_from_file(model.c_str(), gp)) {
+                const int64_t k = gguf_find_key(gg, "tokenizer.ggml.pre");
+                if (k >= 0 && gguf_get_kv_type(gg, k) == GGUF_TYPE_STRING) pre = gguf_get_val_str(gg, k);
+                gguf_free(gg);
+            }
+        }
+        if (pre == "inkling2") {
+            std::snprintf(ov[1].key, sizeof(ov[1].key), "%s", "tokenizer.ggml.pre");
+            ov[1].tag = LLAMA_KV_OVERRIDE_TYPE_STR;
+            std::snprintf(ov[1].val_str, sizeof(ov[1].val_str), "%s", "gpt-4o");
+        }
+        mp.kv_overrides = ov;
+        text = llama_model_load_from_file(model.c_str(), mp);
+        mp.kv_overrides = nullptr;
+    }
     if (!text) { std::printf("ERR cannot open the text model %s\n", model.c_str()); std::fflush(stdout); return 1; }
 
     mtmd_context_params cp = mtmd_context_params_default();

@@ -7,7 +7,7 @@
 //   2. gemma4: no <|image_pad|>; <|image|> (one control token) is taken, by its id
 //   3. an architecture with neither is refused, the message naming it
 //   4. gemma4 whose <|image|> is not a control token is refused; so is one that is several tokens
-//   5. the table: gemma4 -> <|image|>; qwen35moe and an empty name have no entry
+//   5. the table: gemma4 -> <|image|>, inkling2 -> <|unused_200054|>; qwen35moe and an empty name have no entry
 #include "picture_placeholder.hpp"
 
 #include <cstdint>
@@ -115,6 +115,8 @@ int main() {
     // 5. the table
     {
         CHECK(picture_placeholder_of("gemma4") != nullptr && std::string(picture_placeholder_of("gemma4")) == "<|image|>");
+        CHECK(picture_placeholder_of("inkling2") != nullptr &&
+              std::string(picture_placeholder_of("inkling2")) == "<|unused_200054|>");
         CHECK(picture_placeholder_of("qwen35moe") == nullptr);
         CHECK(picture_placeholder_of("") == nullptr);
         CHECK(picture_placeholder_of("Gemma4") == nullptr);   // general.architecture is lower case; no folding

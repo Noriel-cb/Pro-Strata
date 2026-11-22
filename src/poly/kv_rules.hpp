@@ -51,7 +51,7 @@ inline bool arch_qwen35(const std::string& name) { return name == "qwen35moe" ||
 /// hyphen).  A type added to make() is added here, or Engine::open refuses it before make() is reached.
 inline bool arch_runs(const std::string& name) {
     return arch_qwen35(name) || name == "glm5-next" || name == "glm5next" || name == "gemma4" || name == "deepseek4" ||
-           name == "lfm2moe" || name == "flint" || name == "kolibri1";
+           name == "lfm2moe" || name == "flint" || name == "kolibri1" || name == "inkling2";
 }
 
 /// What Engine::open says of a model it has no engine for.

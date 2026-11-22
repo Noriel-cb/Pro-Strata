@@ -16,10 +16,17 @@
 namespace strata::poly {
 namespace {
 
+// NVFP4 (Inkling 2's experts): CUDA only, built beside MXFP4 (CMakeLists.txt)
+#if defined(GGML_USE_HIP)
+#define STRATA_POLY_MMQ_NVFP4(X)
+#else
+#define STRATA_POLY_MMQ_NVFP4(X) X(NVFP4)
+#endif
+
 // The types with kernels in this build: one template instance each in CMakeLists.txt.
 #define STRATA_POLY_MMQ_TYPES(X)                                                                                \
     X(Q4_0) X(Q4_1) X(Q5_0) X(Q5_1) X(Q8_0) X(Q2_K) X(Q3_K) X(Q4_K) X(Q5_K) X(Q6_K)                             \
-    X(IQ1_S) X(IQ2_XXS) X(IQ2_XS) X(IQ2_S) X(IQ3_XXS) X(IQ3_S) X(IQ4_NL) X(IQ4_XS) X(MXFP4)
+    X(IQ1_S) X(IQ2_XXS) X(IQ2_XS) X(IQ2_S) X(IQ3_XXS) X(IQ3_S) X(IQ4_NL) X(IQ4_XS) X(MXFP4) STRATA_POLY_MMQ_NVFP4(X)
 
 // the types with pointer-table instances (CMakeLists.txt, _strata_poly_tab_types): the list above but MXFP4
 #define STRATA_POLY_TAB_TYPES(X)                                                                                \
@@ -88,6 +95,8 @@ bool Mmq::fits(int type, int64_t w_rows, int64_t w_cols) {
     const auto& dev = ggml_cuda_info().devices[ggml_cuda_get_device()];
     // MXFP4's instance is built for 12.0a on Blackwell (CMakeLists.txt): another Blackwell has no image of it
     if (t == GGML_TYPE_MXFP4 && dev.cc >= GGML_CUDA_CC_BLACKWELL && dev.cc != GGML_CUDA_CC_BLACKWELL) return false;
+    // NVFP4 on Blackwell takes its rows as FP4 blocks with a scale buffer (ggml's mmq.cu), which mul() does not pass
+    if (t == GGML_TYPE_NVFP4 && blackwell_mma_available(dev.cc)) return false;
     for (int J = 8; J <= 128; J += 8) {
         const ggml_cuda_mmq_config c = ggml_cuda_mmq_get_config(t, J, fallback, dev.cc);
         if (c.type != GGML_TYPE_COUNT && mmq_get_nbytes_shared(c, dev.cc) <= dev.smpbo) return true;

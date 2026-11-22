@@ -33,7 +33,8 @@ inline const char * qwen_image_pad() {
 
 // The run token of an architecture whose vocabulary has no <|image_pad|>, or nullptr when the front end does not
 // know one. gemma4: <|image|>, the soft token of Hugging Face's Gemma 4 processor (id 258880 in Unsloth's
-// gemma-4-26B-A4B-it GGUF, a control token).
+// gemma-4-26B-A4B-it GGUF, a control token). inkling2: <|unused_200054|>, the placeholder Hugging Face's Inkling 2
+// template puts after <|content_image|> (id 200054 in Unsloth's Inkling-2-Mini GGUFs, a control token).
 inline const char * picture_placeholder_of(const std::string & arch) {
     struct Entry {
         const char * arch;
@@ -41,6 +42,7 @@ inline const char * picture_placeholder_of(const std::string & arch) {
     };
     static const Entry table[] = {
         {"gemma4", "<|image|>"},
+        {"inkling2", "<|unused_200054|>"},
     };
     for (const Entry & e : table) {
         if (arch == e.arch) return e.text;
@@ -67,7 +69,7 @@ PicturePlaceholder choose_picture_placeholder(const std::string & arch, Tokenize
     const char * text = picture_placeholder_of(arch);
     if (text == nullptr) {
         r.err = "the model has no <|image_pad|> token and pictures are not supported for the \"" + arch +
-                "\" architecture yet (known: the Qwen family, gemma4)";
+                "\" architecture yet (known: the Qwen family, gemma4, inkling2)";
         return r;
     }
     const std::vector<int32_t> ids = tokenize(std::string(text));

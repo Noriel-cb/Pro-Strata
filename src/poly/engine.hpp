@@ -144,6 +144,11 @@ struct Layer {
     bool moe = false;
     bool mmq = false;     ///< the card has MMQ tiles for its routed experts' types (Engine::batched())
     bool tab = false;     ///< and pointer-table kernels for them (Mmq::mul_tab)
+    bool cpu_only = false;   ///< the routed experts are computed on the CPU, never cached or batched on the card
+    bool f32rows = false;    ///< cpu_only BF16 experts whose PROMPT batches go through moe_rows() by cuBLAS (batched())
+    bool bf16_card = false;  ///< cpu_only BF16 experts that may hold cache slots, an answer's through gemv_bf16_warp() (moe())
+    std::vector<float> gu_scale;   ///< per expert: what its gate and up products are multiplied by; empty: 1
+    float* gu_scale_dev = nullptr; ///< gu_scale on the card, for moe_card()'s SITU; null: none there
     bool fixed = false;   ///< one token's launches can be recorded and replayed for the next ones (eval()): they
                           ///< are the same for every token, or read the position on the card (Engine::at_)
     Dev attn_norm, ffn_norm;   ///< the norms ahead of the attention and of the FFN
@@ -496,6 +501,15 @@ protected:
     unsigned snap_tokens(int t) const;
     /// The other names of a tensor or a metadata key in the files of this architecture, or null.
     virtual const Names* tensor_alias(const char* name) const { (void) name; return nullptr; }
+    /// The file's layer that layer il's tensors are in: a model that runs some of its layers again (inkling2)
+    /// has more layers than the file has.
+    virtual int file_layer(int il) const { return il; }
+    /// The layer whose routed experts layer il computes with: its slots, use counts, pool and staging (moe(),
+    /// moe_rows(), moe_card()).  il itself, but in a model whose later passes run a layer again (inkling2): there
+    /// the first pass's copy, so the cache holds a layer's experts once.
+    virtual int expert_layer(int il) const { return il; }
+    /// Layer il keeps experts of its own: the cache and the RAM pool skip a layer that takes another's.
+    bool owns_experts(size_t il) const { return expert_layer((int) il) == (int) il; }
     virtual const Names* meta_alias(const char* key) const { (void) key; return nullptr; }
 
     // ---- what it builds on ----
@@ -541,6 +555,9 @@ protected:
     void moe_router(const Layer& L, int n);
     bool moe(Layer& L, int il, int n, const std::function<void()>* first = nullptr);
     bool card_moe(int n);
+    /// Whether moe_card() may be tried: all_cached(), or with card_partial_ every expert of each layer that keeps
+    /// its own in the cache (cpu_only layers route on the host as before).
+    bool card_ready() const;
     bool moe_card(Layer& L, int il, int n);
     const float* biased(const Layer& L, const float* scores);
     /// Whether n tokens take layer L's routed experts as a prompt batch, through MMQ (moe_rows()), and not a few at
@@ -692,6 +709,19 @@ protected:
     void* ev_out_[2] = {};    ///< marks the card done with a call in each half
     float rms_eps_ = 0;
     bool gelu_ = false;       ///< the routed experts' activation: GELU of the gate, else SiLU within the layer's limits
+    bool situ_on_ = false;    ///< or SITU (situ_), on the CPU (cpu_experts)
+    /// BF16 weights for a few tokens through gemv_bf16_warp() (a warp a row, near the card's bandwidth) in place of
+    /// gemv_bf16() (a block a row).  Their sums go in another order: a family that sets it gives other last bits.
+    bool bf16_warp_ = false;
+    /// moe_card() runs on the layers whose experts are all cached while others stay on the CPU (card_ready());
+    /// Inkling 2's BF16 layers.  False: only when every expert is cached (all_cached()).
+    bool card_partial_ = false;
+    ExpertSitu situ_{};
+    /// NVFP4 (type 40) experts may be cached and run on the card (iq_mmvq).  Only a family that applies their
+    /// scales sets it (Inkling 2: Layer::gu_scale before the activation, the down's in the route weight).
+    bool nvfp4_experts_ = false;
+    /// A routed expert's type has a kernel for the card: native_mmvq's, or NVFP4 where nvfp4_experts_ is set.
+    bool card_expert_type(int t) const;
     std::vector<float> clamp_exp_, clamp_shexp_;   ///< a layer's SwiGLU limits: the routed experts', the shared one's
     /// a prompt batch's products go through guard_half_sums(): the model's activations can sum past a half's range
     /// in a block.  Off for the models whose sums stay in range: it cost LFM2.5 4% of a 30K prompt's read on a 5090.
@@ -807,6 +837,12 @@ protected:
     float *r_ = nullptr, *cur_ = nullptr, *xn_ = nullptr, *ao_ = nullptr, *fo_ = nullptr;
     float* wf_ = nullptr;      ///< the largest BF16 matrix as floats: lin() multiplies a prompt batch by cuBLAS
     size_t bf16_max_ = 0;      ///< that matrix's values
+    size_t f32_rows_max_ = 0;  ///< an f32rows layer's largest expert matrix's values (wf_ holds it too)
+    bool f32_rows_any_ = false;
+    int bf16_slots_ = 0;          ///< a bf16_card layer's cache slots when the cache is filled (STRATA_POLY_BF16_CACHE)
+    bool bf16_card_any_ = false;  ///< a layer is bf16_card
+    float* bx_ = nullptr;         ///< a bf16_card layer's rows as BF16 (moe()), rows_ of them
+    int32_t *h_inv_ = nullptr, *d_inv_ = nullptr;   ///< f32rows: each place's row in expert order (-1: none), pinned and VRAM
     float *g_ = nullptr, *u_ = nullptr, *h_ = nullptr, *d_ = nullptr, *rl_ = nullptr,
           *logits_ = nullptr;
     void *xq_ = nullptr, *q8_ = nullptr;

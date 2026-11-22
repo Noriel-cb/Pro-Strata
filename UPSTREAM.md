@@ -407,7 +407,8 @@ CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one R
     -DCMAKE_CXX_FLAGS="/DWIN32 /D_WINDOWS /EHsc /Zc:__cplusplus" ^
     -DSTRATA_ENABLE_CUDA=OFF -DSTRATA_BUILD_TESTS=OFF -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=C:/Pro-Strata/build-frontend/bin
   cmake --build build-frontend --target unbiased-strata literals_test picture_cache_test route_test ^
-    reasoning_cap_test os_rules_test fake_engine engine_test plan_test parse_drop_log_test server_task_copy_test
+    reasoning_cap_test os_rules_test fake_engine engine_test plan_test parse_drop_log_test server_task_copy_test ^
+    upstream_copy_test
   build-frontend\bin\literals_test.exe
   build-frontend\bin\picture_cache_test.exe
   build-frontend\bin\route_test.exe "%TEMP%\pro-strata route test"
@@ -417,6 +418,8 @@ CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one R
   build-frontend\bin\plan_test.exe build-frontend\bin\unbiased-strata.exe build-frontend\bin\fake_engine.exe "%TEMP%\pro-strata plan test"
   build-frontend\bin\parse_drop_log_test.exe
   build-frontend\bin\server_task_copy_test.exe frontend\server-task.cpp third_party\llama.cpp\tools\server\server-task.cpp
+  build-frontend\bin\upstream_copy_test.exe frontend\chat.cpp third_party\llama.cpp\common\chat.cpp ^
+    frontend\jinja-value.cpp third_party\llama.cpp\common\jinja\value.cpp
   ```
 
   `-DCMAKE_CUDA_RUNTIME_LIBRARY=Shared` follows upstream's #585 note (MSVC with CUDA 12.x fails with LNK1169 on the
@@ -447,6 +450,89 @@ CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one R
 - **Not covered:** `common_chat_peg_parse` (`common/chat.cpp`, submodule) still logs the unparsed tail of the text
   with `LOG_WRN` when a parse fails (0 times in the run above). Not run: a real load.
 
+### Inkling 2 Mini in `strata-poly`, text (22 November 2026)
+
+- **What.** `strata-poly` runs Inkling 2 Mini (llama.cpp architecture `inkling2`; the GGUF is Unsloth's, whose file
+  follows Unsloth's own, unpublished llama.cpp fork). 24 layers; the core, layers 6-17, runs three times, so the graph
+  has 48 places, each with caches of its own. The depth mix, the short convolutions, the bias by distance with a
+  per-token sink, and 128 experts (8 a token) with the SITU activation and a scale per expert.
+  `src/poly/inkling2.{hpp,cpp}`, `src/poly/inkling2_kernels.{hpp,cu}`; `kv_rules.hpp` admits `inkling2`.
+- **The experts.** NVFP4 experts (GGUF type 40) run on the card: `native_mmvq` takes type 40 through `iq_mmvq`
+  (`vec_dot_nvfp4_q8_1`), and a batch through llama.cpp's NVFP4 MMQ instance with Q8_1 activations (`mmq.cu`). On
+  Blackwell llama.cpp's NVFP4 tiles want FP4 rows and a scale buffer instead, so `Mmq::fits` leaves NVFP4 out there.
+  SITU and each expert's gate|up scale are applied in `ink::situ_rows`, and in `cpu_experts` (`ExpertSitu`,
+  `CpuExpert::gu_scale`) for the CPU's share. BF16 experts (layers 20-23 of UD-Q8_K_XL) run on the CPU. A later
+  pass's copy of a core layer computes with the first pass's experts (`Engine::expert_layer()`, `owns_experts()`),
+  so the expert cache holds each layer's experts once. For every other model `expert_layer(il)` is `il`, a no-op.
+- **Proved** on the PC (RTX 3080 20 GB, Windows, CUDA 12.9, UD-Q8_K_XL) against Unsloth's llama.cpp b12588, whose own
+  runs repeat exactly. Fixed prompts of 35, 1,651 and 9,287 tokens, 32 greedy steps with the top 20 log-probabilities:
+  the same most likely token at 32, 30 and 31 of 32 steps; mean KL 2.3e-4, 2.7e-3 and 1.3e-3. Unsloth against itself
+  with other settings (`-fa off`, `-ub 128`, f32 caches) moves 4e-3 to 7e-3 on the 1,651-token prompt.
+  `src/poly/inkling_ref.cpp` (target `inkling_ref`) is llama.cpp's graph in float32 on the CPU, the reference the
+  port was proved against stage by stage. `poly_ink_expert_parity` checks the card's and the CPU's experts against a
+  double-precision expert (the two agree to under 5e-7). Qwen3.6-35B-A3B, greedy with its top 5 per step, is
+  byte-identical before and after, with the experts on the card and on the CPU.
+- **Speed** (the same PC, a short chat): 17.6 tokens/s; Unsloth's llama.cpp writes 27-29. Not tuned yet.
+- **The front end.** The submodule's llama.cpp reads the vocabulary and renders and parses the chat, and it lacked
+  three things:
+  - its vocabulary-only load does not know the pre-tokenizer `inkling2`: the vocabulary-only retry in
+    `frontend/strata_context.cpp` names it `gpt-4o` for such a file. llama.cpp's own `inkling2` entry (pull 32217) is
+    GPT-4o's split with clean_spaces off, which is this tree's `gpt-4o` entry, plus a cleared BOS id the file never
+    uses;
+  - its Jinja engine threw on `tojson(sort_keys=true)`, which Inkling's template calls for tool specs and tool calls;
+  - it has no Inkling parser, so every reply kept its closing `<|end_message|>`.
+  The last two are upstream's fixes (ggml-org/llama.cpp `e1925b3695`, pull 32366; `4ddf2b9470`, pull 32381), built
+  without patching the submodule: `frontend/jinja-value.cpp` and `frontend/chat.cpp` are marked copies of
+  `common/jinja/value.cpp` and `common/chat.cpp`, `frontend/chat-inkling.cpp` is upstream's parser adapted to this
+  tree (the prompt is one string here, so it has no media split; the parser is saved into `data.parser`), and
+  `CMakeLists.txt` builds `llama-common` from them. The template test (`<|message_user|>` and `<|content_image|>`)
+  matches only Inkling's files among the 71 bundled templates and the 25 GGUFs on the PC. Through the front end
+  against Unsloth's llama-server: plain, streamed, multi-turn and truncated replies are identical in every field
+  (content, reasoning, raw text, prompt, token count); a tool call is the same. Qwen3.6 through the front end is
+  identical before and after.
+- **Tests:** `upstream_copy_test` (each copy, with its marked blocks restored, equals the submodule's file byte for
+  byte, so a pin bump that changes either file fails `make test`; CMake stops if `llama-common` no longer lists the
+  two files).
+- **Not covered:** a reply cut inside a tool call; `response_format`. Strata's answer to the same request can differ
+  between runs where two tokens are nearly tied (two cases checked, 0.02 and 0.04 apart in Unsloth's own
+  log-probabilities), as for other models; Unsloth's does not. Pictures: the next section.
+- **Linux and the Steam Deck** (22 November 2026): built with CUDA for a GTX 1650 (`PORTABLE=1`) and with HIP for the
+  Deck (gfx1033), and checked the same way on UD-Q3_K_XL (no BF16 experts) against Unsloth's b12588 on Linux: 35
+  tokens, 32 of 32 on both (KL 1.3e-4, 2.1e-4); 1,651 tokens, 31 and 32 of 32 (KL 2.7e-3, 1.7e-3).
+  `poly_ink_expert_parity` passes on both.
+
+### Inkling 2 Mini, pictures (22 November 2026)
+
+- **What.** Inkling's picture encoder (llama.cpp projector `inkling2v`: patch 20, merge 2, 23 blocks, a class
+  position embedding) is newer than the submodule's pin, so it is back-ported from llama.cpp master `19bc41dbb4`
+  without patching the submodule: `frontend/mtmd/` holds marked copies of `clip-impl.h`, `clip-model.h`, `clip.cpp`,
+  `models/models.h`, `mtmd.cpp`, `mtmd-image.h` and `mtmd-image.cpp` (only the `inkling2v` cases added: its tensor
+  names, hyper-parameters, graph, preprocessing and output size), plus upstream's `models/inkling2v.cpp`.
+  `cmake/strata_mtmd.cmake` copies the submodule's `tools/mtmd` into the build folder with the copies over it and
+  builds `mtmd` (the front end's and `tools/vision`'s) from there, so every mtmd file compiles against the same
+  headers; CMake stops if a copied file is missing.
+- **The layout** is the one Unsloth's build and llama.cpp master give: a picture gets a message block of its own,
+  `<|message_user|><|content_image|>` + its rows + `<|end_message|>`, before the text's block. The pin's chat code
+  hands the template one text per message, so `frontend/inkling_media.hpp` splits the server's own media marker out of
+  a text block after the template is applied (only Inkling's template with a projector loaded). The picture's
+  placeholder token is `<|unused_200054|>` (`picture_placeholder.hpp`).
+- **The engine.** `strata-poly` reads a picture's rows in calls of their own (`whole()` splits a prompt at a
+  picture's edges), causally with sequential positions, and without the input norm the text's embeddings get, as
+  llama.cpp does for embedding input.
+- **Proved** against Unsloth's llama.cpp b12588 with the same mmproj (`mmproj-ink2-mini-BF16`), three pictures (640x400;
+  800x450, padded; 1024x1024, resized under the 300-row cap): the prompt is the same length (193, 267, 316 tokens) and,
+  with Unsloth's 32 greedy tokens forced, the same most likely token at 32 of 32 steps on the PC (UD-Q8_K_XL, mean KL
+  4e-4 to 8e-4; with the input norm put back on the rows: 23-24 of 32, KL 0.36-0.97), and at 32, 31 and 32 on the Steam
+  Deck (HIP) and on a GTX 1650 under Linux (UD-Q3_K_XL; the one miss is a near-tie, 0.11 apart in Unsloth's own
+  log-probabilities). Through the front end the replies begin with Unsloth's words. The other projectors are untouched:
+  `strata-vision`'s rows for Qwen3.8 Flash-Next, Qwen3.8-27B and Gemma 4 are byte-identical before and after, and a
+  Gemma 4 picture chat through the front end is identical in every field.
+- **Tests:** `inkling_media_test` (nine layouts); `picture_placeholder_test` (the `inkling2` entry);
+  `upstream_copy_test` now checks the seven `frontend/mtmd` copies too.
+- **Not covered:** the encoder on the card (`--mmproj-gpu`); the encoder built with MSVC gives rows that differ from
+  the Linux builds' by a mean of 6e-4 (both match Unsloth); a picture placed after the text is covered only by the
+  unit test.
+
 ## UnbiasedStrata
 
 ## Sources
@@ -457,6 +543,9 @@ CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one R
 | ggml, llama, common, mtmd, cpp-httplib | https://github.com/robertkarl/llama.cpp, branch `UnbiasedStrata`, as the submodule `third_party/llama.cpp` | commit `385445fad49e42fa718b5e1f71668f35b7a08559`: ggml-org `3cf03257f219afbe7334045ff7c6a06ac68c627d` (the commit upstream pins) plus the six parser commits below |
 | DeepSeek-V4.1 engine (`strata-dsv41`: `src/dsv41`, `include/strata/dsv41`, `tests/dsv41`, `tools/dsv41`, `data/dsv41`, `tools/trellis/tqenc.*`), the trellis and `iq*x_rows` CPU kernels it needs | https://github.com/Niko1221/Strata | tag `v0.2.4`, commit `96ca4383` (2026-10-24); see "DeepSeek-V4.1 engine" below |
 | llama.cpp's DeepSeek V4.1 chat template detection and DSML parser | https://github.com/ggml-org/llama.cpp pull 30817, head `b72050d0` | the `common/chat.cpp`, `common/chat.h`, `common/parsers/deepseek.cpp` hunks only, as commit `44072a1` on the submodule branch `deepseek41-parser` (on `385445f`) |
+| Inkling 2 Mini's graph, which `src/poly/inkling2*` computes and `src/poly/inkling_ref.cpp` writes out | https://github.com/ggml-org/llama.cpp pulls 32217, 32429, 32657, 32669, 32694, 32704 (`src/models/inkling2.cpp`, `inkling2-loop.cpp`) | master as of 21 November 2026 |
+| Inkling's picture encoder (`inkling2v`): `frontend/mtmd/models/inkling2v.cpp` and the `inkling2v` blocks of the marked copies in `frontend/mtmd/` | https://github.com/ggml-org/llama.cpp master, commit `19bc41dbb4` (`tools/mtmd`) | adapted to the submodule's mtmd; the submodule is unchanged |
+| llama.cpp's Inkling chat parser and `tojson(sort_keys=true)`: `frontend/chat-inkling.cpp`, the marked copies `frontend/chat.cpp` and `frontend/jinja-value.cpp` | https://github.com/ggml-org/llama.cpp commits `4ddf2b9470` (pull 32381) and `e1925b3695` (pull 32366) | adapted to the submodule's tree; the submodule is unchanged |
 
 Commit `0197ae86` ("Import PolyStrata v0.1.45-poly.1 (d0cd84dc) unmodified") is the upstream tree, every tracked
 file, with the same tree hash as upstream's commit. `git diff 0197ae86 HEAD` is the whole story of this fork;

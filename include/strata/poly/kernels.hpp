@@ -19,6 +19,11 @@ namespace strata::poly {
 void gemv_f32(const float* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows, void* stream);
 void gemv_bf16(const uint16_t* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows,
                void* stream);
+/// gemv_bf16 with a warp an output row and eight weights a load, near the card's bandwidth where gemv_bf16 gives a
+/// row a block.  It adds in another order, so a row's last bits differ from gemv_bf16's: a family chooses it
+/// (Engine::bf16_warp_).  n_in not a multiple of 8, or w or x not 16-byte aligned: gemv_bf16 does it.
+void gemv_bf16_warp(const uint16_t* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows,
+                    void* stream);
 /// The same for the many rows of a prompt batch, as a cuBLAS product on the stream of `blas` (blas_create), one
 /// for each group of rows_per_x outputs.  It sums in another order than gemv_f32, so a row does not come out
 /// to the last bit as it does there.  Throws std::runtime_error.
@@ -205,6 +210,14 @@ void route_rows(const float* logits, int n_expert, int n_used, int rows, int gat
 /// acc[t] += sum over k < n_used of w[t * n_used + k] * x[t * n_used + k], for rows of n values: a token's
 /// weighted experts added to its row.
 void moe_sum(const float* x, const float* w, float* acc, int n, int n_used, int rows, void* stream);
+/// x[i] rounded to BF16 (ggml's fp32 to bf16: round to nearest even, a NaN kept quiet) and back to float, in place.
+void round_bf16(float* x, size_t n, void* stream);
+/// y[r] = x[idx[r]] for rows of n values.
+void gather_rows(const float* x, const int32_t* idx, float* y, int n, int rows, void* stream);
+/// moe_sum() with each place's row looked up: acc[t] += sum over k < n_used of w[t * n_used + k] *
+/// x[row[t * n_used + k]], a place whose row is negative adding nothing; k in the same order as moe_sum().
+void moe_sum_idx(const float* x, const int32_t* row, const float* w, float* acc, int n, int n_used, int rows,
+                 void* stream);
 /// acc = x * a, or acc += x * a when `add`.
 void axpy(const float* x, float a, float* acc, int n, bool add, void* stream);
 /// y = x for two runs of 4-byte words, n0 and n1 of them, in one launch.  Pinned host memory is the card's to read

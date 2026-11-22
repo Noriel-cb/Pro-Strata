@@ -13,7 +13,10 @@
 //      --resident-budget-gib 2 and STRATA_PROMPT_DIRECT=1 unless STRATA_PROMPT_DIRECT is already set, and with those
 //      STRATA_PREFILL_STREAM_MIN=5120 (16384 when the operator set STRATA_PROMPT_DIRECT); 3g: on Windows they get
 //      --resident-budget-gib 2 alone (no STRATA_PROMPT_DIRECT, STRATA_PREFILL_STREAM_MIN=16384) unless
-//      STRATA_PROMPT_DIRECT is already set
+//      STRATA_PROMPT_DIRECT is already set; 3h: a --resident-budget-gib N in the options (PROMPIT's RAM CACHE) is
+//      asked for in place of 2 on both, also beside the operator's STRATA_PROMPT_DIRECT; 0 asks for none and turns the
+//      unbuffered reads off (16384); not passed with the experts in RAM or on another system; anything but 0 to 1024
+//      refused, in --plan too
 //   4. --kv: q8_0 is int8, fp16 stays, q4_0 (or q4) and k8v4 pass as strata's own, anything else refused; none given
 //      is int8
 //   5. no `strata` beside the strata-poly asked for: refused, naming the folder
@@ -349,6 +352,106 @@ int main(int argc, char ** argv) {
         r = route_engine(p, prompit_line);
         CHECK(!r.routed && r.args == prompit_line && r.env.empty() && r.notes.empty());
     }
+    // 3h. a size in the options (--resident-budget-gib N, PROMPIT's RAM CACHE, 23 November 2026): asked for in place of
+    //     2 where the experts come from the disk, on Linux with the unbuffered reads and on Windows alone; 0 asks for none
+    //     and leaves the reads to the file cache (no STRATA_PROMPT_DIRECT, 16384); beside the operator's
+    //     STRATA_PROMPT_DIRECT a size is still asked for; with the experts in RAM, or on another system, it is not
+    //     passed and that is said; a value outside 0-1024, or not plain digits, is refused
+    {
+        const auto count_of = [](const Route & x, const std::string & a) { return std::count(x.args.begin(), x.args.end(), a); };
+        const auto value_after = [](const Route & x, const std::string & a) {
+            const auto it = std::find(x.args.begin(), x.args.end(), a);
+            return it != x.args.end() && it + 1 != x.args.end() ? *(it + 1) : std::string("<none>");
+        };
+        const auto with = [](const std::string & n) {
+            std::vector<std::string> a = prompit_line;
+            a.insert(a.end(), {"--resident-budget-gib", n});
+            return a;
+        };
+        RouteFacts lin = q38();
+        lin.linux_host = true;
+        RouteFacts win = q38();
+        win.windows_host = true;
+        // Linux, 4 and 6: the size in place of 2, the unbuffered reads, 5120; the line otherwise the default's
+        for (const char * n : {"4", "6", "0.5"}) {
+            const Route r = route_engine(lin, with(n));
+            CHECK(r.error.empty() && r.routed);
+            CHECK(count_of(r, "--resident-budget-gib") == 1 && value_after(r, "--resident-budget-gib") == n);
+            CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "1" && env_of(r, "STRATA_PREFILL_STREAM_MIN") == "5120");
+            CHECK(note_has(r, std::string("--resident-budget-gib ") + n + ", as given"));
+            CHECK(note_has(r, std::string("up to ") + n + " GiB"));
+            std::vector<std::string> a = r.args;
+            const auto at = std::find(a.begin(), a.end(), "--resident-budget-gib");
+            if (at != a.end() && at + 1 != a.end()) {
+                *(at + 1) = "2";
+            }
+            CHECK(a == route_engine(lin, prompit_line).args);
+            CHECK(r.env == route_engine(lin, prompit_line).env);
+        }
+        // 2 given is the default's line, said as given
+        {
+            const Route r = route_engine(lin, with("2"));
+            CHECK(r.args == route_engine(lin, prompit_line).args && note_has(r, "--resident-budget-gib 2, as given"));
+        }
+        // Linux, 0: none asked for, no unbuffered reads, the routed reads' 16,384, said
+        for (const char * n : {"0", "0.0"}) {
+            const Route r = route_engine(lin, with(n));
+            CHECK(r.error.empty() && r.routed && count_of(r, "--resident-budget-gib") == 0);
+            CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>" && env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");
+            CHECK(!note_has(r, "unbuffered") && !note_has(r, "5120"));
+            CHECK(note_has(r, std::string("--resident-budget-gib ") + n + ": no RAM budget is asked for"));
+            CHECK(r.args == route_engine(q38(), prompit_line).args);   // the line of a system with no budget at all
+        }
+        // Windows, 4: the size alone; 0: none
+        {
+            Route r = route_engine(win, with("4"));
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 1 && value_after(r, "--resident-budget-gib") == "4");
+            CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>" && env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");
+            CHECK(note_has(r, "--resident-budget-gib 4, as given") && note_has(r, "set STRATA_PROMPT_DIRECT to choose otherwise"));
+            r = route_engine(win, with("0"));
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0 && !note_has(r, "unbuffered"));
+            CHECK(note_has(r, "--resident-budget-gib 0: no RAM budget is asked for"));
+            CHECK(r.args == route_engine(q38(), prompit_line).args);
+        }
+        // beside the operator's STRATA_PROMPT_DIRECT: the read mode stays theirs (nothing set, 16,384), the size is asked
+        // for; 0 asks for none
+        for (RouteFacts s : {lin, win}) {
+            s.prompt_direct_set = true;
+            s.prompt_direct_env = "1";
+            Route r = route_engine(s, with("4"));
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 1 && value_after(r, "--resident-budget-gib") == "4");
+            CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>" && env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");
+            CHECK(note_has(r, "STRATA_PROMPT_DIRECT=1: as set; ") && note_has(r, "--resident-budget-gib 4, as given"));
+            CHECK(!note_has(r, "set STRATA_PROMPT_DIRECT to choose otherwise"));
+            r = route_engine(s, with("0"));
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0);
+            CHECK(note_has(r, "--resident-budget-gib 0: no RAM budget is asked for"));
+        }
+        // the experts in RAM: not passed, said; another system: not passed, said
+        for (RouteFacts s : {lin, win}) {
+            s.mmap_experts = false;
+            const Route r = route_engine(s, with("4"));
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0 && env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>");
+            CHECK(note_has(r, "--resident-budget-gib 4: not passed, since the experts fit in RAM"));
+            CHECK(r.args == route_engine(s, prompit_line).args && r.env == route_engine(s, prompit_line).env);
+        }
+        {
+            const Route r = route_engine(q38(), with("4"));
+            CHECK(r.error.empty() && count_of(r, "--resident-budget-gib") == 0);
+            CHECK(note_has(r, "--resident-budget-gib 4: not passed (this front end asks strata for a RAM budget on Linux and Windows only)"));
+        }
+        // refused: past 1024, below 0, not plain digits; each in route_engine's words, and in --plan
+        for (const char * n : {"1025", "-1", "abc", "1e3", "0x4", " 4", "4 ", ".", "inf", "nan", "4..1", "1024.5"}) {
+            const Route r = route_engine(lin, with(n));
+            CHECK(r.error == std::string("--resident-budget-gib ") + n + ": a number of GiB from 0 (no RAM budget) to 1024");
+        }
+        CHECK(route_engine(lin, with("1024")).error.empty() && route_engine(lin, with("0.25")).error.empty());
+        // a model strata-poly runs: the options as given (PROMPIT passes it only for a model strata runs)
+        RouteFacts p = lin;
+        p.arch = "qwen35moe";
+        const Route r = route_engine(p, with("4"));
+        CHECK(!r.routed && r.args == with("4") && r.env.empty() && r.notes.empty());
+    }
     // 4. --kv
     {
         std::vector<std::string> a = {"--max-context", "4096", "--model", "/m/x.gguf", "--kv", "q8_0"};
@@ -576,6 +679,13 @@ int main(int argc, char ** argv) {
         bad.insert(bad.end(), {"--cache-bias", "17"});
         got = strata_plan(f, bad);
         CHECK(got.size() == 5 && got[4] == "plan: refuse --cache-bias 17: a number from 0 (off) to 16");
+        // 3h's size: a good one changes no line of the plan, a bad one is refused in route_engine's words
+        bad = prompit_line;
+        bad.insert(bad.end(), {"--resident-budget-gib", "4"});
+        CHECK(strata_plan(f, bad) == want);
+        bad.back() = "2000";
+        got = strata_plan(f, bad);
+        CHECK(got.size() == 5 && got[4] == "plan: refuse --resident-budget-gib 2000: a number of GiB from 0 (no RAM budget) to 1024");
         f.sibling_strata.clear();
         got = strata_plan(f, prompit_line);
         CHECK(got.size() == 5 && got[4].rfind("plan: refuse " + f.model + " is a 'qwen4exp' model, which strata-poly does not run", 0) == 0);

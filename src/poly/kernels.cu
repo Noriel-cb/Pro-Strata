@@ -98,6 +98,34 @@ __global__ void gemv_kernel(const W* __restrict__ w, const float* __restrict__ x
     if (threadIdx.x == 0) y[tok * n_out + o] = acc;
 }
 
+// gemv_bf16_warp's: a warp an output row, a lane eight weights (one 16-byte load) and their eight inputs at a time,
+// then the warp's sum.  n_in8 is n_in / 8.
+__global__ void gemv_bf16_warp_kernel(const uint4* __restrict__ w, const float4* __restrict__ x, float* __restrict__ y,
+                                      int n_in8, int n_out, int rows_per_x) {
+    const int lane = threadIdx.x & (WARP - 1);
+    const int o = blockIdx.x * (blockDim.x / WARP) + threadIdx.x / WARP;
+    if (o >= n_out) return;
+    const size_t tok = blockIdx.y;
+    const uint4* wr = w + size_t(o) * n_in8;
+    const float4* xr = x + (tok * size_t(n_out / rows_per_x) + size_t(o / rows_per_x)) * size_t(n_in8) * 2;
+    float acc = 0.0f;
+    for (int i = lane; i < n_in8; i += WARP) {
+        const uint4 p = wr[i];
+        const float4 a = xr[2 * i], b = xr[2 * i + 1];
+        // a word holds two weights, the first in its low half
+        acc = fmaf(__uint_as_float(p.x << 16), a.x, acc);
+        acc = fmaf(__uint_as_float(p.x & 0xffff0000u), a.y, acc);
+        acc = fmaf(__uint_as_float(p.y << 16), a.z, acc);
+        acc = fmaf(__uint_as_float(p.y & 0xffff0000u), a.w, acc);
+        acc = fmaf(__uint_as_float(p.z << 16), b.x, acc);
+        acc = fmaf(__uint_as_float(p.z & 0xffff0000u), b.y, acc);
+        acc = fmaf(__uint_as_float(p.w << 16), b.z, acc);
+        acc = fmaf(__uint_as_float(p.w & 0xffff0000u), b.w, acc);
+    }
+    acc = warp_sum(acc);
+    if (lane == 0) y[tok * n_out + o] = acc;
+}
+
 }  // namespace
 
 // The threads of a block that sums over n values.  A thread reads its values one after the other, and a kernel
@@ -1134,6 +1162,34 @@ __global__ void moe_sum_kernel(const float* __restrict__ x, const float* __restr
     const size_t first = size_t(blockIdx.y) * n_used;
     float s = 0.0f;
     for (int k = 0; k < n_used; ++k) s += w[first + k] * x[(first + k) * n + i];
+    acc[size_t(blockIdx.y) * n + i] += s;
+}
+
+__global__ void round_bf16_kernel(float* __restrict__ x, size_t n) {
+    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    uint32_t u = __float_as_uint(x[i]);
+    if ((u & 0x7fffffffu) > 0x7f800000u) u = ((u >> 16) | 64u) << 16;   // NaN, quiet (ggml_compute_fp32_to_bf16)
+    else u = ((u + (0x7fffu + ((u >> 16) & 1u))) >> 16) << 16;
+    x[i] = __uint_as_float(u);
+}
+
+__global__ void gather_rows_kernel(const float* __restrict__ x, const int32_t* __restrict__ idx, float* __restrict__ y,
+                                   int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) y[size_t(blockIdx.y) * n + i] = x[size_t(idx[blockIdx.y]) * n + i];
+}
+
+__global__ void moe_sum_idx_kernel(const float* __restrict__ x, const int32_t* __restrict__ row,
+                                   const float* __restrict__ w, float* __restrict__ acc, int n, int n_used) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const size_t first = size_t(blockIdx.y) * n_used;
+    float s = 0.0f;
+    for (int k = 0; k < n_used; ++k) {
+        const int32_t r = row[first + k];
+        if (r >= 0) s += w[first + k] * x[size_t(r) * n + i];
+    }
     acc[size_t(blockIdx.y) * n + i] += s;
 }
 
@@ -2768,6 +2824,14 @@ void gemv_bf16(const uint16_t* w, const float* x, float* y, int n_in, int n_out,
     gemv(w, x, y, n_in, n_out, rows_per_x, rows, stream);
 }
 
+void gemv_bf16_warp(const uint16_t* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows,
+                    void* stream) {
+    if (n_in % 8 || ((uintptr_t) w | (uintptr_t) x) % 16) return gemv(w, x, y, n_in, n_out, rows_per_x, rows, stream);
+    constexpr int warps = 8;   // rows a block
+    gemv_bf16_warp_kernel<<<dim3((n_out + warps - 1) / warps, rows), warps * WARP, 0, (cudaStream_t) stream>>>(
+        (const uint4*) w, (const float4*) x, y, n_in / 8, n_out, rows_per_x);
+}
+
 // A buffer of rows is its transpose to cuBLAS, so y[row] = w x[row] is Y = W^T X.  A group's rows of w, its part
 // of every token's x and of every token's y are each a matrix with a stride.
 void gemm_f32(void* blas, const float* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows) {
@@ -3140,6 +3204,24 @@ void route_rows(const float* logits, int n_expert, int n_used, int rows, int gat
 
 void moe_sum(const float* x, const float* w, float* acc, int n, int n_used, int rows, void* stream) {
     moe_sum_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(x, w, acc, n, n_used);
+}
+
+void round_bf16(float* x, size_t n, void* stream) {
+    if (n > 0) round_bf16_kernel<<<grid(n, 256), 256, 0, cs(stream)>>>(x, n);
+}
+
+// a grid has at most 65535 rows
+void gather_rows(const float* x, const int32_t* idx, float* y, int n, int rows, void* stream) {
+    for (int r = 0; r < rows; r += 65535)
+        gather_rows_kernel<<<dim3(grid(n, 256), std::min(65535, rows - r)), 256, 0, cs(stream)>>>(
+            x, idx + r, y + size_t(r) * n, n);
+}
+
+void moe_sum_idx(const float* x, const int32_t* row, const float* w, float* acc, int n, int n_used, int rows,
+                 void* stream) {
+    for (int t = 0; t < rows; t += 65535)
+        moe_sum_idx_kernel<<<dim3(grid(n, 256), std::min(65535, rows - t)), 256, 0, cs(stream)>>>(
+            x, row + size_t(t) * n_used, w + size_t(t) * n_used, acc + size_t(t) * n, n, n_used);
 }
 
 void add_bias(const float* b, float* acc, int n, int rows, void* stream) {

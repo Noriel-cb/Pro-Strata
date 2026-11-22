@@ -7,6 +7,8 @@
 #include "gemma4.hpp"
 #include "glm5next.hpp"
 #include "kolibri1.hpp"
+#include "inkling2.hpp"
+#include "inkling2_kernels.hpp"
 #include "lfm2moe.hpp"
 #include "flint.hpp"
 #include "mmq.hpp"
@@ -1473,10 +1475,11 @@ int64_t Engine::meta_u(const char* key, int64_t fallback) const {
 // A layer's tensor, under any of its names.  The draft block's are in the file it comes from.
 const TensorInfo* Engine::tensor(int il, const char* name) const {
     const Shards& g = block_ && il >= n_layer_ ? *block_ : *gg_;
-    if (const TensorInfo* t = g.find(blk(il, name))) return t;
+    const int fl = file_layer(il);
+    if (const TensorInfo* t = g.find(blk(fl, name))) return t;
     if (const Names* n = tensor_alias(name))
         for (const char* other : n->other)
-            if (const TensorInfo* t = other ? g.find(blk(il, other)) : nullptr) return t;
+            if (const TensorInfo* t = other ? g.find(blk(fl, other)) : nullptr) return t;
     return nullptr;
 }
 
@@ -1686,6 +1689,7 @@ std::unique_ptr<Engine> Engine::open(const Options& o) {
         if (name == "lfm2moe") return std::make_unique<Lfm2Moe>();
         if (name == "flint") return std::make_unique<Flint>();
         if (name == "kolibri1") return std::make_unique<Kolibri1>();
+        if (name == "inkling2") return std::make_unique<Inkling2>();
         throw std::runtime_error(o.model + " is a '" + name + "' model, which this engine does not run");
     };
     int cards = 1, devices = 1;
@@ -1900,8 +1904,9 @@ void Engine::fill_expert_cache() {
     size_t all = 0;
     for (int il = 0; il < (int) layers_.size(); ++il) {
         Layer& L = layers_[(size_t) il];
-        if (!L.moe || !kernels::native_mmvq_supported((int) L.gu_type) ||
-            !kernels::native_mmvq_supported((int) L.u_type) || !kernels::native_mmvq_supported((int) L.d_type))
+        if (!L.moe || !owns_experts((size_t) il) ||
+            (!L.bf16_card && (L.cpu_only || !card_expert_type((int) L.gu_type) || !card_expert_type((int) L.u_type) ||
+                              !card_expert_type((int) L.d_type))))
             continue;
         // A slot is a whole number of blocks of each of the experts' types, so the slots of a layer that lie one
         // behind the other are the matrices of one launch (moe_rows()), and of 8 bytes, which keeps every block
@@ -1909,17 +1914,35 @@ void Engine::fill_expert_cache() {
         const size_t unit = std::lcm(std::lcm(std::lcm(ggml_type_size((ggml_type) L.gu_type),
                                                        ggml_type_size((ggml_type) L.u_type)),
                                               ggml_type_size((ggml_type) L.d_type)),
-                                     size_t(8));
+                                     L.bf16_card ? size_t(256) : size_t(8));   // H1: 256, for 16-byte loads (below)
         const size_t bytes = (L.gu2() + L.d_bytes + kTail + unit - 1) / unit * unit;
         L.slot_bytes = bytes;
         if (std::find(sizes.begin(), sizes.end(), bytes) == sizes.end()) sizes.push_back(bytes);
         L.trade = (int) (std::find(sizes.begin(), sizes.end(), bytes) - sizes.begin());
         slot_max_ = std::max(slot_max_, bytes);
+        // H1: a bf16_card layer starts with its bf16_slots_ most used experts, ahead of every other candidate; the
+        // answer's swaps (follow()) keep the hottest in those slots, and grow_cache() weighs the rest by use per byte.
+        // Its others are not candidates here: with nothing used yet, all would tie, and the tie goes by expert number.
+        std::vector<int> first_bf;
+        if (L.bf16_card) {
+            first_bf.resize((size_t) n_expert_);
+            std::iota(first_bf.begin(), first_bf.end(), 0);
+            const auto use_of = [&](int e) {
+                const size_t i = (size_t) il * n_expert_ + e;
+                return (prior_.empty() ? 0 : prior_[i]) + use_[i];
+            };
+            std::stable_sort(first_bf.begin(), first_bf.end(), [&](int a, int b) { return use_of(a) > use_of(b); });
+            first_bf.resize((size_t) std::min(bf16_slots_, n_expert_));
+        }
         for (int e = 0; e < n_expert_; ++e) {
             const size_t i = (size_t) il * n_expert_ + e;
             const double used = (double) ((prior_.empty() ? 0 : prior_[i]) + use_[i]);
-            cands.push_back({il, e, bytes, used / (double) bytes});
             all += bytes;
+            if (L.bf16_card) {
+                if (std::find(first_bf.begin(), first_bf.end(), e) != first_bf.end()) cands.push_back({il, e, bytes, 1e300});
+                continue;
+            }
+            cands.push_back({il, e, bytes, used / (double) bytes});
         }
     }
     std::stable_sort(cands.begin(), cands.end(),
@@ -1998,15 +2021,26 @@ void Engine::fill_expert_cache() {
     // Which experts is by value; where they go is by layer, a layer's side by side in the experts' order.
     std::vector<Cand> taken;
     size_t room = arena;
+    if (bf16_card_any_) room = room > 256 ? room - 256 : 0;   // H1: a pad before the first BF16 slot (below)
+    size_t bf_room = arena / 4;   // H1: what the BF16 slots a fill starts with may take: a smaller card keeps its NVFP4
     for (const Cand& c : cands) {
+        if (layers_[(size_t) c.il].bf16_card) {
+            if (c.bytes > bf_room) continue;
+            bf_room -= c.bytes;
+        }
         if (c.bytes > room) continue;   // a smaller expert of another layer may still fit
         room -= c.bytes;
         taken.push_back(c);
     }
-    std::sort(taken.begin(), taken.end(),
-              [](const Cand& a, const Cand& b) { return a.il != b.il ? a.il < b.il : a.e < b.e; });
+    // H1: a bf16_card layer's slots first, from a 256-byte boundary (the arena's start): each then starts on the
+    // 16-byte boundary gemv_bf16_warp() reads from.  Without such a layer the order is the one it always was.
+    std::sort(taken.begin(), taken.end(), [this](const Cand& a, const Cand& b) {
+        const bool fa = layers_[(size_t) a.il].bf16_card, fb = layers_[(size_t) b.il].bf16_card;
+        return fa != fb ? fa : a.il != b.il ? a.il < b.il : a.e < b.e;
+    });
     for (const Cand& c : taken) {
         Layer& L = layers_[(size_t) c.il];
+        if (L.bf16_card) exp_at_ = (exp_at_ + 255) & ~(size_t) 255;
         uint8_t* s = exp_ + exp_at_;
         exp_at_ += c.bytes;
         const size_t e = (size_t) c.e;
@@ -2319,16 +2353,21 @@ int Engine::grow_cache(size_t bytes, bool later) {
                      [](const Cand& a, const Cand& b) { return a.value != b.value ? a.value > b.value : a.e < b.e; });
     std::vector<Cand> taken;
     size_t room = arena_.mapped - kTail - exp_at_;
+    if (bf16_card_any_) room = room > 256 ? room - 256 : 0;   // H1: a pad before the first BF16 slot (below)
     for (const Cand& c : cands) {
         const size_t n = layers_[(size_t) c.il].slot_bytes;
         if (n > room) continue;
         room -= n;
         taken.push_back(c);
     }
-    std::sort(taken.begin(), taken.end(),
-              [](const Cand& a, const Cand& b) { return a.il != b.il ? a.il < b.il : a.e < b.e; });
+    // H1: as fill_expert_cache() places them, a bf16_card layer's first, after one pad to 256 bytes
+    std::sort(taken.begin(), taken.end(), [this](const Cand& a, const Cand& b) {
+        const bool fa = layers_[(size_t) a.il].bf16_card, fb = layers_[(size_t) b.il].bf16_card;
+        return fa != fb ? fa : a.il != b.il ? a.il < b.il : a.e < b.e;
+    });
     for (const Cand& c : taken) {
         Layer& L = layers_[(size_t) c.il];
+        if (L.bf16_card) exp_at_ = (exp_at_ + 255) & ~(size_t) 255;
         uint8_t* s = exp_ + exp_at_;
         exp_at_ += L.slot_bytes;
         if (later) {
@@ -2369,7 +2408,7 @@ void Engine::fill_now() {
 void Engine::plan_ahead(Layer& L, int il) {
     L.ahead.clear();
     for (int e = 0; e < n_expert_; ++e)
-        if (!L.slot[(size_t) e]) L.ahead.push_back(e);
+        if (!L.slot[(size_t) e] || L.f32rows) L.ahead.push_back(e);   // H1: f32rows stages a cached BF16 one too
     if (!prior_.empty()) {
         const int64_t* used = prior_.data() + (size_t) il * n_expert_;
         std::stable_sort(L.ahead.begin(), L.ahead.end(), [used](int32_t a, int32_t b) { return used[a] > used[b]; });
@@ -2931,7 +2970,7 @@ void Engine::load(const Options& o) {
     const auto to = [](auto& v) { return [&v](const uint8_t* p, size_t n) { v.emplace_back(p, n); }; };
     outside_bytes_ = 0;
     for (const Layer& L : layers_)
-        if (L.moe)
+        if (L.moe && owns_experts((size_t) (&L - layers_.data())))
             expert_runs(L, n_expert_, [&](int e) { return !L.slot[(size_t) e]; },
                         [&](const uint8_t*, size_t n) { outside_bytes_ += n; });
     // Options::ram_experts_mib below -1, the default: every expert outside VRAM in RAM when they fit in what is free,
@@ -2958,7 +2997,7 @@ void Engine::load(const Options& o) {
         std::vector<size_t> outside;   // by size
         for (size_t il = 0; il < layers_.size(); ++il) {
             const Layer& L = layers_[il];
-            if (!L.moe) continue;
+            if (!L.moe || !owns_experts(il)) continue;
             const size_t b = (L.gu2() + L.d_bytes + 63) / 64 * 64;
             size_t c = 0;
             while (c < pool_sizes_.size() && pool_sizes_[c].bytes != b) ++c;
@@ -3018,7 +3057,7 @@ void Engine::load(const Options& o) {
     }
     for (size_t il = 0; il < layers_.size(); ++il) {
         const Layer& L = layers_[il];
-        if (!L.moe) continue;
+        if (!L.moe || !owns_experts(il)) continue;
         expert_bytes(L, 0, n_expert_, to(spans));
         const uint8_t* k = keep.data() + il * (size_t) n_expert_;
         expert_runs(L, n_expert_, [&](int e) { return !L.slot[(size_t) e] && k[e]; }, to(cpu));
@@ -3054,7 +3093,7 @@ void Engine::load(const Options& o) {
                 std::vector<Warm> cold;
                 for (size_t il = 0; il < layers_.size(); ++il) {
                     const Layer& l = layers_[il];
-                    if (!l.moe) continue;
+                    if (!l.moe || !owns_experts(il)) continue;
                     for (int e = 0; e < n_expert_; ++e) {
                         if (l.slot[(size_t) e]) continue;
                         const size_t i = il * n_expert_ + size_t(e);
@@ -3130,7 +3169,9 @@ void Engine::shared_scratch() {
     d_ = fbuf((size_t) card_rows() * n_embd_);   // the routed experts of a few tokens, until they are added up
     rl_ = fbuf(n * n_expert_);
     logits_ = fbuf((size_t) n_vocab_);
-    if (rows_ >= kStageRows && bf16_max_ > 0) wf_ = fbuf(bf16_max_);   // a BF16 matrix as floats, for lin()
+    // a BF16 matrix as floats, for lin(), and an f32rows layer's staged expert matrix (moe_rows())
+    if (rows_ >= kStageRows && std::max(bf16_max_, f32_rows_max_) > 0) wf_ = fbuf(std::max(bf16_max_, f32_rows_max_));
+    if (bf16_card_any_) bx_ = fbuf(e);
     if (mmq_) {
         const size_t rr = n * n_used_;
         gu_ = fbuf(rr * 2 * n_ff_exp_);
@@ -3194,7 +3235,10 @@ void Engine::alloc() {
         const bool gu_fits = L.mixed() ? Mmq::fits((int) L.gu_type, n_ff_exp_, n_embd_) &&
                                              Mmq::fits((int) L.u_type, n_ff_exp_, n_embd_)
                                        : Mmq::fits((int) L.gu_type, 2 * n_ff_exp_, n_embd_);
-        L.mmq = opt_.gpu_experts && rows_ >= opt_.stage_rows && gu_fits && Mmq::fits((int) L.d_type, n_embd_, n_ff_exp_);
+        // NVFP4 experts only where the family applies their scales (nvfp4_experts_)
+        const bool nvfp4_ok = nvfp4_experts_ || (L.gu_type != 40 && L.u_type != 40 && L.d_type != 40);
+        L.mmq = !L.cpu_only && nvfp4_ok && opt_.gpu_experts && rows_ >= opt_.stage_rows && gu_fits &&
+                Mmq::fits((int) L.d_type, n_embd_, n_ff_exp_);
         tiles = tiles || L.mmq;
         // the pointer-table kernels have no tile for rows that are not a multiple of 128 (Mmq::mul_tab), and multiply
         // gate and up as one matrix, so a mixed layer (poly.8: gate and up of different types) goes one launch per
@@ -3211,8 +3255,48 @@ void Engine::alloc() {
         }
         mixed_tiles = mixed_tiles || (L.mmq && L.mixed());
         one_expert = std::max(one_expert, L.gu_step + L.d_bytes);
+        // BF16 experts have no MMQ tile: a prompt batch converts each staged one to floats and multiplies it by
+        // cuBLAS (moe_rows()); answers and batches under 64 tokens stay on the CPU (batched())
+        static const bool bf16_rows = [] {
+            const char* v = std::getenv("STRATA_POLY_BF16_ROWS");
+            return !v || std::strcmp(v, "0") != 0;
+        }();
+        L.f32rows = bf16_rows && L.cpu_only && !L.mixed() && opt_.gpu_experts && rows_ >= kStageRows &&
+                    rows_ >= opt_.stage_rows && L.gu_type == kTypeBF16 && L.d_type == kTypeBF16 && L.gu_step > 0;
+        if (L.f32rows)
+            f32_rows_max_ = std::max({f32_rows_max_, (size_t) 2 * n_ff_exp_ * n_embd_, (size_t) n_embd_ * n_ff_exp_});
+        // H1: the same layers may hold cache slots, a token's experts among them computed on the card.  Only where the
+        // family takes its BF16 products a warp a row (bf16_warp_): the kernel these use.
+        static const int bf16_slots = [] {
+            const char* v = std::getenv("STRATA_POLY_BF16_CACHE");
+            return v ? std::max(0, std::atoi(v)) : 32;
+        }();
+        L.bf16_card = bf16_slots > 0 && bf16_warp_ && L.cpu_only && !L.mixed() && opt_.gpu_experts &&
+                      L.gu_type == kTypeBF16 && L.d_type == kTypeBF16;
+        if (L.bf16_card) {
+            bf16_slots_ = bf16_slots;
+            bf16_card_any_ = true;
+        }
     }
     if (tiles) mmq_ = std::make_unique<Mmq>();
+    {   // the batch path's tables and scratch come with mmq_
+        int n_f32 = 0;
+        for (Layer& L : layers_) {
+            if (!mmq_) L.f32rows = false;
+            n_f32 += L.f32rows;
+        }
+        f32_rows_any_ = n_f32 > 0;
+        if (!f32_rows_any_) f32_rows_max_ = 0;
+        if (f32_rows_any_)
+            std::fprintf(stderr, "strata-poly: %d layers' BF16 experts take prompt batches on the card "
+                                 "(STRATA_POLY_BF16_ROWS=0 keeps them on the CPU)\n", n_f32);
+        int n_bf = 0;
+        for (const Layer& L : layers_) n_bf += L.bf16_card;
+        if (n_bf > 0)
+            std::fprintf(stderr, "strata-poly: %d layers' BF16 experts may take cache slots (%d a layer to start) and "
+                                 "answer on the card there (STRATA_POLY_BF16_CACHE=N, 0 keeps them on the CPU)\n",
+                         n_bf, bf16_slots_);
+    }
 
     shared_scratch();   // the first pass only counts
     assign_scratch();
@@ -3245,6 +3329,10 @@ void Engine::alloc() {
         d_ids_ = (int32_t*) dmalloc(rr * sizeof(int32_t), "scratch");
         d_wts_ = (float*) dmalloc(rr * sizeof(float), "scratch");
         h_ids_ = (int32_t*) hmalloc(rr * sizeof(int32_t), "pinned memory");
+        if (f32_rows_any_) {
+            h_inv_ = (int32_t*) hmalloc(rr * sizeof(int32_t), "pinned memory");
+            d_inv_ = (int32_t*) dmalloc(rr * sizeof(int32_t), "scratch");
+        }
         d_slots_ = (void**) dmalloc((size_t) n_layer_ * n_expert_ * sizeof(void*), "scratch");
         tab_ = (int32_t*) dmalloc(tab, "scratch");
         h_tab_ = (int32_t*) hmalloc(tab, "pinned memory");
@@ -3468,7 +3556,7 @@ void Engine::relock() {
     for (int pass = 0; pass < 2; ++pass)
         for (size_t il = 0; il < layers_.size(); ++il) {
             const Layer& L = layers_[il];
-            if (!L.moe) continue;
+            if (!L.moe || !owns_experts(il)) continue;
             for (int e = 0; e < n_expert_; ++e) {
                 uint8_t& k = locked_[il * (size_t) n_expert_ + e];
                 const bool outside = !L.slot[(size_t) e];
@@ -3511,7 +3599,8 @@ void Engine::trim() {
         for (size_t il = 0; il < layers_.size(); ++il) {
             const Layer& L = layers_[il];
             const uint8_t* k = kept_.data() + il * (size_t) n_expert_;
-            if (L.moe) expert_runs(L, n_expert_, [&](int e) { return !L.slot[(size_t) e] && !k[e]; }, drop_pages);
+            if (L.moe && owns_experts(il))
+                expert_runs(L, n_expert_, [&](int e) { return !L.slot[(size_t) e] && !k[e]; }, drop_pages);
         }
     hfree(h_res_);
     h_res_ = nullptr;
@@ -3660,6 +3749,7 @@ void Engine::lin(const Dev& w, const float* x, float* y, int n, const void* xq, 
             return gemm_f32(blas_, wf, x, y, w.n_in, w.n_out, per, n);
         }
         if (w.type == kTypeF32) return gemv_f32(fp(w), x, y, w.n_in, w.n_out, per, n, st_);
+        if (bf16_warp_) return gemv_bf16_warp((const uint16_t*) w.p, x, y, w.n_in, w.n_out, per, n, st_);
         return gemv_bf16((const uint16_t*) w.p, x, y, w.n_in, w.n_out, per, n, st_);
     }
     // a prompt batch: llama.cpp's matrix-matrix kernels read the weights once for all the tokens
@@ -3689,7 +3779,15 @@ void Engine::lin(const Dev& w, const float* x, float* y, int n, const void* xq, 
 
 void Engine::router_scores(const Layer& L, int n) { lin(L.gate_inp, xn_, rl_, n, xq_); }
 
-bool Engine::batched(const Layer& L, int n) const { return mmq_ && L.mmq && n >= opt_.stage_rows; }
+bool Engine::batched(const Layer& L, int n) const {
+    // an f32rows layer from 64 tokens: under that the CPU, which reads an expert once for the window's tokens, was
+    // as fast or faster than copying every routed expert to the card (35 tokens 50-53 against 47-49 tok/s)
+    constexpr int kF32RowsMin = 64;
+    return mmq_ && ((L.mmq && n >= opt_.stage_rows) ||
+                    (L.f32rows && n >= std::max({opt_.stage_rows, kStageRows, kF32RowsMin})));
+}
+
+bool Engine::card_expert_type(int t) const { return kernels::native_mmvq_supported(t) || (nvfp4_experts_ && t == 40); }
 
 int Engine::card_rows() const { return block_guess_ ? std::max(kSumRows, opt_.window * n_used_) : kSumRows; }
 
@@ -3775,7 +3873,7 @@ std::vector<uint8_t> Engine::ram_keep(const std::vector<float>* lately) const {
     };
     std::vector<Cand> cands;
     for (size_t il = 0; il < layers_.size(); ++il) {
-        if (!layers_[il].moe) continue;
+        if (!layers_[il].moe || !owns_experts(il)) continue;
         for (size_t e = 0; e < ne; ++e) {
             const size_t i = il * ne + e;
             if (layers_[il].slot[e]) continue;
@@ -3817,7 +3915,7 @@ void Engine::rekeep() {
     };
     for (size_t il = 0; il < layers_.size(); ++il) {
         const Layer& L = layers_[il];
-        if (!L.moe) continue;
+        if (!L.moe || !owns_experts(il)) continue;
         const uint8_t* a = was.data() + il * (size_t) n_expert_;
         const uint8_t* b = kept_.data() + il * (size_t) n_expert_;
         expert_runs(L, n_expert_, [&](int e) { return a[e] && !b[e] && !L.slot[(size_t) e]; }, as(kDrop));
@@ -3837,7 +3935,7 @@ void Engine::pool_fill() {
     const size_t ne = (size_t) n_expert_;
     std::vector<std::pair<int64_t, size_t>> cands;
     for (size_t il = 0; il < layers_.size(); ++il)
-        if (layers_[il].moe)
+        if (layers_[il].moe && owns_experts(il))
             for (size_t e = 0; e < ne; ++e)
                 if (!layers_[il].slot[e] && !kept_[il * ne + e])
                     cands.push_back({prior_.empty() ? 0 : prior_[il * ne + e], il * ne + e});
@@ -3881,7 +3979,7 @@ void Engine::pool_reseed() {
     const size_t ne = (size_t) n_expert_;
     std::vector<std::pair<float, size_t>> cands;
     for (size_t il = 0; il < layers_.size(); ++il)
-        if (layers_[il].moe)
+        if (layers_[il].moe && owns_experts(il))
             for (size_t e = 0; e < ne; ++e)
                 if (!layers_[il].slot[e] && !kept_[il * ne + e] && prompt_use_[il * ne + e] > 0.f)
                     cands.push_back({prompt_use_[il * ne + e], il * ne + e});
@@ -4116,12 +4214,17 @@ void Engine::pool_read(const Layer& L, PoolRead& r) {
 // The routed experts of tokens that come a few at a time.  moe_router() is on its way, with ev_ behind it.  True
 // when experts were computed on the CPU: their sum waits in h_cpu_ for moe_add().  `first` is run once, by the
 // thread that hands the cached experts to the card and ahead of them.
-bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
+bool Engine::moe(Layer& L_at, int il_at, int n, const std::function<void()>* first) {
+    // The experts are expert_layer(il_at)'s (Inkling 2: a later pass's copy of a core layer computes with the first
+    // pass's slots, counts, pool and staging); the family's hooks take the layer that runs, il_at.
+    const int il = expert_layer(il_at);
+    Layer& L = layers_[(size_t) il];
+    (void) L_at;
     const size_t e_row = (size_t) n_embd_;
     Clock::time_point t0 = Clock::now();
     ck(cudaEventSynchronize((cudaEvent_t) ev_), "router");
     stats_.route_wait_ms += ms_since(t0);
-    if (block_pass_) route_block(il, h_rl_, n);
+    if (block_pass_) route_block(il_at, h_rl_, n);
     if (pool_ && prompt_rows_ >= 4096 && !block_pass_) {
         rekeep();
         pool_reseed();
@@ -4130,9 +4233,9 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
         size_t part = 0;
         for (size_t q = 0; q < 8; ++q)
             if (ev_ == ev_row_[q]) part = q;
-        int j = il + 1;
+        int j = il_at + 1;   // the layer that runs next, whose router moe_router() read ahead
         while (j < n_layer_ && !layers_[(size_t) j].moe) ++j;
-        if (j < n_layer_) pool_ahead(j, n, part, prefetch_k_);
+        if (j < n_layer_) pool_ahead(expert_layer(j), n, part, prefetch_k_);
     }
 
     const float limit = clamp_exp_[(size_t) il];
@@ -4145,6 +4248,7 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
             const uint8_t* slot;
             float w;
             int row;
+            float s;   // the expert's gate|up scale (Layer::gu_scale; 1 where the layer has none)
         };
         CpuExpert host[kCpuRows * kMaxUsed];
         Cached cached[kCpuRows * kMaxUsed];
@@ -4155,7 +4259,7 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
             int ids[kMaxUsed];
             float w[kMaxUsed];
             const float* scores = h_rl_ + (size_t) (at + t) * n_expert_;
-            route(il, opt_.cache_bias > 0.f ? biased(L, scores) : scores, tok_ ? tok_[at + t] : -1, ids, w,
+            route(il_at, opt_.cache_bias > 0.f ? biased(L, scores) : scores, tok_ ? tok_[at + t] : -1, ids, w,
                   route_tmp_.data());
             if (opt_.cache_bias > 0.f) {
                 // --cache-bias: the biased scores chose the experts; the weights are the router's own, a softmax of
@@ -4178,13 +4282,15 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
                     if (n_swap_ > 0) recent_[(size_t) il * n_expert_ + e] += 1.f;
                 }
                 if (const uint8_t* s = L.slot[e]) {
-                    cached[n_cached++] = {s, w[k], at + t};
+                    cached[n_cached++] = {s, w[k], at + t, L.gu_scale.empty() ? 1.f : L.gu_scale[e]};
                     continue;
                 }
                 host_e[n_host] = (int32_t) e;
                 host_k[n_host] = k;
-                host[n_host++] = {L.exp_gate + e * L.gu_stride, L.exp_up + e * L.u_stride,
-                                  L.exp_down + e * L.d_bytes, w[k], t};
+                host[n_host] = {L.exp_gate + e * L.gu_stride, L.exp_up + e * L.u_stride,
+                                L.exp_down + e * L.d_bytes, w[k], t};
+                if (!L.gu_scale.empty()) host[n_host].gu_scale = L.gu_scale[e];
+                ++n_host;
             }
         }
         // Strata's STRATA_ROUTE_TAIL_SKIP: an expert outside VRAM that every token here ranks at tail_skip or later
@@ -4228,6 +4334,15 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
             const int most = kernels::native_mmvq_slots_wide() ? kSlots : 8;
             const int per = rows_ >= most ? most : rows_ >= 8 ? 8 : 1;
             ScaledRows sum{};
+            // H1: a bf16_card layer's cached experts take the rows as BF16, as the CPU's product takes them
+            const bool bf = L.bf16_card;
+            if (bf && n_cached > 0) {
+                const size_t rows_here = (size_t) std::min(kCpuRows, n - at);   // this stretch's tokens
+                ck(cudaMemcpyAsync(bx_, xn_ + (size_t) at * e_row, rows_here * e_row * sizeof(float),
+                                   cudaMemcpyDeviceToDevice, cs(st_)),
+                   "BF16 experts");
+                round_bf16(bx_, rows_here * e_row, st_);
+            }
             for (int i0 = 0; i0 < n_cached; i0 += per) {
                 const int m = std::min(per, n_cached - i0);
                 kernels::MmvqSlots gate_up{}, up{}, down{};
@@ -4245,8 +4360,13 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
                 }
                 // a mixed layer's gate and up are each a matrix of n_ff rows of its own type, up's into the second half
                 const int gu_rows = L.mixed() ? n_ff_exp_ : 2 * n_ff_exp_;
-                const bool one = m > 1 && kernels::native_mmvq_slots((int) L.gu_type, gate_up, m, n_embd_, gu_rows, st_);
-                for (int j = 0; j < m && !one; ++j)
+                if (bf)   // H1: gate|up, a BF16 product a warp a row
+                    for (int j = 0; j < m; ++j)
+                        gemv_bf16_warp((const uint16_t*) gate_up.w[j], bx_ + (size_t) (cached[i0 + j].row - at) * e_row,
+                                       gate_up.y[j], n_embd_, gu_rows, gu_rows, 1, st_);
+                const bool one =
+                    !bf && m > 1 && kernels::native_mmvq_slots((int) L.gu_type, gate_up, m, n_embd_, gu_rows, st_);
+                for (int j = 0; j < m && !one && !bf; ++j)
                     kernels::native_mmvq((int) L.gu_type, gate_up.w[j], gate_up.x[j], gate_up.y[j], n_embd_, gu_rows, 1,
                                          st_);
                 if (L.mixed()) {
@@ -4254,13 +4374,27 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
                     for (int j = 0; j < m && !one_u; ++j)
                         kernels::native_mmvq((int) L.u_type, up.w[j], up.x[j], up.y[j], n_embd_, n_ff_exp_, 1, st_);
                 }
-                if (gelu_) geglu_rows(g_, h_, n_ff_exp_, m, st_);
+                if (situ_on_) {
+                    // each expert's own scale, then SITU (a group of one row each)
+                    ink::SituGroups sg{};
+                    sg.n = m;
+                    for (int j = 0; j <= m; ++j) sg.start[j] = j;
+                    for (int j = 0; j < m; ++j) sg.scale[j] = cached[i0 + j].s;
+                    ink::situ_rows(g_, h_, n_ff_exp_, m, sg, situ_.beta, situ_.linear_beta, st_);
+                } else if (gelu_) geglu_rows(g_, h_, n_ff_exp_, m, st_);
                 else swiglu_clamp_rows(g_, h_, n_ff_exp_, m, limit, st_);
-                kernels::native_quantize_q8_1(h_, q8_, n_ff_exp_, m, st_);
-                if (!(m > 1 && kernels::native_mmvq_slots((int) L.d_type, down, m, n_ff_exp_, n_embd_, st_)))
+                if (bf) {   // H1: the activation as BF16, as on the CPU, then down, a BF16 product a warp a row
+                    round_bf16(h_, (size_t) m * ff, st_);
                     for (int j = 0; j < m; ++j)
-                        kernels::native_mmvq((int) L.d_type, down.w[j], down.x[j], down.y[j], n_ff_exp_, n_embd_, 1,
-                                             st_);
+                        gemv_bf16_warp((const uint16_t*) down.w[j], h_ + (size_t) j * ff, down.y[j], n_ff_exp_, n_embd_,
+                                       n_embd_, 1, st_);
+                } else {
+                    kernels::native_quantize_q8_1(h_, q8_, n_ff_exp_, m, st_);
+                    if (!(m > 1 && kernels::native_mmvq_slots((int) L.d_type, down, m, n_ff_exp_, n_embd_, st_)))
+                        for (int j = 0; j < m; ++j)
+                            kernels::native_mmvq((int) L.d_type, down.w[j], down.x[j], down.y[j], n_ff_exp_, n_embd_,
+                                                 1, st_);
+                }
                 for (int j = 0; j < m; ++j) {
                     const Cached& c = cached[i0 + j];
                     const int k = (i0 + j) % kSumRows;
@@ -4318,7 +4452,8 @@ bool Engine::moe(Layer& L, int il, int n, const std::function<void()>* first) {
             }
         };
         cpu_experts(*workers_, host, n_host, m, (int) L.gu_type, (int) L.u_type, (int) L.d_type, n_embd_, n_ff_exp_,
-                    h_x_ + (size_t) at * e_row, limit, gelu_, cpu, meanwhile, any_late ? late : nullptr, &wait);
+                    h_x_ + (size_t) at * e_row, limit, gelu_, cpu, meanwhile, any_late ? late : nullptr, &wait,
+                    situ_on_ ? &situ_ : nullptr);
         pool_reads_.clear();
         stats_.cpu_ms += ms_since(t0);
     }
@@ -4330,8 +4465,20 @@ void Engine::moe_add(int n) { axpy(h_cpu_, 1.f, fo_, n * n_embd_, true, st_); }
 
 // With every routed expert in VRAM, a few tokens' experts are routed on the card and found there by its picks
 // (moe_card()), so a layer never waits for the host.  The cache's slots go to the card again when they changed.
+bool Engine::card_ready() const {
+    if (all_cached()) return true;
+    if (!card_partial_) return false;
+    for (int il = lo_; il < hi_; ++il) {
+        const Layer& L = layers_[(size_t) il];
+        if (!L.moe || L.cpu_only || !owns_experts((size_t) il)) continue;
+        for (int e = 0; e < n_expert_; ++e)
+            if (!L.slot[(size_t) e]) return false;
+    }
+    return true;
+}
+
 bool Engine::card_moe(int n) {
-    if (!all_cached() || !d_slots_ || n * n_used_ > card_rows() || opt_.dump) return false;
+    if (!card_ready() || !d_slots_ || n * n_used_ > card_rows() || opt_.dump) return false;
     bool same = !h_slots_.empty();
     for (int il = lo_; il < hi_ && same; ++il) {
         const Layer& L = layers_[(size_t) il];
@@ -4356,14 +4503,21 @@ bool Engine::card_moe(int n) {
 // moe()'s launches for a few tokens whose experts are all in VRAM, with the card's picks for the host's: routed on
 // the card, an expert's slot read from d_slots_ by its pick.  False, with nothing launched: this layer is routed
 // on the host, or its formats have no kernel for picks on the card.
-bool Engine::moe_card(Layer& L, int il, int n) {
-    if (L.card == 0) return false;
-    if (!kernels::native_mmvq_ids_supported((int) L.gu_type) || !kernels::native_mmvq_ids_supported((int) L.u_type) ||
-        !kernels::native_mmvq_ids_supported((int) L.d_type) || !route_card(il, n, d_ids_, d_wts_)) {
-        L.card = 0;
+bool Engine::moe_card(Layer& L_at, int il_at, int n) {
+    // The experts are expert_layer(il_at)'s (Inkling 2: a later pass's copy of a core layer computes with the first
+    // pass's slots, counts, pool and staging); the family's hooks take the layer that runs, il_at.
+    const int il = expert_layer(il_at);
+    Layer& L = layers_[(size_t) il];
+    // SITU takes each expert's gate|up scale from the card (Layer::gu_scale_dev)
+    if (L.card == 0 || L.cpu_only || (situ_on_ && !L.gu_scale.empty() && !L.gu_scale_dev)) return false;
+    if (!card_expert_type((int) L.gu_type) || !card_expert_type((int) L.u_type) || !card_expert_type((int) L.d_type) ||
+        !kernels::native_mmvq_ids_supported((int) L.gu_type) || !kernels::native_mmvq_ids_supported((int) L.u_type) ||
+        !kernels::native_mmvq_ids_supported((int) L.d_type) || !route_card(il_at, n, d_ids_, d_wts_)) {
+        L.card = L_at.card = 0;
         return false;
     }
-    L.card = 1;
+    // the layer that runs is what eval() asks to replay (the same layer, but for Inkling 2's later passes)
+    L.card = L_at.card = 1;
     const int rr = n * n_used_;
     const void* const* table = d_slots_ + (size_t) il * n_expert_;
     const size_t xq_row = kernels::native_q8_1_bytes(n_embd_), ff = (size_t) n_ff_exp_;
@@ -4374,7 +4528,8 @@ bool Engine::moe_card(Layer& L, int il, int n) {
         const kernels::MmvqIds up{table, d_ids_, L.gu_bytes, xq_, xq_row, n_used_, g_ + ff, 2 * ff};
         kernels::native_mmvq_ids((int) L.u_type, up, rr, n_embd_, n_ff_exp_, st_);
     }
-    if (gelu_) geglu_rows(g_, h_, n_ff_exp_, rr, st_);
+    if (situ_on_) ink::situ_rows_ids(g_, h_, n_ff_exp_, rr, d_ids_, L.gu_scale_dev, situ_.beta, situ_.linear_beta, st_);
+    else if (gelu_) geglu_rows(g_, h_, n_ff_exp_, rr, st_);
     else swiglu_clamp_rows(g_, h_, n_ff_exp_, rr, clamp_exp_[(size_t) il], st_);
     kernels::native_quantize_q8_1(h_, q8_, n_ff_exp_ * rr, 1, st_);   // the rows back to back, as one vector
     const kernels::MmvqIds down{table, d_ids_, L.gu2(), q8_, kernels::native_q8_1_bytes(n_ff_exp_), 1, d_,
@@ -4433,11 +4588,18 @@ void Engine::stage(const Layer& L, const int32_t* experts, int m, void* stream, 
 // L.ahead before it knows the routing, on a stream of its own, so the upload runs under the layer's attention.
 // A call that copies only the experts it routes to leaves a share of them to the CPU, which computes them while
 // the others are copied: the share that had the two take about as long (Options::cpu_share).
-void Engine::moe_rows(Layer& L, int il, int n) {
+void Engine::moe_rows(Layer& L_at, int il_at, int n) {
+    // The experts are expert_layer(il_at)'s (Inkling 2: a later pass's copy of a core layer computes with the first
+    // pass's slots, counts, pool and staging); the family's hooks take the layer that runs, il_at.
+    const int il = expert_layer(il_at);
+    Layer& L = layers_[(size_t) il];
+    (void) L_at;
     const int rr = n * n_used_;
     const size_t cap = (size_t) rows_ * n_used_;
     const bool ahead = opt_.stage_ahead > 0 && (n >= opt_.stage_ahead || shared_ahead_);
-    const bool spare = !ahead && opt_.cpu_share != 0 && !all_cached();   // the CPU may take some (below)
+    // the CPU may take some (below); not an f32rows layer's: the share follows measured times, and its answers moved
+    // with which experts the CPU took (the card's take its rows as BF16, as the CPU does, but sum them in another order)
+    const bool spare = !ahead && opt_.cpu_share != 0 && !all_cached() && !L.f32rows;
     // The layer's tables.  tok and place: a row's token, and its place among that token's experts.  bounds: each
     // expert's first row.  rel: the same for the experts of a staging round, counted from the round's first row.
     // w: the weight of each place.
@@ -4450,10 +4612,10 @@ void Engine::moe_rows(Layer& L, int il, int n) {
     // STRATA_POLY_STAGED_TILES: per size class and round, the staged experts' first rows (tb), and the same counted
     // from the round's first row (tb + n_tile * tile_row)
     int32_t* tb = cb + kClasses * ((size_t) n_expert_ + 1);
-    router_scores(L, n);
+    router_scores(L_at, n);
     // Routed on the card, a batch hands the host its picks: the host took longer to route a batch of 1,024 tokens
     // than the card took for its experts.
-    const bool on_card = route_card(il, n, d_ids_, d_wts_);
+    const bool on_card = route_card(il_at, n, d_ids_, d_wts_);
     if (on_card) {
         copy2(d_ids_, h_ids_, rr, d_wts_, w, rr, st_);
         if (spare) copy2(xn_, h_x_, n * n_embd_, nullptr, nullptr, 0, st_);
@@ -4465,7 +4627,7 @@ void Engine::moe_rows(Layer& L, int il, int n) {
     }
     ck(cudaEventRecord((cudaEvent_t) ev_, cs(st_)), "router");
 
-    moe_shared(L, il, n);
+    moe_shared(L_at, il_at, n);
 
     // read() takes a layer's calls one after the other, so the buffer may hold this layer's experts from the
     // call before (staged_).  The ones copied ahead do not depend on the routing and are this call's too.  A
@@ -4519,7 +4681,7 @@ void Engine::moe_rows(Layer& L, int il, int n) {
         float* tmp = route_tmp_.data() + (size_t) p * 2 * n_expert_;
         const int end = (int) ((int64_t) n * (p + 1) / parts);
         for (int t = (int) ((int64_t) n * p / parts); t < end; ++t)
-            route(il, h_rl_ + (size_t) t * n_expert_, tok_ ? tok_[t] : -1, ids_.data() + (size_t) t * n_used_,
+            route(il_at, h_rl_ + (size_t) t * n_expert_, tok_ ? tok_[t] : -1, ids_.data() + (size_t) t * n_used_,
                   w + (size_t) t * n_used_, tmp);
     });
     count_.assign((size_t) n_expert_, 0);
@@ -4571,8 +4733,9 @@ void Engine::moe_rows(Layer& L, int il, int n) {
     // The cached experts that have rows, class after class and a class's in the order of the slots (chan_ has
     // every cached expert in that order); the experts already on their way; then the others that have rows.
     chan_.clear();
+    // H1: an f32rows layer's cached (bf16_card) experts are staged as the others: MMQ has no BF16 product
     for (int e = 0; e < n_expert_; ++e)
-        if (L.slot[(size_t) e]) chan_.push_back(e);
+        if (L.slot[(size_t) e] && !L.f32rows) chan_.push_back(e);
     std::sort(chan_.begin(), chan_.end(),
               [&](int32_t a, int32_t b) { return L.slot[(size_t) a] < L.slot[(size_t) b]; });
     const int n_chan = (int) chan_.size();
@@ -4585,7 +4748,7 @@ void Engine::moe_rows(Layer& L, int il, int n) {
     sent_.assign((size_t) n_expert_, 0);
     for (int j = 0; j < n_ahead; ++j) sent_[(size_t) L.ahead[(size_t) j]] = 1;
     for (int e = 0; e < n_expert_; ++e)
-        if (count_[(size_t) e] > 0 && !L.slot[(size_t) e] && !sent_[(size_t) e] && !on_cpu_[(size_t) e])
+        if (count_[(size_t) e] > 0 && (!L.slot[(size_t) e] || L.f32rows) && !sent_[(size_t) e] && !on_cpu_[(size_t) e])
             group_.push_back(e);
     const int n_group = (int) group_.size();
     auto rows_of = [&](int g) { return count_[(size_t) group_[(size_t) g]]; };
@@ -4597,7 +4760,8 @@ void Engine::moe_rows(Layer& L, int il, int n) {
     if (n_ahead > 0) round_.push_back(n_cached + n_ahead);
     while (round_.back() < n_group) round_.push_back(std::min(round_.back() + per_round, n_group));
     const int n_round = (int) round_.size() - 1;
-    const int n_tile = (int) staged_tiles_.size() + 1;   // the size classes of a round's experts
+    // the size classes of a round's experts (an f32rows layer's go one cuBLAS product each: one class)
+    const int n_tile = L.f32rows ? 1 : (int) staged_tiles_.size() + 1;
     const size_t tile_row = (size_t) 2 * n_expert_ + 2;
     const auto tile_of = [&](int rows) {
         int t = 0;
@@ -4660,12 +4824,19 @@ void Engine::moe_rows(Layer& L, int il, int n) {
             else
                 host_.push_back({L.exp_gate + e * L.gu_stride, L.exp_up + e * L.u_stride, L.exp_down + e * L.d_bytes,
                                  w[i], i / n_used_});
+            if (!L.gu_scale.empty()) host_.back().gu_scale = L.gu_scale[e];
             w[i] = 0.f;
             continue;
         }
         const int row = first_[e]++;
         tok[row] = i / n_used_;
         place[row] = i;
+    }
+    if (L.f32rows) {   // each place's row, for moe_sum_idx(); the CPU's and the left-out places have none
+        std::fill(h_inv_, h_inv_ + rr, -1);
+        for (int r = 0; r < rg; ++r) h_inv_[place[r]] = r;
+        ck(cudaMemcpyAsync(d_inv_, h_inv_, (size_t) rr * sizeof(int32_t), cudaMemcpyHostToDevice, cs(st_)),
+           "expert rows");
     }
     for (int r = 0; n_tile == 1 && r < n_round; ++r)
         for (int g = round_[(size_t) r]; g <= round_[(size_t) r + 1]; ++g)
@@ -4698,7 +4869,8 @@ void Engine::moe_rows(Layer& L, int il, int n) {
 
     const float limit = clamp_exp_[(size_t) il];
     const int gt = (int) L.gu_type, ut = (int) L.u_type, dt = (int) L.d_type;
-    const bool guard = half_sum_guard_ && Mmq::half_sums(dt);   // the down rows keep their sums in halves
+    // the down rows keep their sums in halves (MMQ's; an f32rows layer's are floats)
+    const bool guard = half_sum_guard_ && !L.f32rows && Mmq::half_sums(dt);
     const int64_t ff = n_ff_exp_, ff2 = 2 * ff;
     // A mixed layer multiplies gate and up apart, n_ff rows each, up's into the second half of a row: its rows
     // quantized for up's type too, since quantize() writes them for the matrix type they meet.
@@ -4707,13 +4879,46 @@ void Engine::moe_rows(Layer& L, int il, int n) {
         if (L.mixed())
             mmq_->mul(w + L.gu_bytes, ut, ff, n_embd_, stride, m, mqu_, bounds, iota_, rg, most, gu_ + ff, ff2, st_);
     };
+    // SITU (Inkling 2) for the rows r0 to r0 + rows of gu_ into hx_: the experts group_[g0..g1) have them, each
+    // its count_ rows ending where first_ points, and each takes its own gate|up scale (Layer::gu_scale)
+    const auto situ_at = [&](int g0, int g1, int r0, int rows) {
+        struct Run {
+            int start, count;
+            float scale;
+        };
+        std::vector<Run> runs;
+        for (int g = g0; g < g1; ++g) {
+            const size_t e = (size_t) group_[(size_t) g];
+            if (count_[e] > 0) runs.push_back({first_[e] - count_[e] - r0, count_[e], L.gu_scale.empty() ? 1.f : L.gu_scale[e]});
+        }
+        std::sort(runs.begin(), runs.end(), [](const Run& a, const Run& b) { return a.start < b.start; });
+        if ((int) runs.size() > ink::kSituGroups) throw std::logic_error("moe_rows: more experts than SITU's groups");
+        ink::SituGroups sg{};
+        sg.n = (int) runs.size();
+        int at = 0;
+        for (int k = 0; k < sg.n; ++k) {
+            if (runs[(size_t) k].start != at) throw std::logic_error("moe_rows: an expert's rows are not where SITU looks");
+            sg.start[k] = at;
+            sg.scale[k] = runs[(size_t) k].scale;
+            at += runs[(size_t) k].count;
+        }
+        if (at != rows) throw std::logic_error("moe_rows: SITU's groups do not cover the rows");
+        sg.start[sg.n] = rows;
+        ink::situ_rows(gu_ + (size_t) r0 * ff2, hx_ + (size_t) r0 * ff, n_ff_exp_, rows, sg, situ_.beta,
+                       situ_.linear_beta, st_);
+    };
     int holds = -1;   // the round in the buffer when this call is done
     // The card's part.  With the CPU's beside it, or experts left out, the rows of those places are left at nothing.
     const auto card = [&] {
         if (n_cpu > 0 || n_tail > 0)
             ck(cudaMemsetAsync(dx_, 0, (size_t) rr * n_embd_ * sizeof(float), cs(st_)), "expert rows");
-        if (rg > 0) Mmq::quantize(xn_, d_tok, mq_, gt, n_embd_, n_embd_, rg, st_);
-        if (rg > 0 && L.mixed()) Mmq::quantize(xn_, d_tok, mqu_, ut, n_embd_, n_embd_, rg, st_);
+        // an f32rows layer's rows as floats in expert order, in dx_ (each expert's down product comes back over them)
+        if (rg > 0 && L.f32rows) {   // as BF16, as the CPU's product takes them
+            gather_rows(xn_, d_tok, dx_, n_embd_, rg, st_);
+            round_bf16(dx_, (size_t) rg * n_embd_, st_);
+        }
+        else if (rg > 0) Mmq::quantize(xn_, d_tok, mq_, gt, n_embd_, n_embd_, rg, st_);
+        if (rg > 0 && L.mixed() && !L.f32rows) Mmq::quantize(xn_, d_tok, mqu_, ut, n_embd_, n_embd_, rg, st_);
 
         // The cached experts whose slots lie one behind the other are the matrices of one launch, as the experts of
         // a staging round are; a launch for each class that has rows among them.  The cache is filled a layer's
@@ -4795,7 +5000,8 @@ void Engine::moe_rows(Layer& L, int il, int n) {
         };
         cached(false);
         if (rc > 0) {
-            if (gelu_) geglu_rows(gu_, hx_, n_ff_exp_, rc, st_);
+            if (situ_on_) situ_at(0, n_cached, 0, rc);
+            else if (gelu_) geglu_rows(gu_, hx_, n_ff_exp_, rc, st_);
             else swiglu_clamp_rows(gu_, hx_, n_ff_exp_, rc, limit, st_);
             if (guard) guard_half_sums(hx_, ff, n_ff_exp_, rc, hf_, st_);
             Mmq::quantize(hx_, nullptr, mq2_, dt, ff, ff, rc, st_);
@@ -4850,14 +5056,37 @@ void Engine::moe_rows(Layer& L, int il, int n) {
                     if (top > 0) launch(k, top);
                 }
             };
-            each_class([&](int k, int top) {
-                const int32_t* b = n_tile == 1 ? d_bounds + g0 : d_tb + (size_t) k * tile_row + (size_t) (g0 - n_cached + r);
-                mmq_->mul(stage_, gt, gu_rows, n_embd_, step, m, mq_, b, iota_, rg, top, gu_, ff2, st_);
-                up_mul(stage_, step, m, b, top);
-            });
-            if (gelu_) geglu_rows(gu_ + (size_t) r0 * ff2, hx_ + (size_t) r0 * ff, n_ff_exp_, rows, st_);
+            if (L.f32rows) {   // each staged expert: its gate|up as floats, then its rows' product into gu_
+                for (int j = 0; j < m; ++j) {
+                    const int rows_j = rows_of(g0 + j), at_j = bounds[g0 + j];
+                    if (rows_j == 0) continue;
+                    bf16_to_f32((const uint16_t*) (stage_ + (size_t) j * step), wf_, (size_t) gu_rows * n_embd_, st_);
+                    gemm_f32(blas_, wf_, dx_ + (size_t) at_j * n_embd_, gu_ + (size_t) at_j * ff2, n_embd_,
+                             (int) gu_rows, (int) gu_rows, rows_j);
+                }
+            } else {
+                each_class([&](int k, int top) {
+                    const int32_t* b = n_tile == 1 ? d_bounds + g0 : d_tb + (size_t) k * tile_row + (size_t) (g0 - n_cached + r);
+                    mmq_->mul(stage_, gt, gu_rows, n_embd_, step, m, mq_, b, iota_, rg, top, gu_, ff2, st_);
+                    up_mul(stage_, step, m, b, top);
+                });
+            }
+            if (situ_on_) situ_at(g0, g0 + m, r0, rows);
+            else if (gelu_) geglu_rows(gu_ + (size_t) r0 * ff2, hx_ + (size_t) r0 * ff, n_ff_exp_, rows, st_);
             else swiglu_clamp_rows(gu_ + (size_t) r0 * ff2, hx_ + (size_t) r0 * ff, n_ff_exp_, rows, limit, st_);
             if (guard) guard_half_sums(hx_ + (size_t) r0 * ff, ff, n_ff_exp_, rows, hf_ + r0, st_);
+            if (L.f32rows) {   // each staged expert: its down as floats, its rows' product over its gathered rows
+                round_bf16(hx_ + (size_t) r0 * ff, (size_t) rows * ff, st_);   // the activation as BF16, as on the CPU
+                for (int j = 0; j < m; ++j) {
+                    const int rows_j = rows_of(g0 + j), at_j = bounds[g0 + j];
+                    if (rows_j == 0) continue;
+                    bf16_to_f32((const uint16_t*) (stage_ + down_at + (size_t) j * L.d_bytes), wf_,
+                                (size_t) n_embd_ * ff, st_);
+                    gemm_f32(blas_, wf_, hx_ + (size_t) at_j * ff, dx_ + (size_t) at_j * n_embd_, (int) ff, n_embd_,
+                             n_embd_, rows_j);
+                }
+                continue;
+            }
             Mmq::quantize(hx_ + (size_t) r0 * ff, nullptr, mq2_, dt, ff, ff, rows, st_);
             each_class([&](int k, int top) {
                 const int32_t* b = (n_tile == 1 ? d_rel + (g0 - n_cached + r)
@@ -4883,7 +5112,7 @@ void Engine::moe_rows(Layer& L, int il, int n) {
             done = Clock::now();
         });
         cpu_experts(*workers_, host_.data(), (int) host_.size(), n, gt, ut, dt, n_embd_, n_ff_exp_, h_x_, limit, gelu_,
-                    h_cpu_, nullptr);
+                    h_cpu_, nullptr, nullptr, nullptr, situ_on_ ? &situ_ : nullptr);
         const double cpu = ms_since(start);
         behind.wait();
         const double gpu = std::chrono::duration<double, std::milli>(done - start).count();
@@ -4895,7 +5124,8 @@ void Engine::moe_rows(Layer& L, int il, int n) {
             share_[size] = std::clamp(0.5 * share_[size] + 0.5 * g / (c + g), 0.05, 0.95);
         }
     }
-    moe_sum(dx_, d_w, fo_, n_embd_, n_used_, n, st_);
+    if (L.f32rows) moe_sum_idx(dx_, d_inv_, d_w, fo_, n_embd_, n_used_, n, st_);
+    else moe_sum(dx_, d_w, fo_, n_embd_, n_used_, n, st_);
     if (n_cpu > 0) moe_add(n);
     if (ahead && holds >= 0) {
         staged_.assign(group_.begin() + round_[(size_t) holds], group_.begin() + round_[(size_t) holds + 1]);

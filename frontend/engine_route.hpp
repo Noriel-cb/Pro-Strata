@@ -94,8 +94,10 @@ inline constexpr int kStreamMinUnbuffered = 5120;
 
 // The RAM budget (GiB) asked of `strata` with the unbuffered prompt reads when its experts come from the disk on Linux,
 // and alone on Windows, where it turns on the unbuffered file tier (route_engine says why). strata clamps it to what
-// the machine has free and keeps the unbuffered reads either way.
+// the machine has free and keeps the unbuffered reads either way. A `--resident-budget-gib N` in the options is used in
+// its place (0: none), and it is the most such an N may be.
 inline constexpr int kPromptDirectBudgetGiB = 2;
+inline constexpr double kResidentBudgetMaxGiB = 1024.0;
 
 struct Route {
     std::string error;           // non-empty: start nothing, say this
@@ -140,6 +142,8 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     std::vector<std::string> out;
     std::string kv = "int8";
     std::string reserve;
+    std::string budget_given;   // --resident-budget-gib's value as given, "" when none was
+    double budget_gib = 0.0;
     bool kv_given = false, no_drafts = false, no_draft_layer = false;
     std::string draft_model;
     const std::vector<std::string> & a = engine_args;
@@ -213,6 +217,22 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
         } else if (o == "--vram-reserve-mib" && v) {
             // the same meaning in both engines: the GPU memory left free beside the expert cache
             reserve = val;
+        } else if (o == "--resident-budget-gib" && v) {
+            // PROMPIT's RAM CACHE (the operator, 23 November 2026: "shouldn't Prompit have a lever for that for
+            // Pro-Strata engine?"): the size of the RAM budget asked for below, in place of kPromptDirectBudgetGiB, where
+            // the experts come from the disk; 0 asks for none. strata's own flag, but strata reads it with atof and
+            // refuses N <= 0 (src/program/generate.cpp), so the value is checked here: digits and one point, 0 to 1024.
+            // strata clamps a budget to the RAM available less 4 GiB and a 0.25 GiB margin (src/core/expert_source.cpp,
+            // clamp_resident_budget), so a size too big for the machine keeps less, never more.
+            char * end = nullptr;
+            const double g = std::strtod(val.c_str(), &end);
+            if (val.empty() || val.find_first_not_of("0123456789.") != std::string::npos || end == val.c_str() ||
+                *end != '\0' || !(g >= 0.0 && g <= kResidentBudgetMaxGiB)) {
+                r.error = "--resident-budget-gib " + val + ": a number of GiB from 0 (no RAM budget) to 1024";
+                return r;
+            }
+            budget_given = val;
+            budget_gib = g;
         } else if (o == "--expert-profile" && v) {
             r.notes.push_back("--expert-profile " + val + ": strata-poly's, not passed (strata reads a binary profile "
                               "of this model's shape: " + f.profile + ")");
@@ -254,8 +274,13 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     // moved from each other; so chunks from 5,120 tokens stream there. Windows showed no gain with its buffered reads,
     // and its unbuffered file tier (below) is not measured against this, so it keeps 16,384; the Steam Deck's chunks are
     // 1,024 tokens, under either. A STRATA_PROMPT_DIRECT the operator set keeps 16,384 too: the read mode is then
-    // theirs, and the buffered measurements above are what holds for it.
-    const bool unbuffered_by_us = f.linux_host && !f.prompt_direct_set;
+    // theirs, and the buffered measurements above are what holds for it. So does a RAM budget of 0 given in the options
+    // (PROMPIT's RAM CACHE off): no budget, no unbuffered reads.
+    const bool budget_set = !budget_given.empty();
+    const bool budget_off = budget_set && !(budget_gib > 0.0);
+    const std::string budget = budget_set ? budget_given : std::to_string(kPromptDirectBudgetGiB);
+    const std::string as_given = budget_set ? ", as given" : "";
+    const bool unbuffered_by_us = f.linux_host && !f.prompt_direct_set && !budget_off;
     const int stream_min = unbuffered_by_us ? kStreamMinUnbuffered : kStreamMinFromDisk;
     if (f.mmap_experts) {
         if (!f.stream_min_set) {
@@ -281,16 +306,29 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
         //     expert unbuffered: 1.3K / 4.4K tokens 16-18 / 20-22 -> 21-22 / 28-29 tok/s, decoding the same.
         //   - The answers moved no more than two runs of the old way moved from each other.
         // Linux only: strata has no unbuffered prompt reads elsewhere. A STRATA_PROMPT_DIRECT already in the environment
-        // (even empty) is the operator's: kept, and then no budget is asked for either.
+        // (even empty) is the operator's: kept, and then no budget is asked for either, unless the options give one.
+        // A size given in the options (--resident-budget-gib N, PROMPIT's RAM CACHE) is asked for in place of
+        // kPromptDirectBudgetGiB; 0 asks for none and leaves the reads to the file cache. Measured at 1.3K / 8.2K tokens
+        // (WSL, RTX 3080, Flash-Next UD-IQ3_XXS, PROMPIT archive/prefill-ab/size-wsl-out.txt): 2 GiB 154 / 538-571 tok/s,
+        // 4 GiB 185-195 / 527-532, 6 GiB 205-209 / 547-572; decoding after the 8.2K prompt 51-57 tok/s at 2 against
+        // 43-49 at 4 and 6.
         if (f.linux_host) {
-            if (!f.prompt_direct_set) {
-                out.insert(out.end(), {"--resident-budget-gib", std::to_string(kPromptDirectBudgetGiB)});
+            if (budget_off) {
+                r.notes.push_back("--resident-budget-gib " + budget_given + ": no RAM budget is asked for, so the experts "
+                                  "the GPU does not hold are read from the disk through the file cache");
+            } else if (!f.prompt_direct_set) {
+                out.insert(out.end(), {"--resident-budget-gib", budget});
                 r.env.emplace_back("STRATA_PROMPT_DIRECT", "1");
                 r.notes.push_back("the experts are read from the disk, so the prompt's expert reads go unbuffered and up "
-                                  "to " + std::to_string(kPromptDirectBudgetGiB) + " GiB of the most used experts stay in "
-                                  "RAM (--resident-budget-gib " + std::to_string(kPromptDirectBudgetGiB) +
+                                  "to " + budget + " GiB of the most used experts stay in "
+                                  "RAM (--resident-budget-gib " + budget + as_given +
                                   ", STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set "
                                   "STRATA_PROMPT_DIRECT to choose otherwise)");
+            } else if (budget_set) {
+                out.insert(out.end(), {"--resident-budget-gib", budget});
+                r.notes.push_back("STRATA_PROMPT_DIRECT=" + f.prompt_direct_env + ": as set; up to " + budget + " GiB of "
+                                  "the most used experts stay in RAM (--resident-budget-gib " + budget + as_given +
+                                  "; strata keeps less, or none, where memory is short)");
             } else {
                 r.notes.push_back("STRATA_PROMPT_DIRECT=" + f.prompt_direct_env + ": as set (no RAM budget is asked for "
                                   "in its place)");
@@ -306,19 +344,33 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
             // 12-15 s; twelve questions about the manual right 48 of 48 at 4 GiB, and 48 of 48 through this front end
             // at 2 GiB against the old way (prompts 226-237 -> 397-402 tok/s on average, decoding 57-59 -> 69-70), the
             // answers moving from the old way's about as much as the old way moved from itself. The operator's STRATA_PROMPT_DIRECT (even
-            // empty), which strata does not read on Windows, says the read mode is theirs here too: no budget then.
-            if (!f.prompt_direct_set) {
-                out.insert(out.end(), {"--resident-budget-gib", std::to_string(kPromptDirectBudgetGiB)});
-                r.notes.push_back("the experts are read from the disk, so strata reads them unbuffered and up to " +
-                                  std::to_string(kPromptDirectBudgetGiB) + " GiB of the most used stay in RAM "
-                                  "(--resident-budget-gib " + std::to_string(kPromptDirectBudgetGiB) +
+            // empty), which strata does not read on Windows, says the read mode is theirs here too: no budget then,
+            // unless the options give one. A size given there is asked for in place of kPromptDirectBudgetGiB (4 GiB
+            // above: 1.3K tokens 178-181 tok/s against 2 GiB's 165-168); 0 asks for none.
+            if (budget_off) {
+                r.notes.push_back("--resident-budget-gib " + budget_given + ": no RAM budget is asked for, so the experts "
+                                  "the GPU does not hold are read from the disk through the file cache");
+            } else if (!f.prompt_direct_set || budget_set) {
+                out.insert(out.end(), {"--resident-budget-gib", budget});
+                r.notes.push_back((f.prompt_direct_set ? "STRATA_PROMPT_DIRECT=" + f.prompt_direct_env + ": as set; " :
+                                                         std::string()) +
+                                  "the experts are read from the disk, so strata reads them unbuffered and up to " +
+                                  budget + " GiB of the most used stay in RAM "
+                                  "(--resident-budget-gib " + budget + as_given +
                                   "; strata keeps less, or none, where memory is short, and the file cache where RAM "
-                                  "can keep the experts; set STRATA_PROMPT_DIRECT to choose otherwise)");
+                                  "can keep the experts" +
+                                  (f.prompt_direct_set ? std::string(")") : "; set STRATA_PROMPT_DIRECT to choose otherwise)"));
             } else {
                 r.notes.push_back("STRATA_PROMPT_DIRECT=" + f.prompt_direct_env + ": as set (no RAM budget is asked for "
                                   "in its place)");
             }
+        } else if (budget_set) {
+            r.notes.push_back("--resident-budget-gib " + budget_given + ": not passed (this front end asks strata for a "
+                              "RAM budget on Linux and Windows only)");
         }
+    } else if (budget_set) {
+        r.notes.push_back("--resident-budget-gib " + budget_given + ": not passed, since the experts fit in RAM, where the "
+                          "file cache keeps them");
     }
     // pictures (the operator, 16 November 2026: Flash-Next with its projector said "started without --vision" on every
     // request that carried one): the front end encodes them and hands the rows over as GENI, which `strata` refuses

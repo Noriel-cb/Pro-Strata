@@ -2058,7 +2058,8 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
     set(_strata_poly_fp4_archs ${CMAKE_CUDA_ARCHITECTURES})
     list(TRANSFORM _strata_poly_fp4_archs REPLACE "^(12[0-9])$" "\\1a")
     list(TRANSFORM _strata_poly_fp4_archs REPLACE "^(12[0-9])-(real|virtual)$" "\\1a-\\2")
-    add_library(strata_poly_mmq_mxfp4 OBJECT ${_strata_poly_mxfp4})
+    # NVFP4 (Inkling 2's experts) beside it: on Blackwell its tiles take the same FP4 MMA
+    add_library(strata_poly_mmq_mxfp4 OBJECT ${_strata_poly_mxfp4} ${_strata_mmq}/template-instances/mmq-instance-nvfp4.cu)
     set_target_properties(strata_poly_mmq_mxfp4 PROPERTIES CUDA_ARCHITECTURES "${_strata_poly_fp4_archs}")
     target_include_directories(strata_poly_mmq_mxfp4 PRIVATE ${_strata_gg}/include ${_strata_gg}/src ${_strata_mmq})
     target_compile_options(strata_poly_mmq_mxfp4 PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--extended-lambda -use_fast_math>)
@@ -2120,7 +2121,8 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
     # Optional model/state check; run by hand with an MTP GGUF and frozen prompt IDs.
     add_executable(poly_gdn_mma_state_test src/poly/gdn_mma_state_test.cpp src/poly/engine.cpp src/poly/glm5next.cpp
                    src/poly/qwen35.cpp src/poly/gemma4.cpp src/poly/deepseek4.cpp src/poly/lfm2moe.cpp
-                   src/poly/flint.cpp src/poly/kolibri1.cpp src/poly/cpu_experts.cpp src/poly/kernels.cu
+                   src/poly/flint.cpp src/poly/kolibri1.cpp src/poly/inkling2.cpp src/poly/inkling2_kernels.cu
+                   src/poly/cpu_experts.cpp src/poly/kernels.cu
                    src/poly/kernels_dsv4.cu src/core/conversation_memory.cpp)
     target_include_directories(poly_gdn_mma_state_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
     target_link_libraries(poly_gdn_mma_state_test PRIVATE strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
@@ -2129,7 +2131,8 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
 
   add_executable(strata-poly src/poly/main.cpp src/poly/engine.cpp src/poly/glm5next.cpp src/poly/qwen35.cpp
                             src/poly/gemma4.cpp src/poly/deepseek4.cpp src/poly/lfm2moe.cpp src/poly/flint.cpp
-                            src/poly/kolibri1.cpp src/poly/cpu_experts.cpp src/poly/kernels.cu src/poly/kernels_dsv4.cu
+                            src/poly/kolibri1.cpp src/poly/inkling2.cpp src/poly/inkling2_kernels.cu
+                            src/poly/cpu_experts.cpp src/poly/kernels.cu src/poly/kernels_dsv4.cu
                             src/poly/spill.cpp src/core/conversation_memory.cpp)
   target_include_directories(strata-poly PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
   # the driver's virtual memory calls: the attention caches grow with the conversation; on HIP they are HIP's
@@ -2143,6 +2146,10 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                                            ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                            ${_strata_poly_driver}
                                            Threads::Threads)
+  # Inkling 2 Mini's forward pass on the CPU in float32, llama.cpp's graph written out: the reference the port is
+  # proved against stage by stage; needs the model file, so it is run by hand (src/poly/inkling_ref.cpp)
+  add_executable(inkling_ref src/poly/inkling_ref.cpp)
+  target_link_libraries(inkling_ref PRIVATE ggml-cpu ggml-base Threads::Threads)
   # needs the model file, so it is run by hand: poly_expert_parity MODEL.gguf
   add_executable(poly_expert_parity src/poly/expert_parity.cpp src/poly/cpu_experts.cpp src/poly/kernels.cu)
   target_include_directories(poly_expert_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -2150,11 +2157,20 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   target_link_libraries(poly_expert_parity PRIVATE strata_poly_mmq strata_kernels ggml-cpu ggml-base
                                                   ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                                   Threads::Threads)
+  # Inkling 2's NVFP4 experts on the card against the CPU and ggml; needs the model file, run by hand:
+  # poly_ink_expert_parity MODEL.gguf [--no-scale]
+  add_executable(poly_ink_expert_parity src/poly/inkling_expert_parity.cpp src/poly/cpu_experts.cpp src/poly/inkling2_kernels.cu
+                                        src/poly/kernels.cu)
+  target_include_directories(poly_ink_expert_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+                                                           ${_strata_gpu_include_directories})
+  target_link_libraries(poly_ink_expert_parity PRIVATE strata_kernels ggml-cpu ggml-base ${_strata_gpu_blas_target}
+                                                      ${_strata_gpu_runtime_target} Threads::Threads)
   # a read with the draft block repeats bit for bit; needs the model file, so it is run by hand:
   # poly_draft_race_test MODEL.gguf [RUNS] [LAYER_SPLIT]
   add_executable(poly_draft_race_test src/poly/draft_race_test.cpp src/poly/engine.cpp src/poly/glm5next.cpp
                                       src/poly/qwen35.cpp src/poly/gemma4.cpp src/poly/deepseek4.cpp
                                       src/poly/lfm2moe.cpp src/poly/flint.cpp src/poly/kolibri1.cpp
+                                      src/poly/inkling2.cpp src/poly/inkling2_kernels.cu
                                       src/poly/cpu_experts.cpp src/poly/kernels.cu src/poly/kernels_dsv4.cu
                                       src/core/conversation_memory.cpp)
   target_include_directories(poly_draft_race_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -2372,6 +2388,28 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   endforeach()
   add_subdirectory(${STRATA_GGML_DIR} ${CMAKE_BINARY_DIR}/llama.cpp EXCLUDE_FROM_ALL)
 
+  # Inkling 2's chat format (UPSTREAM.md): llama-common is built from frontend/chat.cpp and frontend/jinja-value.cpp,
+  # copies of the submodule's common/chat.cpp and common/jinja/value.cpp with only marked blocks changed (Inkling's
+  # dispatch; tojson(sort_keys=true)), and from frontend/chat-inkling.cpp, upstream's Inkling parser.  The submodule
+  # is not patched; upstream_copy_test checks each copy against its file, so a pin bump that moves or changes either
+  # file stops here or fails `make test`.
+  get_target_property(_strata_common_sources llama-common SOURCES)
+  list(LENGTH _strata_common_sources _strata_common_n)
+  list(REMOVE_ITEM _strata_common_sources chat.cpp jinja/value.cpp)
+  list(LENGTH _strata_common_sources _strata_common_left)
+  math(EXPR _strata_common_removed "${_strata_common_n} - ${_strata_common_left}")
+  if(NOT _strata_common_removed EQUAL 2)
+    message(FATAL_ERROR "llama-common no longer lists chat.cpp and jinja/value.cpp as this file expects (removed "
+                        "${_strata_common_removed} of 2): redo frontend/chat.cpp and frontend/jinja-value.cpp for this pin")
+  endif()
+  list(APPEND _strata_common_sources ${CMAKE_CURRENT_SOURCE_DIR}/frontend/chat.cpp
+       ${CMAKE_CURRENT_SOURCE_DIR}/frontend/jinja-value.cpp ${CMAKE_CURRENT_SOURCE_DIR}/frontend/chat-inkling.cpp)
+  set_property(TARGET llama-common PROPERTY SOURCES ${_strata_common_sources})
+
+  # mtmd with Inkling 2's picture encoder (inkling2v): cmake/strata_mtmd.cmake
+  include(cmake/strata_mtmd.cmake)
+  strata_mtmd_from_copies(${STRATA_GGML_DIR}/tools/mtmd ${CMAKE_CURRENT_SOURCE_DIR}/frontend/mtmd)
+
   # The engine-agnostic files of llama.cpp's tools/server, compiled as they are from the submodule: the HTTP layer,
   # the task queue, the task and result types with their OpenAI JSON, request parsing and SSE formatting, the request
   # schema, the resumable-stream pipe. server-context.cpp, the part bound to llama_context, is replaced by
@@ -2448,6 +2486,14 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   target_compile_features(parse_drop_log_test PRIVATE cxx_std_20)
   add_executable(server_task_copy_test EXCLUDE_FROM_ALL frontend/tests/server_task_copy_test.cpp)
   target_compile_features(server_task_copy_test PRIVATE cxx_std_20)
+  # frontend/chat.cpp and frontend/jinja-value.cpp against the submodule's files (its arguments: the pairs). No model,
+  # no llama.cpp.
+  # frontend/inkling_media.hpp, a picture's block in an Inkling chat. No model, no llama.cpp.
+  add_executable(inkling_media_test EXCLUDE_FROM_ALL frontend/tests/inkling_media_test.cpp)
+  target_include_directories(inkling_media_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(inkling_media_test PRIVATE cxx_std_20)
+  add_executable(upstream_copy_test EXCLUDE_FROM_ALL frontend/tests/upstream_copy_test.cpp)
+  target_compile_features(upstream_copy_test PRIVATE cxx_std_20)
 
   # Windows (not built or run there yet; see UPSTREAM.md): these targets are defined outside llama.cpp's directory, so
   # they do not get its MSVC options. /utf-8 reads the sources as UTF-8, /bigobj takes llama.cpp's large server files;
@@ -2460,7 +2506,7 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
     target_compile_definitions(strata_llama_server PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
   endif()
   foreach(_t engine_test fake_engine plan_test os_rules_test literals_test picture_cache_test picture_placeholder_test
-          route_test reasoning_cap_test parse_drop_log_test server_task_copy_test)
+          route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test)
     if(MSVC)
       target_compile_options(${_t} PRIVATE /utf-8)
     endif()
