@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="572" viewBox="0 0 960 572" role="img" aria-label="PROMPIT 260-question benchmark: accuracy holds through bias 1.5, speed halves at bias 1, but formatting garbles at 1.5">
+  <rect x="0.5" y="0.5" width="959" height="571" rx="12" fill="#0d1117" stroke="#30363d"/>
+  <text x="28.0" y="35.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="18" fill="#e6edf3" font-weight="700" text-anchor="start">PROMPIT benchmark (260 questions): accuracy, speed, formatting</text>
+  <text x="28.0" y="55.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e" font-weight="400" text-anchor="start">200 questions thinking off + 60 thinking on (1,024-token cap) · 1 run per level; bias 0 run twice for noise · same PC</text>
+  <rect x="767.2" y="18" width="164.8" height="24" rx="12" fill="#161b22" stroke="#30363d"/>
+  <text x="849.6" y="34.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#c9d1d9" font-weight="600" text-anchor="middle">* p ≤ 0.002 vs. bias 0</text>
+  <text x="28.0" y="86.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="700" text-anchor="start">1. Overall accuracy (% of 260)</text>
+  <rect x="242" y="77" width="10" height="10" rx="2" fill="#58a6ff" fill-opacity="0.85"/>
+  <text x="257.0" y="86.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#c9d1d9" font-weight="400" text-anchor="start">overall %</text>
+  <circle cx="332" cy="82" r="3.5" fill="#e6edf3"/>
+  <text x="341.0" y="86.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#c9d1d9" font-weight="400" text-anchor="start">thinking on (60)</text>
+  <circle cx="448" cy="82" r="3.5" fill="none" stroke="#e6edf3" stroke-width="1.5"/>
+  <text x="457.0" y="86.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#c9d1d9" font-weight="400" text-anchor="start">thinking off (200)</text>
+  <rect x="372" y="98" width="106" height="240" rx="8" fill="#3fb950" fill-opacity="0.08" stroke="#3fb950" stroke-opacity="0.28"/>
+  <text x="425.0" y="113.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#3fb950" font-weight="700" text-anchor="middle">SWEET SPOT</text>
+  <rect x="652" y="98" width="246" height="240" rx="8" fill="#f85149" fill-opacity="0.06" stroke="#f85149" stroke-opacity="0.20"/>
+  <text x="775.0" y="113.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#f85149" font-weight="700" text-anchor="middle">SIGNIFICANT LOSS</text>
+  <line x1="335" y1="102" x2="335" y2="334" stroke="#30363d" stroke-dasharray="4 4"/>
+  <text x="210.0" y="113.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="600" text-anchor="middle">BASELINE (BIAS 0)</text>
+  <line x1="90" y1="296.0" x2="915" y2="296.0" stroke="#3d444d"/>
+  <text x="80.0" y="300.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="end">0%</text>
+  <line x1="90" y1="251.0" x2="915" y2="251.0" stroke="#21262d"/>
+  <text x="80.0" y="255.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="end">25%</text>
+  <line x1="90" y1="206.0" x2="915" y2="206.0" stroke="#21262d"/>
+  <text x="80.0" y="210.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="end">50%</text>
+  <line x1="90" y1="161.0" x2="915" y2="161.0" stroke="#21262d"/>
+  <text x="80.0" y="165.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="end">75%</text>
+  <line x1="90" y1="116.0" x2="915" y2="116.0" stroke="#21262d"/>
+  <text x="80.0" y="120.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="end">100%</text>
+  <rect x="90" y="152.0" width="825" height="2.2" fill="#58a6ff" fill-opacity="0.16"/>
+  <line x1="90" y1="152.0" x2="915" y2="152.0" stroke="#8b949e" stroke-width="1" stroke-dasharray="4 4"/>
+  <path d="M130.0 296.0 V157.0 Q130.0 152.0 135.0 152.0 H175.0 Q180.0 152.0 180.0 157.0 V296.0 Z" fill="#58a6ff" fill-opacity="0.9"/>
+  <circle cx="145.0" cy="153.8" r="3.2" fill="#0d1117" stroke="#e6edf3" stroke-width="1.5"/>
+  <circle cx="165.0" cy="146.0" r="3.2" fill="#e6edf3"/>
+  <text x="155.0" y="138.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" fill="#e6edf3" font-weight="700" text-anchor="middle">80.0%</text>
+  <text x="155.0" y="314.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="500" text-anchor="middle">0</text>
+  <text x="155.0" y="330.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="middle">baseline</text>
+  <path d="M240.0 296.0 V159.2 Q240.0 154.2 245.0 154.2 H285.0 Q290.0 154.2 290.0 159.2 V296.0 Z" fill="#58a6ff" fill-opacity="0.45"/>
+  <circle cx="255.0" cy="155.6" r="3.2" fill="#0d1117" stroke="#e6edf3" stroke-width="1.5"/>
+  <circle cx="275.0" cy="149.0" r="3.2" fill="#e6edf3"/>
+  <text x="265.0" y="141.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" fill="#e6edf3" font-weight="700" text-anchor="middle">78.8%</text>
+  <text x="265.0" y="314.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="500" text-anchor="middle">0 (repeat)</text>
+  <text x="265.0" y="330.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="middle">−1.2 pts (noise)</text>
+  <path d="M400.0 296.0 V158.4 Q400.0 153.4 405.0 153.4 H445.0 Q450.0 153.4 450.0 158.4 V296.0 Z" fill="#3fb950" fill-opacity="0.92"/>
+  <circle cx="415.0" cy="154.7" r="3.2" fill="#0d1117" stroke="#e6edf3" stroke-width="1.5"/>
+  <circle cx="435.0" cy="149.0" r="3.2" fill="#e6edf3"/>
+  <text x="425.0" y="141.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" fill="#e6edf3" font-weight="700" text-anchor="middle">79.2%</text>
+  <text x="425.0" y="314.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#1fe86a" font-weight="700" text-anchor="middle">1</text>
+  <text x="425.0" y="330.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#3fb950" font-weight="400" text-anchor="middle">−0.8 pts</text>
+  <path d="M540.0 296.0 V159.7 Q540.0 154.7 545.0 154.7 H585.0 Q590.0 154.7 590.0 159.7 V296.0 Z" fill="#58a6ff" fill-opacity="0.8"/>
+  <circle cx="555.0" cy="154.7" r="3.2" fill="#0d1117" stroke="#e6edf3" stroke-width="1.5"/>
+  <circle cx="575.0" cy="155.0" r="3.2" fill="#e6edf3"/>
+  <text x="565.0" y="146.7" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" fill="#e6edf3" font-weight="700" text-anchor="middle">78.5%</text>
+  <text x="565.0" y="314.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="500" text-anchor="middle">1.5</text>
+  <text x="565.0" y="330.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="middle">−1.5 pts</text>
+  <path d="M680.0 296.0 V170.1 Q680.0 165.1 685.0 165.1 H725.0 Q730.0 165.1 730.0 170.1 V296.0 Z" fill="#d29922" fill-opacity="0.9"/>
+  <circle cx="695.0" cy="167.3" r="3.2" fill="#0d1117" stroke="#e6edf3" stroke-width="1.5"/>
+  <circle cx="715.0" cy="158.0" r="3.2" fill="#e6edf3"/>
+  <text x="705.0" y="150.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" fill="#e6edf3" font-weight="700" text-anchor="middle">72.7%</text>
+  <text x="705.0" y="314.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="500" text-anchor="middle">2</text>
+  <text x="705.0" y="330.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#d29922" font-weight="600" text-anchor="middle">−7.3 pts*</text>
+  <path d="M820.0 296.0 V252.6 Q820.0 247.6 825.0 247.6 H865.0 Q870.0 247.6 870.0 252.6 V296.0 Z" fill="#f85149" fill-opacity="0.9"/>
+  <circle cx="835.0" cy="250.1" r="3.2" fill="#0d1117" stroke="#e6edf3" stroke-width="1.5"/>
+  <circle cx="855.0" cy="239.0" r="3.2" fill="#e6edf3"/>
+  <text x="845.0" y="231.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" fill="#e6edf3" font-weight="700" text-anchor="middle">26.9%</text>
+  <text x="845.0" y="314.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="500" text-anchor="middle">3</text>
+  <text x="845.0" y="330.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#f85149" font-weight="600" text-anchor="middle">−53.1 pts*</text>
+  <text x="80.0" y="314.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="end">bias</text>
+  <line x1="28" y1="352" x2="932" y2="352" stroke="#21262d"/>
+  <text x="28.0" y="376.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="700" text-anchor="start">2. Seconds per answer (↓ faster)</text>
+  <rect x="246" y="367" width="9" height="9" rx="2" fill="#58a6ff"/>
+  <text x="260.0" y="376.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#c9d1d9" font-weight="400" text-anchor="start">thinking off</text>
+  <rect x="338" y="367" width="9" height="9" rx="2" fill="#d2a8ff"/>
+  <text x="352.0" y="376.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#c9d1d9" font-weight="400" text-anchor="start">thinking on</text>
+  <line x1="60" y1="512.0" x2="458" y2="512.0" stroke="#3d444d"/>
+  <text x="52.0" y="516.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="end">0s</text>
+  <line x1="60" y1="462.9" x2="458" y2="462.9" stroke="#21262d"/>
+  <text x="52.0" y="466.9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="end">25s</text>
+  <line x1="60" y1="413.8" x2="458" y2="413.8" stroke="#21262d"/>
+  <text x="52.0" y="417.8" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="end">50s</text>
+  <line x1="188" y1="396" x2="188" y2="528" stroke="#30363d" stroke-dasharray="3 3"/>
+  <path d="M74.5 512.0 V477.9 Q74.5 474.9 77.5 474.9 H87.5 Q90.5 474.9 90.5 477.9 V512.0 Z" fill="#58a6ff" fill-opacity="0.9"/>
+  <text x="82.5" y="469.9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">19</text>
+  <path d="M93.5 512.0 V432.5 Q93.5 429.5 96.5 429.5 H106.5 Q109.5 429.5 109.5 432.5 V512.0 Z" fill="#d2a8ff" fill-opacity="0.9"/>
+  <text x="101.5" y="424.5" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">42</text>
+  <text x="92.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">0</text>
+  <path d="M134.5 512.0 V476.1 Q134.5 473.1 137.5 473.1 H147.5 Q150.5 473.1 150.5 476.1 V512.0 Z" fill="#58a6ff" fill-opacity="0.55"/>
+  <text x="142.5" y="468.1" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">20</text>
+  <path d="M153.5 512.0 V418.8 Q153.5 415.8 156.5 415.8 H166.5 Q169.5 415.8 169.5 418.8 V512.0 Z" fill="#d2a8ff" fill-opacity="0.55"/>
+  <text x="161.5" y="410.8" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">49</text>
+  <text x="152.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">0 (2)</text>
+  <path d="M206.5 512.0 V494.8 Q206.5 491.8 209.5 491.8 H219.5 Q222.5 491.8 222.5 494.8 V512.0 Z" fill="#58a6ff" fill-opacity="0.9"/>
+  <text x="214.5" y="486.8" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">10</text>
+  <path d="M225.5 512.0 V482.2 Q225.5 479.2 228.5 479.2 H238.5 Q241.5 479.2 241.5 482.2 V512.0 Z" fill="#d2a8ff" fill-opacity="0.9"/>
+  <text x="233.5" y="474.2" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">17</text>
+  <text x="224.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#1fe86a" font-weight="700" text-anchor="middle">1</text>
+  <path d="M268.5 512.0 V496.0 Q268.5 493.0 271.5 493.0 H281.5 Q284.5 493.0 284.5 496.0 V512.0 Z" fill="#58a6ff" fill-opacity="0.9"/>
+  <text x="276.5" y="488.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">10</text>
+  <path d="M287.5 512.0 V486.7 Q287.5 483.7 290.5 483.7 H300.5 Q303.5 483.7 303.5 486.7 V512.0 Z" fill="#d2a8ff" fill-opacity="0.9"/>
+  <text x="295.5" y="478.7" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">14</text>
+  <text x="286.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">1.5</text>
+  <path d="M330.5 512.0 V496.9 Q330.5 493.9 333.5 493.9 H343.5 Q346.5 493.9 346.5 496.9 V512.0 Z" fill="#58a6ff" fill-opacity="0.9"/>
+  <text x="338.5" y="488.9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">9</text>
+  <path d="M349.5 512.0 V488.1 Q349.5 485.1 352.5 485.1 H362.5 Q365.5 485.1 365.5 488.1 V512.0 Z" fill="#d2a8ff" fill-opacity="0.9"/>
+  <text x="357.5" y="480.1" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">14</text>
+  <text x="348.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">2</text>
+  <path d="M392.5 512.0 V496.9 Q392.5 493.9 395.5 493.9 H405.5 Q408.5 493.9 408.5 496.9 V512.0 Z" fill="#58a6ff" fill-opacity="0.9"/>
+  <text x="400.5" y="488.9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">9</text>
+  <path d="M411.5 512.0 V486.9 Q411.5 483.9 414.5 483.9 H424.5 Q427.5 483.9 427.5 486.9 V512.0 Z" fill="#d2a8ff" fill-opacity="0.9"/>
+  <text x="419.5" y="478.9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#c9d1d9" font-weight="600" text-anchor="middle">14</text>
+  <text x="410.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">3</text>
+  <text x="28.0" y="552.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="start">Turn time halves by bias 1 (19→10s off, 42→17s on).</text>
+  <text x="502.0" y="376.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#e6edf3" font-weight="700" text-anchor="start">3. Replies with garbled ANSWER: label (of 260, ↓ cleaner)</text>
+  <line x1="538" y1="512.0" x2="928" y2="512.0" stroke="#3d444d"/>
+  <text x="530.0" y="516.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="end">0</text>
+  <line x1="538" y1="462.9" x2="928" y2="462.9" stroke="#21262d"/>
+  <text x="530.0" y="466.9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="end">100</text>
+  <line x1="538" y1="413.8" x2="928" y2="413.8" stroke="#21262d"/>
+  <text x="530.0" y="417.8" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10" fill="#8b949e" font-weight="400" text-anchor="end">200</text>
+  <line x1="663" y1="396" x2="663" y2="528" stroke="#30363d" stroke-dasharray="3 3"/>
+  <text x="568.0" y="506.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="600" text-anchor="middle">0</text>
+  <text x="568.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">0</text>
+  <text x="628.0" y="506.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="600" text-anchor="middle">0</text>
+  <text x="628.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">0 (2)</text>
+  <path d="M684.0 512.0 V512.0 Q684.0 510.0 686.0 510.0 H710.0 Q712.0 510.0 712.0 512.0 V512.0 Z" fill="#3fb950" fill-opacity="0.9"/>
+  <text x="698.0" y="505.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#e6edf3" font-weight="700" text-anchor="middle">4</text>
+  <text x="698.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#1fe86a" font-weight="700" text-anchor="middle">1</text>
+  <path d="M746.0 512.0 V442.3 Q746.0 439.3 749.0 439.3 H771.0 Q774.0 439.3 774.0 442.3 V512.0 Z" fill="#d29922" fill-opacity="0.9"/>
+  <text x="760.0" y="434.3" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#e6edf3" font-weight="700" text-anchor="middle">148</text>
+  <text x="760.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">1.5</text>
+  <path d="M808.0 512.0 V418.8 Q808.0 415.8 811.0 415.8 H833.0 Q836.0 415.8 836.0 418.8 V512.0 Z" fill="#f85149" fill-opacity="0.9"/>
+  <text x="822.0" y="410.8" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#e6edf3" font-weight="700" text-anchor="middle">196</text>
+  <text x="822.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">2</text>
+  <path d="M870.0 512.0 V477.2 Q870.0 474.2 873.0 474.2 H895.0 Q898.0 474.2 898.0 477.2 V512.0 Z" fill="#f85149" fill-opacity="0.9"/>
+  <text x="884.0" y="469.2" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#e6edf3" font-weight="700" text-anchor="middle">77</text>
+  <text x="884.0" y="528.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e" font-weight="400" text-anchor="middle">3</text>
+  <text x="502.0" y="552.0" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11" fill="#d29922" font-weight="400" text-anchor="start">148/260 garbled at 1.5; at bias 3, 26 replies gave no answer.</text>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="96" height="96" role="img" aria-label="Pro-Strata">
+  <title>Pro-Strata</title>
+  <rect width="64" height="64" rx="12" fill="#000"/>
+  <path fill="none" stroke="#1fe86a" stroke-width="6" d="M17 7H7V57H17M47 7H57V57H47"/>
+  <path fill="#1fe86a" stroke="#1fe86a" stroke-width="2" stroke-linejoin="round" d="M28 17H35L25 41H21.5Z"/>
+  <path fill="#1fe86a" stroke="#1fe86a" stroke-width="2" stroke-linejoin="round" d="M40 17H47L37 41H33.5Z"/>
+</svg>
