@@ -18,20 +18,6 @@
 
 This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata), built on [PolyStrata](https://github.com/simplexai-labs/PolyStrata) and [Strata](https://github.com/Niko1221/Strata). The core engines are their work; full credits live in [ACKNOWLEDGEMENTS.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/ACKNOWLEDGEMENTS.md). Hardware support reflects what is on hand to test, with more coming soon.
 
-## Programs & Hardware
-
-| Program | Role |
-| --- | --- |
-| `unbiased-strata` | OpenAI-compatible server (based on `llama.cpp`) that launches and manages the engine |
-| `strata-poly` | Main engine; reads GGUF files directly in place |
-| `strata` | Dedicated engine for Qwen3.8-Flash-Next |
-| `strata-pack` | Packs Qwen3.8 GGUFs for `strata` (C++ port of upstream's `iq_pack.py`) |
-| `strata-mtp` | Converts Qwen3.8's MTP draft layer into `strata` draft files (C++ port of `mtp_pack.py` and `mtp_rt.py`) |
-| `strata-dsv41` | DeepSeek-V4.1 engine, from Project Maya |
-
-- **`strata-poly` models:** Qwen3.5/3.6 MoE and derivatives (Ornith 1.5, Tiel Coder, Clover, MiniCPM-V 4.7), GLM 5.3 Flash, Gemma 4, DeepSeek 4, LFM2 MoE, Flint 40B-A2.5B, Kolibri 1, and Inkling 2 Mini (text + vision; Windows CUDA, Linux CUDA, Steam Deck HIP). Model-specific notes: [docs/models](https://github.com/Noriel-cb/Pro-Strata/tree/main/docs/models).
-- **Platforms:** Linux x86-64 with NVIDIA (CUDA 12.x, Pascal or newer) or AMD via HIP, including the [Steam Deck](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD_HIP.md#steam-deck-gfx1033-van-gogh-apu-pro-strata).
-
 ## Cache bias: speed vs. accuracy
 
 `--cache-bias F` (off by default) adds `F` to the router score of experts already cached in VRAM, nudging tokens toward experts that don't need an SSD or RAM fetch. Generation gets several times faster, at the risk of choosing a different expert than the model originally wanted. The flag originates in PolyStrata (`--cache-bias` in `strata-poly` for Qwen3.5/3.6 MoE; `STRATA_ROUTE_PRIOR` in `strata`), and Pro-Strata's front end forwards it to `strata` for Qwen3.8-Flash-Next.
