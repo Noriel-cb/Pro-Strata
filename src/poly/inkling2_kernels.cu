@@ -1,6 +1,8 @@
 // src/poly/inkling2_kernels.cu - Inkling 2's own kernels (inkling2_kernels.hpp).  Written for correctness first: each
 // is the float form of a stage of inkling_ref.cpp, which is llama.cpp's inkling2 graph.
 #include "inkling2_kernels.hpp"
+#include "strata/kernels/bf16_bits.hpp"
+#include "strata/kernels/f16_bits.hpp"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -155,7 +157,8 @@ __global__ void control_kernel(float* cur, int cs_, const float* msg, int ms, co
 
 // A thread a channel, the tokens in order: each output reads the inputs before it, which the thread keeps.
 __global__ void conv_kernel(float* x, int ch, const float* __restrict__ w, const float* __restrict__ dyn, int per,
-                            int heads, float* hist, int hs, int nc, int rows, float sc) {
+                            int heads, float* hist, int hs, int nc, int rows, float sc,
+                            float* snap, size_t snap_stride, unsigned snaps) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= ch) return;
     float win[kNcMax], wk[kNcMax];   // win: the nc - 1 inputs before the current one, the oldest first
@@ -184,6 +187,13 @@ __global__ void conv_kernel(float* x, int ch, const float* __restrict__ w, const
         for (int k = 0; k + 1 < kNcMax; ++k)
             if (k < nc - 2) win[k] = win[k + 1];
         if (nc >= 2) win[nc - 2] = cur;
+        if (snap && t < 32 && ((snaps >> t) & 1u)) {
+            const unsigned slot = (unsigned) __popc(snaps & ((1u << t) - 1u));
+            float* dst = snap + (size_t) slot * snap_stride;
+#pragma unroll
+            for (int k = 0; k < kNcMax; ++k)
+                if (k < nc - 1) dst[(size_t) k * hs + c] = win[k];
+        }
     }
 #pragma unroll
     for (int k = 0; k < kNcMax; ++k)
@@ -231,9 +241,29 @@ __global__ void copy_rows_kernel(const float* x, int xs, float* y, int ys, int n
     y[(j / n) * ys + j % n] = x[(j / n) * xs + j % n];
 }
 
+// Value idx of cache row `row` (n values a row) in one side's format (KvSide).  kF16 reads the half as before.
+template <int F>
+__device__ __forceinline__ float kv_at(const void* __restrict__ code, const uint16_t* __restrict__ scale, long long row,
+                                       int n, int idx) {
+    if constexpr (F == kF16) {
+        return __half2float(((const __half*) code)[(size_t) row * n + idx]);
+    } else {
+        // the card's own conversion (exact for every half, as the software one in f16_bits.hpp, which branches)
+        const float d = __half2float(__ushort_as_half(scale[(size_t) row * (n / 32) + idx / 32]));
+        if constexpr (F == kQ8) {
+            return (float) ((const int8_t*) code)[(size_t) row * n + idx] * d;
+        } else {
+            const uint8_t b = ((const uint8_t*) code)[(size_t) row * (n / 2) + (size_t) (idx / 32) * 16 + (idx & 15)];
+            return (float) (((idx & 31) < 16 ? (b & 15) : (b >> 4)) - 8) * d;
+        }
+    }
+}
+
 // The scores of a chunk of tokens: a warp a key.  score[tc][h][j] for the key at kbase + j.
+template <int KF>
 __global__ void score_kernel(const float* __restrict__ q, const float* __restrict__ r, const float* __restrict__ sink,
-                             const float* __restrict__ rb, int ext, const __half* __restrict__ kc, long long pos0,
+                             const float* __restrict__ rb, int ext, const void* __restrict__ kc,
+                             const uint16_t* __restrict__ ks, long long pos0,
                              int t0, long long kbase, int nkeys, int window, float* score, int heads, int kvh, int dim,
                              int nrel, float scale, const long long* __restrict__ at) {
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
@@ -255,9 +285,8 @@ __global__ void score_kernel(const float* __restrict__ q, const float* __restric
     }
     const int hk = h / (heads / kvh);
     const float* qq = q + (size_t) t * heads * dim + (size_t) h * dim;
-    const __half* kk = kc + (size_t) kp * kvh * dim + (size_t) hk * dim;
     float s = 0.f;
-    for (int i = lane; i < dim; i += 32) s += qq[i] * __half2float(kk[i]);
+    for (int i = lane; i < dim; i += 32) s += qq[i] * kv_at<KF>(kc, ks, kp, kvh * dim, hk * dim + i);
     s = warp_sum(s);
     float b = 0.f;
     if (d < ext) {
@@ -272,7 +301,9 @@ __global__ void score_kernel(const float* __restrict__ q, const float* __restric
 }
 
 // A token's head a block, a value of the head a thread: the softmax with the zero sink, then the values.
-__global__ void pv_kernel(float* score, int nkeys, long long kbase, const __half* __restrict__ vc, int heads, int kvh,
+template <int VF>
+__global__ void pv_kernel(float* score, int nkeys, long long kbase, const void* __restrict__ vc,
+                          const uint16_t* __restrict__ vs, int heads, int kvh,
                           int dim, float* out, int t0, long long pos0, int window, const long long* __restrict__ at) {
     __shared__ float part[32];
     const int h = blockIdx.x, tc = blockIdx.y, t = t0 + tc;
@@ -299,9 +330,7 @@ __global__ void pv_kernel(float* score, int nkeys, long long kbase, const __half
     const int i = threadIdx.x;
     if (i >= dim) return;
     float acc = 0.f;
-    const __half* vp = vc + (size_t) hk * dim + i;
-    const size_t vrow = (size_t) kvh * dim;
-    for (int j = jlo; j <= jhi; ++j) acc += sr[j] * __half2float(vp[(size_t) (kbase + j) * vrow]);
+    for (int j = jlo; j <= jhi; ++j) acc += sr[j] * kv_at<VF>(vc, vs, kbase + j, kvh * dim, hk * dim + i);
     out[(size_t) t * heads * dim + (size_t) h * dim + i] = acc / z;
 }
 
@@ -340,13 +369,14 @@ void control_apply(float* cur, int cur_stride, const float* msg, int msg_stride,
 }
 
 void conv(float* x, int ch, const float* w, const float* dyn, int heads, float* hist, int hist_stride, int nc,
-          int rows, void* stream) {
+          int rows, void* stream, float* snap, size_t snap_stride, unsigned snaps) {
     if (rows <= 0) return;
     if (nc < 1 || nc > kNcMax || (dyn && (heads < 1 || ch % heads)))
         throw std::logic_error("inkling2 conv: bad shape");
     const float sc = 1.f / sqrtf((float) ((dyn ? 2 : 1) * nc + 1));
     conv_kernel<<<blocks_for((size_t) ch, 128), 128, 0, cs(stream)>>>(x, ch, w, dyn, dyn ? ch / heads : ch, heads,
-                                                                      hist, hist_stride, nc, rows, sc);
+                                                                      hist, hist_stride, nc, rows, sc,
+                                                                      snap, snap_stride, snaps);
     check("conv");
 }
 
@@ -384,11 +414,35 @@ void copy_rows(const float* x, int x_stride, float* y, int y_stride, int n, int 
     check("copy_rows");
 }
 
-void attend(const float* q, const float* r, const float* sink, const float* rel_bias, int ext, const uint16_t* kc,
-            const uint16_t* vc, int64_t pos0, int rows, int window, float* out, int heads, int kv_heads, int dim,
+void attend(const float* q, const float* r, const float* sink, const float* rel_bias, int ext, KvSide kc,
+            KvSide vc, int64_t pos0, int rows, int window, float* out, int heads, int kv_heads, int dim,
             int n_rel, float scale, float* score, size_t score_floats, void* stream, const long long* at,
             int sized) {
     if (dim > 1024 || dim % 32 || heads % kv_heads) throw std::logic_error("inkling2 attend: bad shape");
+    for (const KvSide* s : {&kc, &vc})
+        if (s->fmt < kF16 || s->fmt > kQ4 || (s->fmt != kF16 && !s->scale))
+            throw std::logic_error("inkling2 attend: bad cache format");
+    const auto scores = [&](dim3 g, int64_t kbase, int nkeys, int t0) {
+#define INK_SCORE(F)                                                                                                    \
+    score_kernel<F><<<g, 256, 0, cs(stream)>>>(q, r, sink, rel_bias, ext, kc.code, kc.scale, (long long) pos0, t0,      \
+                                               (long long) kbase, nkeys, window, score, heads, kv_heads, dim, n_rel,    \
+                                               scale, at)
+        if (kc.fmt == kQ8) INK_SCORE(kQ8);
+        else if (kc.fmt == kQ4) INK_SCORE(kQ4);
+        else INK_SCORE(kF16);
+#undef INK_SCORE
+    };
+    const auto values = [&](int64_t kbase, int nkeys, int t0, int c) {
+        const dim3 g((unsigned) heads, (unsigned) c);
+        const unsigned threads = (unsigned) std::max(dim, 32);
+#define INK_VALUES(F)                                                                                                   \
+    pv_kernel<F><<<g, threads, 0, cs(stream)>>>(score, nkeys, (long long) kbase, vc.code, vc.scale, heads, kv_heads,    \
+                                                dim, out, t0, (long long) pos0, window, at)
+        if (vc.fmt == kQ8) INK_VALUES(kQ8);
+        else if (vc.fmt == kQ4) INK_VALUES(kQ4);
+        else INK_VALUES(kF16);
+#undef INK_VALUES
+    };
     if (at && sized < 1) throw std::logic_error("inkling2 attend: a recorded launch needs its size");
     for (int t0 = 0; t0 < rows;) {
         int c = rows - t0;
@@ -405,13 +459,9 @@ void attend(const float* q, const float* r, const float* sink, const float* rel_
         if ((size_t) heads * (size_t) nkeys > score_floats || nkeys > INT32_MAX)
             throw std::logic_error("inkling2 attend: the scores have no room for one token");
         const dim3 sg(blocks_for((size_t) nkeys, 8), (unsigned) heads, (unsigned) c);
-        score_kernel<<<sg, 256, 0, cs(stream)>>>(q, r, sink, rel_bias, ext, (const __half*) kc, (long long) pos0, t0,
-                                                 (long long) kbase, (int) nkeys, window, score, heads, kv_heads, dim,
-                                                 n_rel, scale, at);
+        scores(sg, kbase, (int) nkeys, t0);
         check("attend scores");
-        pv_kernel<<<dim3((unsigned) heads, (unsigned) c), std::max(dim, 32), 0, cs(stream)>>>(
-            score, (int) nkeys, (long long) kbase, (const __half*) vc, heads, kv_heads, dim, out, t0, (long long) pos0,
-            window, at);
+        values(kbase, (int) nkeys, t0, c);
         check("attend values");
         t0 += c;
     }
@@ -482,6 +532,172 @@ void finish_logits(float* logits, int n_vocab, int n_real, int rows, float cap, 
     if (!total) return;
     finish_kernel<<<blocks_for(total, 256), 256, 0, cs(stream)>>>(logits, n_vocab, n_real, total, cap);
     check("finish_logits");
+}
+
+// ---- DFlash / DSpark drafter (a separate draft file, dspark-Inkling-2-Mini-*.gguf).  From converge/phase1's 07cc156,
+// where they sat in the primo library; here they are Inkling's own, so the drafter needs nothing of primo.
+namespace {
+
+__global__ void dflash_store_kernel(const float* __restrict__ src, int src_stride, uint16_t* __restrict__ dst,
+                                    long long pos0, int slot, int n_embd) {
+    const int d = (int) (blockIdx.x * blockDim.x + threadIdx.x);
+    if (d >= n_embd) return;
+    const int t = (int) blockIdx.y;
+    const size_t off = ((size_t) (pos0 + t) * 4u + (size_t) slot) * (size_t) n_embd + (size_t) d;
+    dst[off] = strata::kernels::f16_from_f32(src[(size_t) t * (size_t) src_stride + (size_t) d]);
+}
+
+__global__ void dflash_mix_kernel(const uint16_t* __restrict__ h4, const float* __restrict__ w4, float* __restrict__ out,
+                                  int n_embd) {
+    const int d = (int) (blockIdx.x * blockDim.x + threadIdx.x);
+    if (d >= n_embd) return;
+    const int t = (int) blockIdx.y;
+    const uint16_t* base = h4 + (size_t) t * 4u * (size_t) n_embd + (size_t) d;
+    float s = 0.f;
+#pragma unroll
+    for (int k = 0; k < 4; ++k) s += w4[k] * strata::kernels::f32_from_f16(base[(size_t) k * (size_t) n_embd]);
+    out[(size_t) t * (size_t) n_embd + (size_t) d] = s;
+}
+
+// A 32-lane warp a (block position, head), head_dim up to 256 (8 floats a lane); online softmax over the windowed
+// fp16 context and then the block's own fp32 keys, every block position seeing every other (not causal).
+__global__ void dflash_attend_kernel(const float* __restrict__ q, const uint16_t* __restrict__ k_ctx,
+                                     const uint16_t* __restrict__ v_ctx, const float* __restrict__ k_self,
+                                     const float* __restrict__ v_self, float* __restrict__ out, long long n_past,
+                                     int n_block, int swa_window, int n_head, int n_kv, int head_dim, float scale) {
+    const int lane = (int) threadIdx.x;
+    const int bh = (int) blockIdx.x;
+    const int b = bh / n_head;
+    const int h = bh - b * n_head;
+    const int kvh = h / (n_head / n_kv);
+    const int kv_stride = n_kv * head_dim;
+    const float* qp = q + (size_t) bh * (size_t) head_dim;
+    float qv[8], acc[8];
+    const int iters = (head_dim + 31) >> 5;
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        const int d = i * 32 + lane;
+        qv[i] = d < head_dim ? qp[d] * scale : 0.f;
+        acc[i] = 0.f;
+    }
+    float m_val = -1e30f, l_val = 0.f;
+    const long long p0 = swa_window > 0 && n_past + b + 1 > (long long) swa_window ? n_past + b + 1 - swa_window : 0;
+    for (long long p = p0; p < n_past; ++p) {
+        const size_t off = (size_t) p * (size_t) kv_stride + (size_t) kvh * (size_t) head_dim;
+        float dot = 0.f;
+        for (int i = 0; i < iters; ++i) {
+            const int d = i * 32 + lane;
+            if (d < head_dim) dot += qv[i] * strata::kernels::f32_from_f16(k_ctx[off + d]);
+        }
+        dot = warp_sum(dot);
+        const float m_new = fmaxf(m_val, dot), alpha = expf(m_val - m_new), beta = expf(dot - m_new);
+        l_val = l_val * alpha + beta;
+        for (int i = 0; i < iters; ++i) {
+            const int d = i * 32 + lane;
+            if (d < head_dim) acc[i] = acc[i] * alpha + beta * strata::kernels::f32_from_f16(v_ctx[off + d]);
+        }
+        m_val = m_new;
+    }
+    for (int s = 0; s < n_block; ++s) {
+        const size_t off = (size_t) s * (size_t) kv_stride + (size_t) kvh * (size_t) head_dim;
+        float dot = 0.f;
+        for (int i = 0; i < iters; ++i) {
+            const int d = i * 32 + lane;
+            if (d < head_dim) dot += qv[i] * k_self[off + d];
+        }
+        dot = warp_sum(dot);
+        const float m_new = fmaxf(m_val, dot), alpha = expf(m_val - m_new), beta = expf(dot - m_new);
+        l_val = l_val * alpha + beta;
+        for (int i = 0; i < iters; ++i) {
+            const int d = i * 32 + lane;
+            if (d < head_dim) acc[i] = acc[i] * alpha + beta * v_self[off + d];
+        }
+        m_val = m_new;
+    }
+    const float inv_l = l_val > 0.f ? 1.f / l_val : 0.f;
+    float* op = out + (size_t) bh * (size_t) head_dim;
+    for (int i = 0; i < iters; ++i) {
+        const int d = i * 32 + lane;
+        if (d < head_dim) op[d] = acc[i] * inv_l;
+    }
+}
+
+// z = [state (rank), markov_w1[prev] (rank, bf16), h_out (n_embd), markov_ctx (n_embd)]
+__global__ void dspark_pack_kernel(const float* __restrict__ state, const uint16_t* __restrict__ w1, int prev,
+                                   const float* __restrict__ h_out, const float* __restrict__ ctx, float* __restrict__ z,
+                                   int rank, int n_embd) {
+    const int i = (int) (blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= 2 * rank + 2 * n_embd) return;
+    if (i < rank) z[i] = state[i];
+    else if (i < 2 * rank) z[i] = strata::kernels::f32_from_bf16(w1[(size_t) prev * (size_t) rank + (size_t) (i - rank)]);
+    else if (i < 2 * rank + n_embd) z[i] = h_out[i - 2 * rank];
+    else z[i] = ctx[i - 2 * rank - n_embd];
+}
+
+__global__ void dspark_rnn_kernel(float* __restrict__ state, const float* __restrict__ proj, const float* __restrict__ bias,
+                                  float* __restrict__ out_vec, int rank) {
+    const int i = (int) (blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= rank) return;
+    const float g = 1.f / (1.f + expf(-(proj[i] + (bias ? bias[i] : 0.f))));
+    const float c = tanhf(proj[rank + i] + (bias ? bias[rank + i] : 0.f));
+    state[i] = g * state[i] + (1.f - g) * c;
+    out_vec[i] = tanhf(proj[2 * rank + i] + (bias ? bias[2 * rank + i] : 0.f));
+}
+
+__global__ void dspark_bias_kernel(float* __restrict__ logits, const float* __restrict__ delta,
+                                   const float* __restrict__ bias, int n) {
+    const int i = (int) (blockIdx.x * blockDim.x + threadIdx.x);
+    if (i < n) logits[i] += delta[i] + (bias ? bias[i] : 0.f);
+}
+
+}  // namespace
+
+void dflash_store_h4(const float* src, int src_stride, uint16_t* dst, int64_t pos0, int slot, int n_embd, int rows,
+                     void* stream) {
+    if (rows <= 0 || n_embd <= 0) return;
+    if (slot < 0 || slot > 3 || rows > 65535) throw std::logic_error("inkling2 dflash_store_h4: bad slot or rows");
+    dflash_store_kernel<<<dim3(blocks_for((size_t) n_embd, 256), (unsigned) rows), 256, 0, cs(stream)>>>(
+        src, src_stride, dst, (long long) pos0, slot, n_embd);
+    check("dflash_store_h4");
+}
+
+void dflash_mix_h4(const uint16_t* h4, const float* w4, float* out, int n_embd, int rows, void* stream) {
+    if (rows <= 0 || n_embd <= 0) return;
+    if (rows > 65535) throw std::logic_error("inkling2 dflash_mix_h4: more than 65535 rows");
+    dflash_mix_kernel<<<dim3(blocks_for((size_t) n_embd, 256), (unsigned) rows), 256, 0, cs(stream)>>>(h4, w4, out,
+                                                                                                       n_embd);
+    check("dflash_mix_h4");
+}
+
+void dflash_attend(const float* q, const uint16_t* k_ctx, const uint16_t* v_ctx, const float* k_self,
+                   const float* v_self, float* out, int64_t n_past, int n_block, int swa_window, int n_head, int n_kv,
+                   int head_dim, float scale, void* stream) {
+    if (n_block <= 0 || n_head <= 0 || n_kv <= 0 || head_dim <= 0) return;
+    if (head_dim > 256 || n_head % n_kv) throw std::logic_error("inkling2 dflash_attend: bad shape");
+    dflash_attend_kernel<<<(unsigned) (n_block * n_head), 32u, 0, cs(stream)>>>(
+        q, k_ctx, v_ctx, k_self, v_self, out, (long long) n_past, n_block, swa_window, n_head, n_kv, head_dim, scale);
+    check("dflash_attend");
+}
+
+void dspark_pack_z(const float* state, const uint16_t* w1_bf16, int32_t prev, const float* h_out, const float* ctx,
+                   float* z, int rank, int n_embd, void* stream) {
+    const int total = 2 * rank + 2 * n_embd;
+    if (total <= 0) return;
+    dspark_pack_kernel<<<blocks_for((size_t) total, 256), 256, 0, cs(stream)>>>(state, w1_bf16, prev, h_out, ctx, z, rank,
+                                                                                n_embd);
+    check("dspark_pack_z");
+}
+
+void dspark_rnn_step(float* state, const float* proj, const float* bias, float* out_vec, int rank, void* stream) {
+    if (rank <= 0) return;
+    dspark_rnn_kernel<<<blocks_for((size_t) rank, 256), 256, 0, cs(stream)>>>(state, proj, bias, out_vec, rank);
+    check("dspark_rnn_step");
+}
+
+void dspark_add_bias(float* logits, const float* delta, const float* bias, int n, void* stream) {
+    if (n <= 0) return;
+    dspark_bias_kernel<<<blocks_for((size_t) n, 256), 256, 0, cs(stream)>>>(logits, delta, bias, n);
+    check("dspark_add_bias");
 }
 
 }  // namespace strata::poly::ink

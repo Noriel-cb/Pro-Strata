@@ -117,6 +117,9 @@ int main() {
         CHECK(picture_placeholder_of("gemma4") != nullptr && std::string(picture_placeholder_of("gemma4")) == "<|image|>");
         CHECK(picture_placeholder_of("inkling2") != nullptr &&
               std::string(picture_placeholder_of("inkling2")) == "<|unused_200054|>");
+        // mainline llama.cpp's layout of the same model (Unsloth's root files since 23 November 2026)
+        CHECK(picture_placeholder_of("inkling2_loop") != nullptr &&
+              std::string(picture_placeholder_of("inkling2_loop")) == "<|unused_200054|>");
         CHECK(picture_placeholder_of("qwen35moe") == nullptr);
         CHECK(picture_placeholder_of("") == nullptr);
         CHECK(picture_placeholder_of("Gemma4") == nullptr);   // general.architecture is lower case; no folding

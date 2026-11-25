@@ -315,7 +315,7 @@ public:
     /// saved (Clover on an 8 GB laptop wrote 57.7 tokens/s after a 32K prompt with its guesses, 61.6 without).
     bool drafts() const { return next_ ? next_->drafts() : draft_ || (block_guess_ && all_cached()); }
     /// The guesses of a window come out of draft(token, 0, &p) together: asking for one more costs nothing.
-    bool guesses_at_once() const { return next_ ? next_->guesses_at_once() : block_guess_; }
+    bool guesses_at_once() const { return next_ ? next_->guesses_at_once() : block_guess_ || external_block_drafter(); }
     /// Test only: the calls read()'s layer-major path gave the draft block's rows (draft_rows()) on the card that has
     /// the block, since load.  Two or more in one read are back-to-back refills of its pinned input rows.
     int64_t read_draft_calls_for_test() const { return next_ ? next_->read_draft_calls_for_test() : read_draft_calls_; }
@@ -403,6 +403,12 @@ protected:
     virtual void check_draft_block() {}
     /// The weights of what guesses ahead, to VRAM.  The engine's own: the draft block's parts beside its layer.
     virtual void load_drafter();
+    /// True when a separate draft model guesses a whole block of tokens in one call (Inkling 2's DFlash/DSpark file).
+    virtual bool external_block_drafter() const { return false; }
+    /// Up to `max_n` guesses at once into `out`, after `token` at pos(); `n_out` says how many.
+    virtual void draft_block(int32_t token, int max_n, Likeliest* out, int& n_out) {
+        (void) token; (void) max_n; (void) out; n_out = 0;
+    }
     /// One guess (draft()): the token through what guesses ahead, its scores into logits_.  hn_'s first row is the
     /// model's output for the token before pos(); the second is this step's to leave and the next step's to read.
     /// The engine's own runs the draft block.
@@ -444,6 +450,12 @@ protected:
     /// for, or -1 where it has none (a picture's row, the draft block).  tmp: 2 * n_expert_ floats of scratch.  A
     /// prompt batch's tokens are routed by several threads at once: it changes nothing of the engine's.
     virtual void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp) const = 0;
+    /// --cache-bias (moe()'s few-at-a-time tokens): route() with Options::cache_bias added to the pick of each expert
+    /// `cached` has in VRAM (the layer whose slots hold layer il's experts), the weights the router's own.  This one is
+    /// a softmax router's (qwen35moe): route() on the biased scores, then a softmax of the chosen ones' own scores.  A
+    /// router that weighs its picks otherwise picks with the bias itself (Inkling 2).
+    virtual void route_biased(int il, const Layer& cached, const float* logits, int32_t token, int* ids, float* w,
+                              float* tmp);
     /// A prompt batch's routing on the card: n tokens' experts and weights from their scores in rl_, n_used_ a token
     /// into ids and w (on the card), what route() gives them up to the last bits of a weight.  False: the host routes.
     virtual bool route_card(int il, int n, int32_t* ids, float* w) {
@@ -537,7 +549,8 @@ protected:
     void alloc();
     void shared_scratch();
     float* draft_input(const int32_t* tokens, int64_t row, const float* h, int n);
-    void draft_rows(const int32_t* tokens, int first, int n);
+    /// The rows a window leaves for what guesses ahead.  Inkling 2 overrides it for its DSpark file's context.
+    virtual void draft_rows(const int32_t* tokens, int first, int n);
     void guess_block(int32_t token);
     const Image* image_at(int64_t row) const;
     bool input(int32_t token, int64_t row, float* dst) const;

@@ -533,6 +533,46 @@ CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one R
   the Linux builds' by a mean of 6e-4 (both match Unsloth); a picture placed after the text is covered only by the
   unit test.
 
+### Inkling 2: mainline's layout, the DSpark drafter, three more caches and the cache bias (25 November 2026)
+
+- **Mainline's layout.** `strata-poly` also reads Inkling 2 Mini as mainline llama.cpp writes it (`inkling2_loop`:
+  `block_count` counts the file's layers once, the per-layer lists hold one value a file layer, and
+  `<arch>.loop.varying` must be 0), beside Unsloth's (`inkling2`, read as before). Splitting it across cards is
+  refused. The front end's picture placeholder knows both names.
+- **The DSpark / DFlash drafter** (`--draft-model`, a `dflash` GGUF such as `dspark-Inkling-2-Mini-Q8_0.gguf`): a
+  separate model that guesses a block of tokens from four of the target's layers (`dflash.target_layers`) and, for
+  DSpark, a Markov head over the token before. Its six kernels are Inkling's own, in `inkling2_kernels.cu`. Refused at
+  load: another architecture, another width, a target layer outside the layers as they run, heads over 256 values, a
+  sliding-window layer without a window. Its rows (the target layers' captures and each drafter layer's context keys
+  and values) are saved and brought back with a parked conversation, after the layers' own.
+- **Caches:** `--kv q8_0`, `q4_0` and `k8v4` for Inkling's attention (ggml's blocks of 32; q4_0 unrotated, as
+  llama.cpp's cache is), listed in `kv_rules.hpp`. Card rows save and load every buffer.
+- **`--cache-bias`** for Inkling: added to the router's logit of each expert on the card before its gate is taken for
+  the pick, as qwen35moe's is added to its scores; the weights stay the unbiased gates. On the gate itself (0 to 1) a
+  bias of 1 outranked any gap between two gates, and a tool call failed. `Engine::route_biased()` carries both models;
+  qwen35moe's softmax re-weighing moved there unchanged.
+- **`--plan`** for Inkling 2: `kv fp16 q8_0 q4_0 k8v4`, `kv8 q8_0`, `cache-bias yes`, and a new line, `plan: draft
+  dflash` (none of them on Metal). PROMPIT v12.132 passes a drafter only where that line is printed.
+- **Also in this change:** Q2_0 experts, and under HIP NVFP4 experts, take prompt batches on the card (MMQ;
+  `poly_mmq_tiles_test` checks each against ggml's own `to_float`). On a GPU that shares the system's memory (the Steam
+  Deck) the defaults are a 2048 MiB reserve kept whole and 128 MiB staging; a card with its own memory is unchanged.
+- **Proved** on the PC (RTX 3080 20 GB, Windows, MSVC 2022 + CUDA 12.9, UD-Q8_K_XL):
+  - every cache answers right at fp16's decode speed (26.9-28.7 tok/s on a 900-token answer; fp16 27.8);
+  - the drafter: 20 to 22 of 32 to 37 guesses accepted on a one-sentence answer; on the 900-token answer it moves
+    from run to run (38 of 60 to 250 of 279), the model checking every guess;
+  - the cache bias at 1 called the tool every time and decoded the answer at 33.6 tok/s;
+  - a picture with q8_0, the bias and the drafter together answered right;
+  - a 13,267-token prompt gave its three buried facts back in every mode;
+  - the 50-question answer set scored 50/50 at bias 0, 0.5, 1, 1.5 and 3, and 49 at 2;
+  - a conversation parked and brought back (`--conversation-cache-mib`) drafted as well as one that never left (78 of
+    82 and 95 of 98 accepted, against 87 of 92). Before the drafter's rows went into the card rows: 31 of 48, against
+    55 of 61. Answers after the first request can part at a near-tie from run to run, parked or not;
+  - a drafter whose header says 288-value heads is refused at load, in those words.
+  Built with g++ 13 + nvcc on Linux (WSL, sm_86), where `poly_kv_rules_test` (123 checks), `poly_tight_test` and the
+  front end's tests pass.
+- **Not run:** the Steam Deck (HIP) and the GTX 1650 under Linux since these changes; Unsloth's own layout (`inkling2`)
+  since the mainline change; fp8 caches. Inkling 2 has no MTP block.
+
 ## UnbiasedStrata
 
 ## Sources

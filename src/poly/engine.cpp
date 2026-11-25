@@ -560,12 +560,40 @@ std::vector<int> layer_starts(const std::string& split, const Shards& file, int 
     return starts;
 }
 
+// Whether this device is a GPU that shares the system's memory (cudaDeviceProp::integrated: an APU such as the Steam
+// Deck's), asked once per device.  Not known counts as a card of its own.
+bool shares_memory() {
+    static int known[64] = {};   // 0 not asked yet, 1 its own memory, 2 the system's
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) {
+        (void) cudaGetLastError();
+        return false;
+    }
+    if (known[dev] == 0) {
+        cudaDeviceProp p{};
+        if (cudaGetDeviceProperties(&p, dev) != cudaSuccess) {
+            (void) cudaGetLastError();
+            return false;
+        }
+        known[dev] = p.integrated != 0 ? 2 : 1;
+    }
+    return known[dev] == 2;
+}
+
+// The reserve on a GPU that shares the system's memory, kept whole after the first request (mind_card_vram()): the
+// Steam Deck's settings of 7 November 2026 (Qwen3.6 35B-A3B at 16K to 32K, GTT at most 6,557 of 8,192 MiB) and what
+// PROMPIT's VRAM RESERVE Auto passes there.  With the thirty-second below, Gemma 4 26B-A4B took the Deck's GTT to
+// 7,831 MiB in 8 s (16 November 2026); with 2,048 it peaked at 6,349.
+constexpr int kSharedReserveMib = 2048;
+
 // The reserve when none is asked for: a thirty-second of the card, 256 to 768 MiB.  When the machine's RAM is
 // tight for the model, a sixteenth, 512 to 1,024: on an 8 GB laptop with 32 GB, Ornith's APEX-I-Quality (23 GB)
 // read a 24,000-token prompt at 1,392 and 1,138 tokens/s with 256 MiB kept free and at 1,532 and 1,451 with 512,
 // in turns with the build that kept 512 (1,496 and 1,311); the smaller files read as fast either way.  Under
-// Windows what the card is short of moves to the system's RAM, which the file then has less of.
+// Windows what the card is short of moves to the system's RAM, which the file then has less of.  A GPU that shares
+// the system's memory keeps kSharedReserveMib.
 int default_reserve_mib(size_t total_b, bool ram_tight) {
+    if (shares_memory()) return kSharedReserveMib;
     if (ram_tight) return (int) std::clamp<size_t>(total_b >> 24, 512, 1024);
     return (int) std::clamp<size_t>(total_b >> 25, 256, 768);
 }
@@ -1637,6 +1665,13 @@ static KvShape plan_shape(const Shards& file, const std::string& name) {
     };
     KvShape s;
     s.kv_heads = num("attention.head_count_kv");
+    // a list a layer (Inkling 2's): its first layer with attention
+    if (const MetaValue* kv = get("attention.head_count_kv"); kv && kv->type == MetaType::ARRAY)
+        for (const MetaValue& h : kv->items)
+            if (h.u) {
+                s.kv_heads = (int) h.u;
+                break;
+            }
     s.head = num("attention.key_length");
     s.head_swa = num("attention.key_length_swa");
     if (name == "lfm2moe") {
@@ -1689,7 +1724,8 @@ std::unique_ptr<Engine> Engine::open(const Options& o) {
         if (name == "lfm2moe") return std::make_unique<Lfm2Moe>();
         if (name == "flint") return std::make_unique<Flint>();
         if (name == "kolibri1") return std::make_unique<Kolibri1>();
-        if (name == "inkling2") return std::make_unique<Inkling2>();
+        // Unsloth's looped layout and mainline llama.cpp's (Unsloth's root files since 23 November 2026): one engine
+        if (name == "inkling2" || name == "inkling2_loop") return std::make_unique<Inkling2>();
         throw std::runtime_error(o.model + " is a '" + name + "' model, which this engine does not run");
     };
     int cards = 1, devices = 1;
@@ -1698,6 +1734,9 @@ std::unique_ptr<Engine> Engine::open(const Options& o) {
     // STRATA_POLY_CARDS=N: a split's N parts on the devices there are, in turn, so that a split is tried on one card
     if (const char* v = std::getenv("STRATA_POLY_CARDS"); v && !o.layer_split.empty()) cards = std::max(1, std::atoi(v));
     std::vector<int> starts;
+    // the split below counts the file's block_count, which in this layout counts the looped layers once, not as they run
+    if (cards > 1 && name == "inkling2_loop")
+        throw std::runtime_error(o.model + ": a split across cards is not built for the inkling2_loop layout");
     if (cards > 1) {
         const MetaValue* blocks = file.get(name + ".block_count");
         const MetaValue* nextn = file.get(name + ".nextn_predict_layers");
@@ -2184,7 +2223,8 @@ void Engine::resize_card_cache(int mib) {
 // most of it in the first request.  That is what the reserve is for.  From the second request on the cache keeps
 // `keep` free: the reserve the caller named, else half the one it was filled for and 128 MiB at least, or the
 // whole of it when the PC's RAM is tight for the model (default_reserve_mib(): with the reserve named, the laptop
-// read as the release did; with half of it kept, 7% to 14% slower).  It gives back what another program took, its
+// read as the release did; with half of it kept, 7% to 14% slower) or the GPU shares the system's memory (the half
+// given back would be GTT the Deck's desktop needs: kSharedReserveMib).  It gives back what another program took, its
 // least used experts, and takes VRAM that came free again for the most used experts it lacks.  Filled again
 // whole it went down with every program that held VRAM a moment, and never came back up.
 bool Engine::mind_vram() {
@@ -2219,7 +2259,8 @@ bool Engine::mind_card_vram() {
         return true;
     }
     if (minds_++ == 0) return false;   // nothing is recorded before the first request
-    const int64_t keep = opt_.vram_reserve_mib >= 0 || ram_tight_ ? reserve_mib_ : std::max(reserve_mib_ / 2, 128);
+    const int64_t keep = opt_.vram_reserve_mib >= 0 || ram_tight_ || shares_memory() ? reserve_mib_
+                                                                                     : std::max(reserve_mib_ / 2, 128);
     if (free < keep / 2) {
         shrink_cache(size_t(keep - free) << 20);
         held_is_budget();
@@ -3195,7 +3236,8 @@ void Engine::alloc() {
         hn_ = state_ + rec_n_;
         h_guess_ = (Likeliest*) hmalloc(sizeof(Likeliest), "pinned memory");   // likeliest() writes it
     }
-    if (block_guess_) h_block_ = (Likeliest*) hmalloc((size_t) opt_.window * sizeof(Likeliest), "pinned memory");
+    if (block_guess_ || external_block_drafter())
+        h_block_ = (Likeliest*) hmalloc((size_t) opt_.window * sizeof(Likeliest), "pinned memory");
     // window(): the state after tokens of it, for keep(), and every token's logits
     snap_places_ = snaps_spread() ? std::min(opt_.window - 1, kSnapPlaces) : opt_.window - 1;
     if (snap_places_ > 0)
@@ -3351,13 +3393,15 @@ void Engine::alloc() {
         // tokens read up to 2% slower.  A batch alone (up to --prompt-batch tokens) reads with the narrow one: 300
         // and 1,000 tokens no slower.  Without the widening, 128 MiB read 6,000 tokens 20% slower.  ROCm keeps the old
         // default: it gives back VRAM only with its addresses (vmm_unmap()), and a read's widening is untested there.
+        // A GPU that shares the system's memory takes 128 MiB without the widening: the Steam Deck's own setting since
+        // 7 November 2026 (--stage-mib 128), where 2,048 would be GTT the expert cache does without.
         const bool widens = vmm_ && !split_;
 #ifdef STRATA_VMM_RELEASE_WITH_ADDRESSES
         const bool lend = false;
 #else
         const bool lend = widens;
 #endif
-        const int stage_mib = opt_.stage_mib > 0 ? opt_.stage_mib : lend ? 128 : 2048;
+        const int stage_mib = opt_.stage_mib > 0 ? opt_.stage_mib : lend || shares_memory() ? 128 : 2048;
         const int read_mib = opt_.stage_read_mib >= 0 ? opt_.stage_read_mib : opt_.stage_mib > 0 || !lend ? 0 : 2048;
         stage_bytes_ = std::max(std::min((size_t) stage_mib << 20, (size_t) n_expert_ * one_expert), one_expert);
         chunk_bytes_ = std::max(kChunkBytes, one_expert);
@@ -4159,6 +4203,17 @@ const float* Engine::biased(const Layer& L, const float* scores) {
     return bias_rl_.data();
 }
 
+// --cache-bias for a softmax router: the biased scores choose the experts; the weights are the router's own, a softmax
+// of the scores it gave the chosen ones.
+void Engine::route_biased(int il, const Layer& cached, const float* scores, int32_t token, int* ids, float* w,
+                          float* tmp) {
+    route(il, biased(cached, scores), token, ids, w, tmp);
+    float mx = scores[ids[0]], sum = 0.f;
+    for (int k = 1; k < n_used_; ++k) mx = std::max(mx, scores[ids[k]]);
+    for (int k = 0; k < n_used_; ++k) sum += w[k] = std::exp(scores[ids[k]] - mx);
+    for (int k = 0; k < n_used_; ++k) w[k] /= sum;
+}
+
 // The call's experts from pool_'s slots.  One not there takes the slot pool_victim() gives and goes on
 // pool_reads_, which moe() hands the read threads ahead of everything else.
 void Engine::pool_take(const Layer& L, int il, CpuExpert* host, int n) {
@@ -4259,16 +4314,10 @@ bool Engine::moe(Layer& L_at, int il_at, int n, const std::function<void()>* fir
             int ids[kMaxUsed];
             float w[kMaxUsed];
             const float* scores = h_rl_ + (size_t) (at + t) * n_expert_;
-            route(il_at, opt_.cache_bias > 0.f ? biased(L, scores) : scores, tok_ ? tok_[at + t] : -1, ids, w,
-                  route_tmp_.data());
-            if (opt_.cache_bias > 0.f) {
-                // --cache-bias: the biased scores chose the experts; the weights are the router's own, a softmax of
-                // the scores it gave the chosen ones
-                float mx = scores[ids[0]], sum = 0.f;
-                for (int k = 1; k < n_used_; ++k) mx = std::max(mx, scores[ids[k]]);
-                for (int k = 0; k < n_used_; ++k) sum += w[k] = std::exp(scores[ids[k]] - mx);
-                for (int k = 0; k < n_used_; ++k) w[k] /= sum;
-            }
+            if (opt_.cache_bias > 0.f)
+                route_biased(il_at, L, scores, tok_ ? tok_[at + t] : -1, ids, w, route_tmp_.data());
+            else
+                route(il_at, scores, tok_ ? tok_[at + t] : -1, ids, w, route_tmp_.data());
             float w_all = 0.f;
             for (int k = 0; k < n_used_; ++k) w_all += w[k];
             for (int k = 0; k < n_used_; ++k) {
@@ -6037,6 +6086,17 @@ int32_t Engine::draft(int32_t token, int i, float* prob) {
     if (i < 0 || pos_ + i >= opt_.max_context) throw std::logic_error("draft: the position is outside the context");
     if (block_guess_) {
         if (i == 0) guess_block(token);
+        *prob = i < block_n_ ? h_block_[i].prob : 0.f;
+        return i < block_n_ ? h_block_[i].token : 0;
+    }
+    if (external_block_drafter()) {
+        if (i == 0) {
+            cover(pos_ + opt_.window);
+            ck(cudaStreamSynchronize(cs(st_)), "draft");
+            const int max_n = (int) std::min<int64_t>(opt_.window - 1, opt_.max_context - pos_ - 1);
+            block_n_ = 0;
+            if (max_n > 0) draft_block(token, max_n, h_block_, block_n_);
+        }
         *prob = i < block_n_ ? h_block_[i].prob : 0.f;
         return i < block_n_ ? h_block_[i].token : 0;
     }

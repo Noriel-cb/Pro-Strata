@@ -42,22 +42,28 @@ struct Type {
     KvShape shape;
     const char* kv;        // off Metal
     const char* kv_metal;  // on Metal
-    const char* kv8;       // "" for none
-    bool bias;
+    const char* kv8;       // "" for none, off Metal
+    const char* kv8_metal; // on Metal
+    bool bias;          // off Metal
+    bool bias_metal;
 };
 
 // The heads each type ships with: Qwen3.6-35B-A3B 2 key heads of 256; Gemma 4 26B 512 (full) and 256 (sliding);
 // Kolibri, LFM2 and Flint as their files say (any multiple of 32 fills q8_0's blocks).
 const Type kTypes[] = {
-    {"qwen35moe", {2, 256, 0}, "fp16 q8_0 q4_0 k8v4", "fp16 q8_0", "q8_0", true},
-    {"clover_moe", {2, 256, 0}, "fp16 q8_0 q4_0 k8v4", "fp16 q8_0", "q8_0", true},
-    {"kolibri1", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", false},
-    {"flint", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", false},
-    {"lfm2moe", {8, 64, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", false},
-    {"gemma4", {0, 512, 256}, "fp16 int8 int8k", "fp16 int8 int8k", "int8", false},
-    {"glm5next", {0, 0, 0}, "fp16", "fp16", "", false},
-    {"glm5-next", {0, 0, 0}, "fp16", "fp16", "", false},
-    {"deepseek4", {0, 128, 0}, "fp16", "fp16", "", false},
+    {"qwen35moe", {2, 256, 0}, "fp16 q8_0 q4_0 k8v4", "fp16 q8_0", "q8_0", "q8_0", true, true},
+    {"clover_moe", {2, 256, 0}, "fp16 q8_0 q4_0 k8v4", "fp16 q8_0", "q8_0", "q8_0", true, true},
+    {"kolibri1", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", false, false},
+    {"flint", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", false, false},
+    {"lfm2moe", {8, 64, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", false, false},
+    {"gemma4", {0, 512, 256}, "fp16 int8 int8k", "fp16 int8 int8k", "int8", "int8", false, false},
+    {"glm5next", {0, 0, 0}, "fp16", "fp16", "", "", false, false},
+    {"glm5-next", {0, 0, 0}, "fp16", "fp16", "", "", false, false},
+    {"deepseek4", {0, 128, 0}, "fp16", "fp16", "", "", false, false},
+    // Inkling 2 Mini: Unsloth's looped layout (inkling2) and mainline llama.cpp's (inkling2_loop), 8 key heads of 128;
+    // its q8_0 and q4_0 caches and its cache bias are CUDA's and HIP's, not Metal's (the bias is: it is the router's)
+    {"inkling2", {8, 128, 0}, "fp16 q8_0 q4_0 k8v4", "fp16", "q8_0", "", true, true},
+    {"inkling2_loop", {8, 128, 0}, "fp16 q8_0 q4_0 k8v4", "fp16", "q8_0", "", true, true},
 };
 
 }  // namespace
@@ -71,8 +77,9 @@ int main() {
             const std::string what = std::string(t.arch) + (metal ? " (Metal)" : "");
             check(arch_runs(t.arch), (what + ": runs").c_str());
             check(names(p.kv) == want, (what + ": kv " + names(p.kv) + ", want " + want).c_str());
-            check(std::string(p.kv8 == KvFmt::kAuto ? "" : kv_name(p.kv8)) == t.kv8, (what + ": kv8").c_str());
-            check(p.cache_bias == t.bias, (what + ": cache-bias").c_str());
+            check(std::string(p.kv8 == KvFmt::kAuto ? "" : kv_name(p.kv8)) == (metal ? t.kv8_metal : t.kv8),
+                  (what + ": kv8").c_str());
+            check(p.cache_bias == (metal ? t.bias_metal : t.bias), (what + ": cache-bias").c_str());
         }
     }
     check(!arch_runs("llama") && !arch_runs("qwen4exp") && !arch_runs("") && !arch_runs("Qwen35moe"),
@@ -94,25 +101,36 @@ int main() {
         check(names(p.kv) == "fp16 int8 int8k", "gemma4, heads of 64: int8");
         p = kv_plan("gemma4", {0, 128, 32}, false);
         check(names(p.kv) == "fp16", "gemma4, a head of 32: no int8");
+        p = kv_plan("inkling2_loop", {8, 80, 0}, false);
+        check(names(p.kv) == "fp16" && p.kv8 == KvFmt::kAuto && p.cache_bias, "inkling2_loop, heads of 80: no blocks");
+        p = kv_plan("inkling2", {8, 256, 0}, false);
+        check(names(p.kv) == "fp16 q8_0 q4_0 k8v4", "inkling2, heads of 256: every block format");
+        check(kv_shape_refusal("inkling2_loop", KvFmt::kQ4_0, {8, 80, 0}) ==
+                  "--kv q4_0 needs heads of a multiple of 32 values; this model's have 80",
+              "words: inkling2 q4_0 heads");
+        check(kv_type_refusal("inkling2", KvFmt::kQ8_0, 0.f, true) ==
+                  "--kv q8_0 is not built for Metal for Inkling 2; use fp16",
+              "words: inkling2 q8_0 on Metal");
     }
 
     // 3. the words
     {
         check(kv_type_refusal("gemma4", KvFmt::kQ8_0, 0.f, false) ==
-                  "--kv q8_0 is supported for qwen35moe, kolibri1, flint and lfm2moe models in v1; this is a 'gemma4' model",
+                  "--kv q8_0 is supported for qwen35moe, inkling2, kolibri1, flint and lfm2moe models in v1; this is a 'gemma4' "
+                  "model",
               "words: q8_0 on gemma4");
         check(kv_type_refusal("qwen35moe", KvFmt::kInt8, 0.f, false) ==
                   "--kv int8 and --kv int8k are Gemma 4's; for a qwen35moe or kolibri1 model use --kv q8_0 (this is a "
                   "'qwen35moe' model)",
               "words: int8 on qwen35moe");
         check(kv_type_refusal("flint", KvFmt::kK8V4, 0.f, false) ==
-                  "--kv k8v4 is supported for qwen35moe models; this is a 'flint' model (q8_0 halves the cache for "
+                  "--kv k8v4 is supported for qwen35moe and inkling2 models; this is a 'flint' model (q8_0 halves the cache for "
                   "kolibri1, flint and lfm2moe, int8 for gemma4)",
               "words: k8v4 on flint");
         check(kv_type_refusal("qwen35moe", KvFmt::kQ4_0, 0.f, true) == "--kv q4_0 is not built for Metal; use q8_0",
               "words: q4_0 on Metal");
         check(kv_type_refusal("gemma4", KvFmt::kFp16, 1.5f, false) ==
-                  "--cache-bias is supported for qwen35moe models; this is a 'gemma4' model",
+                  "--cache-bias is supported for qwen35moe and inkling2 models; this is a 'gemma4' model",
               "words: cache bias on gemma4");
         check(kv_type_refusal("clover_moe", KvFmt::kQ8_0, 2.f, false).empty(), "clover_moe takes q8_0 and a bias");
         check(kv_type_refusal("deepseek4", KvFmt::kFp16, 0.f, false).empty() &&
@@ -146,7 +164,7 @@ int main() {
     // 4. one rule: listed exactly when nothing refuses it
     {
         const char* archs[] = {"qwen35moe", "clover_moe", "kolibri1", "flint", "lfm2moe", "gemma4", "glm5next",
-                               "glm5-next", "deepseek4"};
+                               "glm5-next", "deepseek4", "inkling2", "inkling2_loop"};
         const KvShape shapes[] = {{2, 256, 0}, {2, 128, 0}, {1, 80, 0}, {0, 512, 256}, {0, 512, 96}, {8, 64, 64}, {}};
         int bad = 0;
         for (const char* a : archs)
@@ -173,9 +191,17 @@ int main() {
         const std::vector<std::string> g4 = kv_plan_lines("/m/g4.gguf", "gemma4", {0, 512, 256}, KvFmt::kQ8_0, 1.f, false);
         check(g4.size() == 5 && g4[1] == "plan: kv fp16 int8 int8k" && g4[2] == "plan: kv8 int8" &&
                   g4[3] == "plan: cache-bias no" &&
-                  g4[4] == "plan: refuse --kv q8_0 is supported for qwen35moe, kolibri1, flint and lfm2moe models in "
-                           "v1; this is a 'gemma4' model",
+                  g4[4] == "plan: refuse --kv q8_0 is supported for qwen35moe, inkling2, kolibri1, flint and lfm2moe "
+                           "models in v1; this is a 'gemma4' model",
               "lines: Gemma 4 asked for q8_0 is refused in Engine::open's words");
+        const std::vector<std::string> ink =
+            kv_plan_lines("/m/ink.gguf", "inkling2_loop", {8, 128, 0}, KvFmt::kK8V4, 1.f, false);
+        check(ink == std::vector<std::string>{"plan: model inkling2_loop strata-poly", "plan: kv fp16 q8_0 q4_0 k8v4",
+                                              "plan: kv8 q8_0", "plan: cache-bias yes", "plan: draft dflash"},
+              "lines: Inkling 2 at k8v4 with a bias");
+        check(kv_plan("inkling2", {8, 128, 0}, false).dflash && !kv_plan("inkling2", {8, 128, 0}, true).dflash &&
+                  !kv_plan("qwen35moe", {2, 256, 0}, false).dflash && !kv_plan("gemma4", {0, 512, 256}, false).dflash,
+              "draft: Inkling 2 takes a DFlash/DSpark file off Metal, no other type does");
         const std::vector<std::string> glm = kv_plan_lines("/m/glm.gguf", "glm5next", {}, KvFmt::kFp16, 0.f, false);
         check(glm == std::vector<std::string>{"plan: model glm5next strata-poly", "plan: kv fp16", "plan: cache-bias no"},
               "lines: no 8-bit cache, no kv8 line");

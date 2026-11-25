@@ -2044,7 +2044,8 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
     set(_strata_mmq ${_strata_gg}/src/ggml-cuda)
   endif()
   set(_strata_poly_mmq_instances "")
-  foreach(_t q4_0 q4_1 q5_0 q5_1 q8_0 q2_k q3_k q4_k q5_k q6_k iq1_s iq2_xxs iq2_xs iq2_s iq3_xxs iq3_s iq4_nl
+  # q2_0: PrismML's Q2_0 experts (ggml type 42); llama.cpp builds its tiles for CUDA and HIP alike
+  foreach(_t q2_0 q4_0 q4_1 q5_0 q5_1 q8_0 q2_k q3_k q4_k q5_k q6_k iq1_s iq2_xxs iq2_xs iq2_s iq3_xxs iq3_s iq4_nl
              iq4_xs)
     list(APPEND _strata_poly_mmq_instances ${_strata_mmq}/template-instances/mmq-instance-${_t}.cu)
   endforeach()
@@ -2053,7 +2054,8 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   # than 12.0 has no image of it, and Mmq::fits() leaves MXFP4 out there.
   set(_strata_poly_mxfp4 ${_strata_mmq}/template-instances/mmq-instance-mxfp4.cu)
   if(STRATA_ENABLE_HIP)
-    list(APPEND _strata_poly_mmq_instances ${_strata_poly_mxfp4})
+    # NVFP4 (Inkling 2's experts) beside it: llama.cpp's generic tile, configured for RDNA2 (the Steam Deck) too
+    list(APPEND _strata_poly_mmq_instances ${_strata_poly_mxfp4} ${_strata_mmq}/template-instances/mmq-instance-nvfp4.cu)
   else()
     set(_strata_poly_fp4_archs ${CMAKE_CUDA_ARCHITECTURES})
     list(TRANSFORM _strata_poly_fp4_archs REPLACE "^(12[0-9])$" "\\1a")

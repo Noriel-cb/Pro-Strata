@@ -81,8 +81,11 @@ int main(int argc, char** argv) {
     try {
         GgufFile g(argv[1]);
         poly::ExpertSitu situ;
-        situ.beta = (float) meta_num(g, "inkling2.activation.situ_beta");
-        situ.linear_beta = (float) meta_num(g, "inkling2.activation.situ_linear_beta");
+        // the keys' prefix is the file's architecture: inkling2 (Unsloth's looped layout) or inkling2_loop (mainline's)
+        const MetaValue* arch = g.get("general.architecture");
+        const std::string pre = (arch ? arch->s : std::string("inkling2")) + ".";
+        situ.beta = (float) meta_num(g, pre + "activation.situ_beta");
+        situ.linear_beta = (float) meta_num(g, pre + "activation.situ_linear_beta");
         std::printf("SITU beta %g, linear beta %g%s\n", situ.beta, situ.linear_beta,
                     no_scale   ? "; the card leaves the scale out (must FAIL)"
                     : no_round ? "; the BF16 experts on the card leave the roundings out (must FAIL)"

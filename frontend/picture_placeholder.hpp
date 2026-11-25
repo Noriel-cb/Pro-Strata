@@ -43,6 +43,7 @@ inline const char * picture_placeholder_of(const std::string & arch) {
     static const Entry table[] = {
         {"gemma4", "<|image|>"},
         {"inkling2", "<|unused_200054|>"},
+        {"inkling2_loop", "<|unused_200054|>"},   // the same model in mainline llama.cpp's layout
     };
     for (const Entry & e : table) {
         if (arch == e.arch) return e.text;

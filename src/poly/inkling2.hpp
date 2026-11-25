@@ -11,6 +11,13 @@
 // there (BF16: layers 20-23 of Unsloth's Q8_K_XL) runs on the CPU.  A later pass's copy of a core layer computes
 // with the first pass's experts (expert_layer()), so the cache holds each layer's experts once.  There is no window
 // of guesses (the convolutions keep no snapshots) and nothing is recorded.
+//
+// Two layouts of the same tensors (24 November 2026): Unsloth's looped one (arch inkling2, block_count 48, the loop as
+// num_loops / loop.core_start / loop.core_end, the controllers loop_{attn,k,v,mlp}_*, the message queries as two
+// global tensors) and mainline llama.cpp's (arch inkling2_loop, Unsloth's root files since 23 November 2026:
+// block_count 24, per-layer lists of 24, loop.count / loop.start / loop.end, loop_{q,k,v,ffn}_ctrl_*, and each core
+// layer's four queries as its own loop_msg_query [n_embd, 4]).  The names are aliases (meta_alias(), tensor_alias());
+// the layer count and the queries are read by layout (load_geometry(), load_layer()).
 #pragma once
 
 #include "engine.hpp"
@@ -31,8 +38,10 @@ public:
 protected:
     void load_geometry() override;
     void load_layer(int il) override;
+    void load_drafter() override;
     void begin_pass() override;
     size_t recurrent_floats() const override;
+    bool snaps_spread() const override { return true; }
     void save_layer(int il, int64_t pos, uint8_t* dst) override;
     void alloc_caches() override;
     void assign_scratch() override;
@@ -42,12 +51,21 @@ protected:
     void layer_tail(Layer& L, int il, int n) override;
     int head_key(int il, int n) const override;
     void output_rows(int first, int rows, float* h) override;
+    void draft_rows(const int32_t* tokens, int first, int n) override;
+    bool external_block_drafter() const override { return dspark_on_; }
+    void draft_block(int32_t token, int max_n, Likeliest* out, int& n_out) override;
     void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp) const override;
+    void route_biased(int il, const Layer& cached, const float* logits, int32_t token, int* ids, float* w,
+                      float* tmp) override;
+    /// route()'s picks and weights; with `cached`, Options::cache_bias joins the pick of each expert it has in VRAM
+    void pick_experts(int il, const float* logits, const Layer* cached, int* ids, float* w, float* probs) const;
     bool route_card(int il, int n, int32_t* ids, float* w) override;
     void moe_shared(const Layer& L, int il, int n) override;
     void finish_logits(float* logits, int rows) override;
     bool picture_call(int n) const;
     int file_layer(int il) const override { return phys(il); }
+    const Names* meta_alias(const char* key) const override;
+    const Names* tensor_alias(const char* name) const override;
     /// a later pass's copy of a core layer computes with the first pass's experts
     int expert_layer(int il) const override { return pass_of(il) > 0 ? phys(il) : il; }
 
@@ -74,8 +92,10 @@ private:
         std::vector<float> d_scale;   ///< each expert's down scale, folded into its weight; empty: none
         float* probs_b_dev = nullptr; ///< probs_b on the card (route_card()); null: none
         float* d_scale_dev = nullptr; ///< d_scale on the card (route_card()); null: none
-        uint16_t* keys = nullptr;     ///< max_context * n_kv * head_dim, fp16
-        uint16_t* vals = nullptr;
+        void* keys = nullptr;         ///< max_context rows of n_kv * head_dim, in kfmt_ (ink::KvSide)
+        void* vals = nullptr;         ///< the same in vfmt_
+        uint16_t* kscale = nullptr;   ///< a q8_0 or q4_0 side's block scales, n_kv * head_dim / 32 a row; null for fp16
+        uint16_t* vscale = nullptr;
         float* hist = nullptr;        ///< in state_: the convolutions' last inputs, [n_conv - 1][hist_ch()]
     };
 
@@ -95,13 +115,61 @@ private:
     int block_size_ = 0, core_start_ = 0, core_end_ = 0, passes_ = 0, rank_ = 0, n_phys_ = 0, n_real_ = 0;
     float qk_clip_ = 0, rel_clip_ = 0, log_floor_ = 0, log_alpha_ = 0, w_scale_ = 0, softcap_ = 0;
     std::vector<uint8_t> is_swa_;   ///< by the file's layer
+    bool mainline_ = false;         ///< the file is mainline llama.cpp's layout (inkling2_loop)
+    // the attention caches' sides (--kv): fp16; q8_0 both; q4_0 both; k8v4 keys q8_0, values q4_0 (ink::KvSideFmt)
+    int kfmt_ = ink::kF16, vfmt_ = ink::kF16;
+    /// a side's bytes a row: its codes, and its block scales (0 for fp16)
+    size_t code_row(int fmt) const;
+    size_t scale_row(int fmt) const;
+    /// a call's rows of x (n values each) into one side of the cache, from pos_ or where `at` says
+    void store_side(const float* x, void* code, uint16_t* scale, int fmt, const long long* at, int rows);
+    /// every cache buffer of a layer with its bytes a row, in the order card rows are saved
+    int sides(const Block& B, void* buf[4], size_t bytes[4]) const;
+    /// the drafter's rows (--draft-model): its captures and each drafter layer's context keys and values, saved after
+    /// the layers' in card rows; none without a drafter
+    static constexpr int kDsSidesMax = 1 + 2 * 16;
+    int ds_sides(void* buf[kDsSidesMax], size_t bytes[kDsSidesMax]) const;
     Dev tok_norm_, out_res_query_;
+
+    // DFlash / DSpark external block drafter (dspark-Inkling-2-Mini-*.gguf)
+    struct DSparkLayer {
+        bool swa = false;
+        Dev ctx_mix, ctx_norm, attn_norm;
+        Dev wq, q_norm, wk, k_norm, wv;
+        Dev wk_ctx, k_ctx_norm, wv_ctx, wo;
+        Dev ffn_norm, ffn_gate, ffn_up, ffn_down;
+        uint16_t* k_ctx = nullptr;   ///< [max_ctx, ds_kv_, ds_dim_], fp16
+        uint16_t* v_ctx = nullptr;   ///< [max_ctx, ds_kv_, ds_dim_], fp16
+    };
+    void load_dspark_shape();
+    int ds_slot_of(int il) const {
+        for (int k = 0; k < 4; ++k)
+            if (ds_target_[k] == il) return k;
+        return -1;
+    }
+
+    bool dspark_on_ = false;
+    bool ds_has_markov_ = false;
+    int ds_layers_ = 0, ds_ff_ = 0, ds_head_ = 0, ds_kv_ = 0, ds_dim_ = 0, ds_rot_ = 0;
+    int ds_swa_win_ = 0, ds_block_size_ = 8, ds_rank_ = 0;
+    int ds_target_[4] = {-1, -1, -1, -1};
+    float ds_eps_ = 1e-6f, ds_theta_scale_ = 1.f;
+    std::vector<DSparkLayer> ds_blocks_;
+    Dev ds_tok_norm_, ds_mask_embd_, ds_out_norm_;
+    Dev ds_markov_ctx_mix_, ds_markov_ctx_norm_, ds_markov_w1_, ds_joint_proj_, ds_joint_bias_, ds_markov_w2_, ds_markov_w2_bias_;
+    uint16_t* ds_h4_ = nullptr;      ///< [max_ctx, 4, n_embd_], fp16 target layer captures
 
     // device scratch
     float *ain_ = nullptr, *mixo_ = nullptr, *msg_ = nullptr, *cat_ = nullptr, *cg_ = nullptr, *cgain_ = nullptr,
           *cforget_ = nullptr;
     float *q_ = nullptr, *k_ = nullptr, *v_ = nullptr, *rr_ = nullptr, *gt_ = nullptr, *sk_ = nullptr,
           *dk_ = nullptr, *dv_ = nullptr, *att_ = nullptr, *xmix_ = nullptr, *score_ = nullptr;
+    // DSpark scratch (only allocated when dspark_on_ is true)
+    float *ds_ctx_ = nullptr, *ds_ctxn_ = nullptr, *ds_x_ = nullptr, *ds_xn_ = nullptr, *ds_qraw_ = nullptr,
+          *ds_q_ = nullptr, *ds_kraw_ = nullptr, *ds_k_ = nullptr, *ds_v_ = nullptr, *ds_att_ = nullptr,
+          *ds_ao_ = nullptr, *ds_ffg_ = nullptr, *ds_ffu_ = nullptr, *ds_ffh_ = nullptr, *ds_h_out_ = nullptr,
+          *ds_markov_ctx_ = nullptr, *ds_rnn_state_ = nullptr, *ds_z_ = nullptr, *ds_proj_ = nullptr,
+          *ds_out_vec_ = nullptr, *ds_bias_delta_ = nullptr;
 
     // STRATA_INK_DUMP=file,slot:slot:...,pos: the stages of llama.cpp's layers `slot` for the token at position
     // `pos`, in inkling_ref's dump format, each record named <stage>@<slot>

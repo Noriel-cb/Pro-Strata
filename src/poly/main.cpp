@@ -503,12 +503,13 @@ struct Session {
                 };
                 strata::spec::DraftPolicy::Pick use = policy.choose(1, k, match);
                 if (ask) {
+                    const bool at_once = engine.guesses_at_once();
                     int n_d = 0;
-                    for (int32_t from = t; n_d < std::min(most, block_window) - 1 && guesses.wants(n_d); from = d[n_d++]) {
+                    for (int32_t from = t; n_d < std::min(most, block_window) - 1 && guesses.wants(n_d, at_once); from = d[n_d++]) {
                         float p = 0.f;
                         const Clock::time_point asked_at = Clock::now();
                         d[n_d] = engine.draft(from, n_d, &p);
-                        if (!guesses.takes(n_d, p, ms_since(asked_at))) break;
+                        if (!guesses.takes(n_d, p, ms_since(asked_at), at_once)) break;
                     }
                     use = policy.choose(1 + n_d, k, match);
                 }
@@ -1059,7 +1060,8 @@ void usage() {
                  "  --vram-reserve-mib N   VRAM left free beside the expert cache, 256 at least (default: a\n"
                  "                         thirty-second of the card, 256 to 768, or a sixteenth, 512 to 1024,\n"
                  "                         when the PC's free RAM is within 4 GiB of the model's files, and then\n"
-                 "                         kept whole; else half of it after the first request)\n"
+                 "                         kept whole; else half of it after the first request; 2048 on a GPU that\n"
+                 "                         shares the system's memory)\n"
                  "  --vram-pool            claim the card's VRAM once at load (what is free but for the reserve above,\n"
                  "                         which is then the margin left outside), keep it for the whole run and move\n"
                  "                         it between the expert cache and the attention caches as the context grows\n"
@@ -1134,8 +1136,8 @@ void usage() {
                  "  --prompt-batch N       prompt tokens read at a time (default 1024, 256 under --tight); about\n"
                  "                         1.4 MiB of VRAM each\n"
                  "  --stage-mib N          VRAM the experts outside the cache pass through in a prompt batch (default\n"
-                 "                         128 on an NVIDIA card where a longer read widens it, and under --tight,\n"
-                 "                         else 2048; never more\n"
+                 "                         128 on an NVIDIA card where a longer read widens it, under --tight, and on\n"
+                 "                         a GPU that shares the system's memory, else 2048; never more\n"
                  "                         than a layer's experts take); with less, more of them are copied after the\n"
                  "                         layer has routed\n"
                  "  --stage-ahead N        from N tokens, a batch copies those experts before it routes (default 1024,\n"

@@ -16,19 +16,15 @@
 namespace strata::poly {
 namespace {
 
-// NVFP4 (Inkling 2's experts): CUDA only, built beside MXFP4 (CMakeLists.txt)
-#if defined(GGML_USE_HIP)
-#define STRATA_POLY_MMQ_NVFP4(X)
-#else
-#define STRATA_POLY_MMQ_NVFP4(X) X(NVFP4)
-#endif
-
-// The types with kernels in this build: one template instance each in CMakeLists.txt.
+// The types with kernels in this build: one template instance each in CMakeLists.txt.  NVFP4 (Inkling 2's experts)
+// on CUDA and HIP alike: llama.cpp's generic NVFP4 tile (dp4a, 16 values a scale) has configurations for every card
+// family, RDNA2 (the Steam Deck) among them; on Blackwell fits() leaves it out (below).
 #define STRATA_POLY_MMQ_TYPES(X)                                                                                \
-    X(Q4_0) X(Q4_1) X(Q5_0) X(Q5_1) X(Q8_0) X(Q2_K) X(Q3_K) X(Q4_K) X(Q5_K) X(Q6_K)                             \
-    X(IQ1_S) X(IQ2_XXS) X(IQ2_XS) X(IQ2_S) X(IQ3_XXS) X(IQ3_S) X(IQ4_NL) X(IQ4_XS) X(MXFP4) STRATA_POLY_MMQ_NVFP4(X)
+    X(Q2_0) X(Q4_0) X(Q4_1) X(Q5_0) X(Q5_1) X(Q8_0) X(Q2_K) X(Q3_K) X(Q4_K) X(Q5_K) X(Q6_K)                     \
+    X(IQ1_S) X(IQ2_XXS) X(IQ2_XS) X(IQ2_S) X(IQ3_XXS) X(IQ3_S) X(IQ4_NL) X(IQ4_XS) X(MXFP4) X(NVFP4)
 
-// the types with pointer-table instances (CMakeLists.txt, _strata_poly_tab_types): the list above but MXFP4
+// the types with pointer-table instances (CMakeLists.txt, _strata_poly_tab_types): the list above but Q2_0, MXFP4
+// and NVFP4 (a Q2_0 table is not built here: STRATA_POLY_MMQ_TAB is off in every build we make, so it is untested)
 #define STRATA_POLY_TAB_TYPES(X)                                                                                \
     X(Q4_0) X(Q4_1) X(Q5_0) X(Q5_1) X(Q8_0) X(Q2_K) X(Q3_K) X(Q4_K) X(Q5_K) X(Q6_K)                             \
     X(IQ1_S) X(IQ2_XXS) X(IQ2_XS) X(IQ2_S) X(IQ3_XXS) X(IQ3_S) X(IQ4_NL) X(IQ4_XS)
