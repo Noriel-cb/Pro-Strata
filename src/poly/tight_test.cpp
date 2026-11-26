@@ -126,6 +126,32 @@ int main() {
           "tight: a byte short: a budget of what is free less 2 GiB, not 0.5");
     check(ram_budget_mib(9 * GiB, size_t(2.5 * GiB), true, false) == 1024, "tight: never under 1024 MiB");
 
+    // --resident-budget-gib parsing & clamping (Phase 1 convergence)
+    {
+        double g = -1.0;
+        std::string err;
+        check(parse_resident_budget_gib("0", g, err) && g == 0.0, "resident budget: 0 disables");
+        check(parse_resident_budget_gib("2", g, err) && g == 2.0, "resident budget: 2 GiB");
+        check(parse_resident_budget_gib("4.5", g, err) && g == 4.5, "resident budget: 4.5 GiB");
+        check(parse_resident_budget_gib("1024", g, err) && g == 1024.0, "resident budget: 1024 max");
+        check(!parse_resident_budget_gib("1025", g, err), "resident budget: >1024 refused");
+        check(!parse_resident_budget_gib("-1", g, err), "resident budget: negative refused");
+        check(!parse_resident_budget_gib("2g", g, err), "resident budget: suffix refused");
+        check(!parse_resident_budget_gib("", g, err), "resident budget: empty refused");
+        check(!parse_resident_budget_gib("1.2.3", g, err), "resident budget: two dots refused");
+        check(clamp_resident_budget_mib(0.0, 12 * GiB, false) == -1, "clamp: 0 returns -1 (disabled)");
+        check(clamp_resident_budget_mib(2.0, 12 * GiB, false) == 2048, "clamp: 2 GiB fits in 12 GiB free");
+        check(clamp_resident_budget_mib(10.0, 10 * GiB, false) == (int64_t) ((6 * GiB - 256 * MiB) >> 20),
+              "clamp: 10 GiB on 10 GiB free clamped to free - 4 GiB - 256 MiB");
+        check(clamp_resident_budget_mib(2.0, 4 * GiB, false) == 0,
+              "clamp: 4 GiB free (Deck) clamps to 0 MiB (no pool)");
+        check(clamp_resident_budget_mib(2.0, 4 * GiB, true) == 2048,
+              "clamp: tight 2 GiB fits in 4 GiB free (2 GiB headroom)");
+        check(clamp_resident_budget_mib(3.0, 4 * GiB, true) == (int64_t) ((2 * GiB - 256 * MiB) >> 20),
+              "clamp: tight 3 GiB on 4 GiB free clamped to room - 256 MiB");
+        check(clamp_resident_budget_mib(2.0, 0, false) == 2048, "clamp: unknown RAM keeps requested");
+    }
+
     std::printf("tight_test: %d of %d checks %s\n", checks - failed, checks, failed ? "FAILED" : "passed");
     return failed ? 1 : 0;
 }

@@ -86,9 +86,18 @@ bool cgroup_available_bytes(uint64_t limit, const CgroupMemoryStat& stat, uint64
     return true;
 }
 
+uint64_t resident_room(uint64_t physical, uint64_t commit, uint64_t headroom) {
+    const uint64_t phys_room = physical > headroom ? physical - headroom : 0;
+    // On Windows ullAvailPageFile can sit around 3-5 GiB on a 32 GiB desktop even when >12 GiB of physical RAM
+    // is free; subtracting a 4 GiB physical headroom from commit collapses a 2 GiB budget to 0.  Keep at least
+    // 1 GiB of commit headroom (or `headroom` if smaller) while still enforcing the full physical RAM headroom.
+    const uint64_t commit_headroom = std::min<uint64_t>(headroom, 1ull << 30);
+    const uint64_t commit_room = commit > commit_headroom ? commit - commit_headroom : 0;
+    return std::min(phys_room, commit_room);
+}
+
 uint64_t clamp_resident_budget(uint64_t requested, uint64_t physical, uint64_t commit, uint64_t headroom) {
-    const uint64_t available = std::min(physical, commit);
-    const uint64_t room = available > headroom ? available - headroom : 0;
+    const uint64_t room = resident_room(physical, commit, headroom);
     if (requested <= room) return requested;
     const uint64_t margin = 256ull << 20;
     return room > margin ? room - margin : 0;
@@ -2709,8 +2718,13 @@ bool FileExpertSource::pin_cache_complement(
             return false;
         }
         budget_physical = physical;
-        const uint64_t available = std::min(physical, budget_commit);
-        const char* limit = budget_commit < physical ? "commit" : "RAM";
+        const uint64_t phys_room = physical > headroom_bytes ? physical - headroom_bytes : 0;
+        const uint64_t commit_headroom = std::min<uint64_t>(headroom_bytes, 1ull << 30);
+        const uint64_t commit_room = budget_commit > commit_headroom ? budget_commit - commit_headroom : 0;
+        const bool commit_limited = commit_room < phys_room;
+        const uint64_t available = commit_limited ? budget_commit : physical;
+        const uint64_t eff_headroom = commit_limited ? commit_headroom : headroom_bytes;
+        const char* limit = commit_limited ? "commit" : "RAM";
         const uint64_t clamped = detail::clamp_resident_budget(budget_bytes, physical, budget_commit, headroom_bytes);
         if (budget_bytes > clamped) {
             // #403: 256 MiB under the room, so the engine's own allocations after this reading still leave the
@@ -2720,12 +2734,12 @@ bool FileExpertSource::pin_cache_complement(
                 std::fprintf(stderr, "FileExpertSource: room for the complement: %.2f GiB (%.2f GiB available %s "
                                      "minus %.0f GiB headroom and a 0.25 GiB margin)\n",
                              (double) clamped / 1073741824.0, (double) available / 1073741824.0, limit,
-                             (double) headroom_bytes / 1073741824.0);
+                             (double) eff_headroom / 1073741824.0);
             else
                 std::fprintf(stderr, "FileExpertSource: --resident-budget-gib %.2f exceeds available %s "
                                      "(%.2f GiB minus %.0f GiB headroom and a 0.25 GiB margin): %.2f GiB\n",
                              (double) budget_bytes / 1073741824.0, limit, (double) available / 1073741824.0,
-                             (double) headroom_bytes / 1073741824.0, (double) clamped / 1073741824.0);
+                             (double) eff_headroom / 1073741824.0, (double) clamped / 1073741824.0);
             budget_bytes = clamped;
         }
         std::vector<uint64_t> ranked(offsets.size(), kNoComplement);
@@ -2795,15 +2809,19 @@ bool FileExpertSource::pin_cache_complement(
             err = "FileExpertSource: cannot determine available memory for the resident-memory safety check";
             return false;
         }
-        const uint64_t available = std::min(physical, commit);
-        budget = available > headroom_bytes ? available - headroom_bytes : 0;
+        const uint64_t phys_room = physical > headroom_bytes ? physical - headroom_bytes : 0;
+        const uint64_t commit_headroom = std::min<uint64_t>(headroom_bytes, 1ull << 30);
+        const uint64_t commit_room = commit > commit_headroom ? commit - commit_headroom : 0;
+        const bool commit_limited = commit_room < phys_room;
+        budget = std::min(phys_room, commit_room);
         if (bytes > budget) {
             char message[320];
             std::snprintf(message, sizeof message,
                           "FileExpertSource: resident complement %.2f GiB exceeds available %s (%.2f GiB) minus the "
                           "%.0f GiB safety headroom",
-                          (double) bytes / 1073741824.0, commit < physical ? "commit" : "RAM",
-                          (double) available / 1073741824.0, (double) headroom_bytes / 1073741824.0);
+                          (double) bytes / 1073741824.0, commit_limited ? "commit" : "RAM",
+                          (double) (commit_limited ? commit : physical) / 1073741824.0,
+                          (double) (commit_limited ? commit_headroom : headroom_bytes) / 1073741824.0);
             err = message;
 #if defined(__linux__)
             if (std::ifstream mi("/proc/meminfo"); mi) {
@@ -2850,8 +2868,7 @@ bool FileExpertSource::pin_cache_complement(
                 err = "FileExpertSource: cannot determine available memory for the stage lend regions";
                 return false;
             }
-            const uint64_t available = std::min(physical, commit);
-            budget = available > headroom_bytes ? available - headroom_bytes : 0;
+            budget = detail::resident_room(physical, commit, headroom_bytes);
         }
         uint64_t cap = budget;   // an explicit --resident-budget-gib caps the whole copy, regions included
         if (budget_bytes > 0 && budget_bytes != kResidentWhatFits && budget_bytes < cap) cap = budget_bytes;

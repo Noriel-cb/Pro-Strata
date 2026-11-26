@@ -533,10 +533,12 @@ void Kolibri1::moe_shared(const Layer& L, int il, int n) {
 // to one.  One pass keeps the picks in order as they come: a score is read once, and the sigmoids are six, where
 // picking each of them out of all is six passes and a sigmoid for every expert.  A tie goes to the lower expert,
 // as a scan from the lowest does.
-void Kolibri1::route(int il, const float* logits, int32_t, int* ids, float* w, float* tmp) const {
+void Kolibri1::route(int il, const float* logits, int32_t, int* ids, float* w, float* tmp, const CacheBias* cb) const {
     const std::vector<float>& bias = blocks_[(size_t) il].probs_b;
+    const bool use_cb = cb && cb->bias > 0.f && cb->slots;
     float* pick = tmp + n_expert_;
-    for (int e = 0; e < n_expert_; ++e) pick[e] = logits[e] + bias[(size_t) e];   // the pick is on the bare score, not on the gate
+    for (int e = 0; e < n_expert_; ++e)
+        pick[e] = logits[e] + bias[(size_t) e] + (use_cb && cb->slots[e] ? cb->bias : 0.f);   // pick on score, weight on unbiased sigmoid
     int have = 0;
     for (int e = 0; e < n_expert_; ++e) {
         if (have == n_used_ && !(pick[e] > w[n_used_ - 1])) continue;

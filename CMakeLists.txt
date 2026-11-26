@@ -450,6 +450,10 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
                           src/kernels/ngram.cpp
                           src/ngram/ple_reader.cpp
                           src/platform/direct_file.cpp)
+  if(STRATA_ENABLE_HIP AND NOT STRATA_HIP_GFX906)
+    target_sources(strata_kernels PRIVATE src/kernels/hip/hip_unsloth_dp4a.cu)
+    set_source_files_properties(src/kernels/hip/hip_unsloth_dp4a.cu PROPERTIES LANGUAGE HIP)
+  endif()
   target_link_libraries(strata_kernels PUBLIC strata_core strata_artifact)
   # Exact gfx1100 prompt scorer (PR1825 method port): optional standalone test,
   # also available where the published source omits tests/.
@@ -2000,6 +2004,9 @@ if(STRATA_BUILD_TESTS)
   # (src/poly/kv_rules.hpp), pure
   add_executable(poly_kv_rules_test src/poly/kv_rules_test.cpp)
   add_test(NAME poly_kv_rules_test COMMAND poly_kv_rules_test)
+  add_executable(poly_phase1_test src/poly/phase1_test.cpp)
+  target_include_directories(poly_phase1_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/poly)
+  add_test(NAME poly_phase1_test COMMAND poly_phase1_test)
 endif()
 
 # Shared prepared-input GDN recurrence. Either engine may link this library;
@@ -2111,6 +2118,21 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
     target_link_libraries(strata_poly_mmq PUBLIC ggml-base ${_strata_gpu_runtime_target})
   endif()
 
+  # ---- strata_primo: original CUDA + HIP kernels for unified strata-poly (MIT) ----
+  if(STRATA_ENABLE_HIP)
+    set_source_files_properties(src/primo/primo_kernels.cu src/primo/primo_test.cu PROPERTIES LANGUAGE HIP)
+  endif()
+  add_library(strata_primo STATIC src/primo/primo_kernels.cu)
+  target_include_directories(strata_primo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
+  target_link_libraries(strata_primo PUBLIC ${_strata_gpu_runtime_target})
+  if(STRATA_BUILD_TESTS)
+    add_executable(primo_kernels_test src/primo/primo_test.cu)
+    target_include_directories(primo_kernels_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
+    target_link_libraries(primo_kernels_test PRIVATE strata_primo ${_strata_gpu_runtime_target})
+    add_test(NAME primo_kernels_test COMMAND primo_kernels_test)
+    set_tests_properties(primo_kernels_test PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+
   if(STRATA_ENABLE_CUDA)
     target_compile_definitions(strata_poly_mmq PUBLIC STRATA_POLY_GDN_MMA=1)
     target_link_libraries(strata_poly_mmq PUBLIC strata_gdn_mma)
@@ -2127,7 +2149,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                    src/poly/cpu_experts.cpp src/poly/kernels.cu
                    src/poly/kernels_dsv4.cu src/core/conversation_memory.cpp)
     target_include_directories(poly_gdn_mma_state_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
-    target_link_libraries(poly_gdn_mma_state_test PRIVATE strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
+    target_link_libraries(poly_gdn_mma_state_test PRIVATE strata_primo strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
                          ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target} CUDA::cuda_driver Threads::Threads)
   endif()
 
@@ -2137,6 +2159,13 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                             src/poly/cpu_experts.cpp src/poly/kernels.cu src/poly/kernels_dsv4.cu
                             src/poly/spill.cpp src/core/conversation_memory.cpp)
   target_include_directories(strata-poly PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
+  if(NOT STRATA_ISA_FLOOR)
+    if(MSVC)
+      set_source_files_properties(src/poly/cpu_experts.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+      set_source_files_properties(src/poly/cpu_experts.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+    endif()
+  endif()
   # the driver's virtual memory calls: the attention caches grow with the conversation; on HIP they are HIP's
   # memory management calls, which the HIP runtime itself provides (hip_compat/cuda.h)
   if(STRATA_ENABLE_HIP)
@@ -2144,7 +2173,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   else()
     set(_strata_poly_driver CUDA::cuda_driver)
   endif()
-  target_link_libraries(strata-poly PRIVATE strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
+  target_link_libraries(strata-poly PRIVATE strata_primo strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
                                            ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                            ${_strata_poly_driver}
                                            Threads::Threads)
@@ -2177,7 +2206,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                                       src/core/conversation_memory.cpp)
   target_include_directories(poly_draft_race_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
                                                          ${_strata_gpu_include_directories})
-  target_link_libraries(poly_draft_race_test PRIVATE strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
+  target_link_libraries(poly_draft_race_test PRIVATE strata_primo strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
                                                     ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                                     ${_strata_poly_driver} Threads::Threads)
   # a prompt batch's routing on the card against the hosts' routing; needs a card, so it is run by hand
@@ -2290,6 +2319,18 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
     target_link_libraries(poly_kv_int8_test PRIVATE ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                                   ggml-cpu ggml-base Threads::Threads)
     add_test(NAME poly_kv_int8_test COMMAND poly_kv_int8_test)
+    add_executable(poly_opt_kernels_test src/poly/opt_kernels_test.cu src/poly/inkling2_kernels.cu
+                                         src/poly/cpu_experts.cpp src/poly/kernels.cu)
+    if(STRATA_ENABLE_HIP)
+      set_source_files_properties(src/poly/opt_kernels_test.cu PROPERTIES LANGUAGE HIP)
+    endif()
+    target_include_directories(poly_opt_kernels_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+                                                             ${CMAKE_CURRENT_SOURCE_DIR}/src/poly
+                                                             ${_strata_gpu_include_directories} ${_strata_gg}/include)
+    target_link_libraries(poly_opt_kernels_test PRIVATE strata_engine strata_kernels ggml-cpu ggml-base
+                                                        ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
+                                                        Threads::Threads)
+    add_test(NAME poly_opt_kernels_test COMMAND poly_opt_kernels_test)
   endif()
 endif()
 
@@ -2508,6 +2549,7 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   # NOMINMAX keeps <windows.h> from defining min and max; _CRT_SECURE_NO_WARNINGS quiets the CRT's C4996 as llama.cpp
   # does for itself.
   if(MSVC)
+    set_target_properties(llama llama-common mtmd PROPERTIES CXX_STANDARD 17)
     target_compile_options(strata_llama_server PUBLIC /bigobj /utf-8)
   endif()
   if(WIN32)

@@ -87,10 +87,9 @@ inline std::string kv_type_refusal(const std::string& name, KvFmt fmt, float cac
                "lfm2moe, int8 for gemma4)";
     if (metal && (fmt == KvFmt::kQ4_0 || fmt == KvFmt::kK8V4))
         return std::string("--kv ") + kv_name(fmt) + " is not built for Metal; use q8_0";
-    // moe() weighs the picks as a softmax of their scores (Engine::route_biased()), which is qwen35moe's router;
-    // Inkling 2 picks with the bias itself and keeps its sigmoid gates as the weights
-    if (cache_bias > 0.f && !qwen35 && !inkling)
-        return "--cache-bias is supported for qwen35moe and inkling2 models; this is a '" + name + "' model";
+    // Phase 1 convergence: every architecture strata-poly runs applies --cache-bias in its own router space while
+    // computing expert weights from the unbiased scores (Engine::route(..., const CacheBias*)).
+    (void) cache_bias;
     return {};
 }
 
@@ -161,7 +160,7 @@ inline KvPlan kv_plan(const std::string& name, const KvShape& s, bool metal) {
     for (KvFmt f : {KvFmt::kQ8_0, KvFmt::kInt8})
         for (KvFmt have : p.kv)
             if (have == f && p.kv8 == KvFmt::kAuto) p.kv8 = f;
-    p.cache_bias = kv_type_refusal(name, KvFmt::kFp16, 1.f, metal).empty();
+    p.cache_bias = arch_runs(name) && kv_type_refusal(name, KvFmt::kFp16, 1.f, metal).empty();
     p.dflash = arch_inkling(name) && !metal;
     return p;
 }

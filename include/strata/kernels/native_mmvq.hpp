@@ -146,6 +146,7 @@ struct MmvqSlots {
     const void* w[kMmvqSlotsMax];
     const void* x[kMmvqSlotsMax];
     float* y[kMmvqSlotsMax];
+    bool lanes = false;
 };
 bool native_mmvq_slots(int ggml_type, const MmvqSlots& slots, int count, int n_in, int n_out, void* stream);
 // Whether the slots launches take a warp per row group where a row's blocks fit one warp (an expert's IQ4_XS down
@@ -166,6 +167,7 @@ struct MmvqIds {
     int x_every;
     float* y;
     std::size_t y_stride;
+    bool lanes = false;
 };
 bool native_mmvq_ids_supported(int ggml_type);
 bool native_mmvq_ids(int ggml_type, const MmvqIds& ids, int count, int n_in, int n_out, void* stream);
@@ -179,10 +181,27 @@ bool native_mmvq_supported(int ggml_type) noexcept;
 std::size_t native_mmvq_weight_bytes(int ggml_type, int n_in, int n_out);
 void native_mmvq(int ggml_type, const void* weights, const void* x_q8_1, float* y,
                  int n_in, int n_out, int ncols, void* stream);
-/// S26 STRATA_LFUSE: native_mmvq(w1 -> y1) and native_mmvq(w2 -> y2), same type / shape / input, in ONE launch,
-/// bitwise the two calls. Returns false (nothing launched) where that is not the case (Q8_0, 2-8 columns only).
+/// S26 STRATA_LFUSE: native_mmvq(w1 -> y1) and native_mmvq(w2 -> y2), same type / input, in ONE launch, bitwise
+/// the two calls; w2 has n_out2 rows (0: n_out). Returns false (nothing launched) where that is not the case (Q8_0,
+/// 2-8 columns only).
 bool native_mmvq_pair(int ggml_type, const void* w1, const void* w2, const void* x_q8_1, float* y1, float* y2,
-                      int n_in, int n_out, int ncols, void* stream);
+                      int n_in, int n_out, int ncols, void* stream, int n_out2 = 0);
+/// native_mmvq() of 1 to 8 matrices of one type and width, one column each, every one on a q8_1 input of its own, in
+/// ONE launch: each row's block is native_small_mmvq_kernel's for it, the same bits.
+struct NativeMmvqMany {
+    const void* w[8];
+    const void* x_q8_1[8];
+    float* y[8];
+    int n_out[8];
+    int count;
+};
+bool native_mmvq_many_fits(int ggml_type, const NativeMmvqMany& m, int n_in);
+void native_mmvq_many(int ggml_type, const NativeMmvqMany& m, int n_in, void* stream);
+/// native_mmvq() of 1 to 8 matrices of one width, one column each, each of its own type (Q8_0, Q4_K, Q5_K, Q6_K; CUDA).
+bool native_mmvq_mixed_fits(const int* types, const NativeMmvqMany& m, int n_in);
+bool native_mmvq_mixed(const int* types, const NativeMmvqMany& m, int n_in, void* stream);
+/// native_quantize_q8_1() of 1 to 3 vectors of n_in values in one launch: the same bytes.
+void native_quantize_q8_1_many(const float* const* x, void* const* x_q8_1, int count, int n_in, void* stream);
 
 // Fork F4 (Eddoursul): 2..4 columns also INTERLEAVED, so one 16-byte load reads a position of every column: CP = 2 (2
 // columns) or 4 (3-4), zero-padded; nb = n_in / 32 blocks; int32 bm[nb][8][CP] (block-major), int32 pm[8][nb][CP]

@@ -14,6 +14,9 @@
 #include "engine.hpp"
 #include "strata/poly/kernels.hpp"   // KvInt8: what cache_int8() hands the attention under --kv int8
 
+#include <map>
+#include <tuple>
+
 namespace strata::poly {
 
 class Gemma4 final : public Engine {
@@ -36,12 +39,15 @@ protected:
     int streams() const override { return 1; }
     void layer_head(Layer& L, int il, int n) override;
     void layer_tail(Layer& L, int il, int n) override;
+    TailCarry tail_carry() const override { return {mlp_, n_embd_}; }
     void shift_rows(ptrdiff_t by) override;
     void output_rows(int first, int rows, float* h) override;
-    void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp) const override;
+    void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp,
+               const CacheBias* cb = nullptr) const override;
     bool route_card(int il, int n, int32_t* ids, float* w) override;
     void moe_shared(const Layer& L, int il, int n) override;
     void router_scores(const Layer& L, int n) override;
+    float route_logit_scale() const override;
     void finish_logits(float* logits, int rows) override;
     float embed_scale() const override;
     size_t extra_bytes() const override;
@@ -134,6 +140,8 @@ private:
     std::vector<Guess> guess_;
     Dev d_pre_, d_post_, d_out_norm_, d_table_, d_freq_;
     float *dxh_ = nullptr, *dg_gate_ = nullptr, *dg_up_ = nullptr, *dg_h_ = nullptr;   ///< its scratch
+    long long *d_draft_at_ = nullptr, *h_draft_at_ = nullptr;
+    std::map<std::tuple<int, int, int, int>, void*> draft_graphs_;   ///< (bound, first, room_key, draft_rows)
 };
 
 }  // namespace strata::poly

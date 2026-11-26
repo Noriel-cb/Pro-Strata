@@ -470,13 +470,16 @@ void Flint::output_rows(int first, int rows, float* h) {
 }
 
 // What ggml's MoE graph does for this model: sigmoid gates, the n_used largest of gate + bias (no bias in the
-// files so far), and weights from the bare gates, made to sum to one.
-void Flint::route(int il, const float* logits, int32_t, int* ids, float* w, float* probs) const {
+// files so far), and weights from the bare gates, made to sum to one.  With CacheBias, cached experts get +bias in
+// logit space before sigmoid for selection while weights stay the unbiased bare gates.
+void Flint::route(int il, const float* logits, int32_t, int* ids, float* w, float* probs, const CacheBias* cb) const {
     const std::vector<float>& bias = blocks_[(size_t) il].probs_b;
+    const bool use_cb = cb && cb->bias > 0.f && cb->slots;
     float* pick = probs + n_expert_;
     for (int e = 0; e < n_expert_; ++e) {
         probs[e] = 1.f / (1.f + std::exp(-logits[e]));
-        pick[e] = probs[e] + bias[(size_t) e];
+        const float sel = use_cb && cb->slots[e] ? 1.f / (1.f + std::exp(-(logits[e] + cb->bias))) : probs[e];
+        pick[e] = sel + bias[(size_t) e];
     }
     float sum = 0.f;
     for (int k = 0; k < n_used_; ++k) {

@@ -379,6 +379,8 @@ void Gemma4::alloc_caches() {
 }
 
 Gemma4::~Gemma4() {
+    // draft_graphs_ entries were registered in Engine::graphs_ by record_fn() and are destroyed in ~Engine().
+    draft_graphs_.clear();
     // The twins are the sequences' (the engine's), and the engine frees them with the sequences it holds; the
     // bound one's is here.
     if (twin_k_.base) vmm_free(twin_k_);
@@ -427,6 +429,10 @@ void Gemma4::assign_scratch() {
         dg_gate_ = fbuf((size_t) d_ff_);
         dg_up_ = fbuf((size_t) d_ff_);
         dg_h_ = fbuf((size_t) d_ff_);
+        if (!d_draft_at_) {
+            d_draft_at_ = (long long*) dmalloc(2 * sizeof(long long), "draft pos");
+            h_draft_at_ = (long long*) hmalloc(2 * sizeof(long long), "pinned memory");
+        }
     }
     // assign_scratch() runs twice (the first pass only counts), so this is guarded: without it the counting
     // pass's pair is allocated and dropped.
@@ -468,7 +474,7 @@ void Gemma4::save_card_rows(int64_t first, int64_t n, uint8_t* dst) {
         const size_t code_row = (size_t) B.n_kv * B.dim;
         const size_t delta_row = (size_t) B.n_kv * (B.dim / kQ8_0Values) * sizeof(uint16_t);
         const size_t row = int8() ? code_row : (size_t) B.n_kv * B.dim * sizeof(uint16_t);
-        const size_t bytes = (size_t) n * row, dbytes = int8() ? (size_t) n * delta_row : 0;
+        const size_t bytes = (size_t) n * row;
         if (bytes == 0) continue;
         const auto copy_out = [&](const void* cache, size_t one_row) {
             ck(cudaMemcpy(dst, (const uint8_t*) cache + (size_t) first * one_row, (size_t) n * one_row,
@@ -502,7 +508,7 @@ void Gemma4::load_card_rows(const uint8_t* src, int64_t from, int64_t count, int
         const size_t code_row = (size_t) B.n_kv * B.dim;
         const size_t delta_row = (size_t) B.n_kv * (B.dim / kQ8_0Values) * sizeof(uint16_t);
         const size_t row = int8() ? code_row : (size_t) B.n_kv * B.dim * sizeof(uint16_t);
-        const size_t bytes = (size_t) n * row, dbytes = int8() ? (size_t) n * delta_row : 0;
+        const size_t bytes = (size_t) n * row;
         if (bytes == 0) continue;
         const auto copy_in = [&](void* cache, size_t one_row) {
             ck(cudaMemcpy((uint8_t*) cache + (size_t) first * one_row, src + (size_t) (first - from) * one_row,
@@ -686,14 +692,15 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
     lin(B.wq, xn_, qraw_, n, xq_);
     head_norm_rope(qraw_, B.dim, fp(B.q_norm), q_, B.dim, n_head_, B.n_rot, B.theta_scale, pos, n, rms_eps_, st_,
                    freq, nullptr, 1, at);
-    lin(B.wk, xn_, kraw_, n, xq_);
-    head_norm_rope(kraw_, B.dim, fp(B.k_norm), k_, B.dim, B.n_kv, B.n_rot, B.theta_scale, pos, n, rms_eps_, st_,
-                   freq, nullptr, 1, at);
     const float* values = kraw_;   // a layer without a value projection takes the keys'
     if (B.wv.p) {
-        lin(B.wv, xn_, vraw_, n, xq_);
+        lin_pair(B.wk, B.wv, xn_, kraw_, vraw_, n, xq_);
         values = vraw_;
+    } else {
+        lin(B.wk, xn_, kraw_, n, xq_);
     }
+    head_norm_rope(kraw_, B.dim, fp(B.k_norm), k_, B.dim, B.n_kv, B.n_rot, B.theta_scale, pos, n, rms_eps_, st_,
+                   freq, nullptr, 1, at);
     head_norm_rope(values, B.dim, nullptr, v_, B.dim, B.n_kv, 0, 1.f, pos, n, rms_eps_, st_);
     store(k_, B, pos, n, false);
     store(v_, B, pos, n, true);
@@ -739,11 +746,12 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
 void Gemma4::attn_rows(Block& B, int n) {
     const float* freq = B.swa ? nullptr : fp(freq_);
     lin(B.wq, xn_, qraw_, n, xq_);
-    lin(B.wk, xn_, kraw_, n, xq_);
     const float* values = kraw_;   // a layer without a value projection takes the keys'
     if (B.wv.p) {
-        lin(B.wv, xn_, vraw_, n, xq_);
+        lin_pair(B.wk, B.wv, xn_, kraw_, vraw_, n, xq_);
         values = vraw_;
+    } else {
+        lin(B.wk, xn_, kraw_, n, xq_);
     }
     head_norm_rope(values, B.dim, nullptr, v_, B.dim, B.n_kv, 0, 1.f, 0, n, rms_eps_, st_);   // a norm, no turn
     const size_t hq = (size_t) n_head_ * B.dim, kv = (size_t) B.n_kv * B.dim;
@@ -800,8 +808,14 @@ void Gemma4::attn_rows(Block& B, int n) {
 void Gemma4::layer_head(Layer& L, int il, int n) {
     Block& B = blocks_[(size_t) il];
     const int all = n * n_embd_;
-    rms_norm(r_, fp(L.attn_norm), xn_, n_embd_, n, rms_eps_, st_);
-    kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
+    const bool fuse_norm = !opt_.dump && (n_embd_ % 32) == 0;
+    if (fuse_norm) {
+        kernels::native_add_rms_norm_q8_1(r_, nullptr, fp(L.attn_norm), xn_, xq_, n_embd_, n, rms_eps_,
+                                          sum_threads(n_embd_), st_);
+    } else {
+        rms_norm(r_, fp(L.attn_norm), xn_, n_embd_, n, rms_eps_, st_);
+        kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
+    }
     dbg("attn_in", il, xn_, n_embd_);
     attn(B, pos_, n);
     rms_norm(ao_, fp(B.post_attn), cur_, n_embd_, n, rms_eps_, st_);
@@ -818,8 +832,13 @@ void Gemma4::layer_head(Layer& L, int il, int n) {
     }
     // the MLP is beside the experts, and goes after the router, while the host routes (moe_shared())
     rms_norm(r_, fp(B.rscale), rin_, n_embd_, n, rms_eps_, st_);
-    rms_norm(r_, fp(B.pre_moe), xn_, n_embd_, n, rms_eps_, st_);
-    kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
+    if (fuse_norm) {
+        kernels::native_add_rms_norm_q8_1(r_, nullptr, fp(B.pre_moe), xn_, xq_, n_embd_, n, rms_eps_,
+                                          sum_threads(n_embd_), st_);
+    } else {
+        rms_norm(r_, fp(B.pre_moe), xn_, n_embd_, n, rms_eps_, st_);
+        kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
+    }
     dbg("ffn_in", il, xn_, n_embd_);
     if (!batched(L, n)) moe_router(L, n);
 }
@@ -830,11 +849,23 @@ void Gemma4::router_scores(const Layer& L, int n) { lin(L.gate_inp, rin_, rl_, n
 // The dense MLP of the layer's normed residual, into `out`.
 void Gemma4::mlp(const Layer& L, int il, int n, float* out) {
     const Block& B = blocks_[(size_t) il];
-    rms_norm(r_, fp(L.ffn_norm), cur_, n_embd_, n, rms_eps_, st_);
-    lin(B.ffn_gate, cur_, g_, n);
-    lin(B.ffn_up, cur_, u_, n);
-    geglu(g_, u_, h_, n * n_ff_, st_);
-    lin(B.ffn_down, h_, out, n);
+    if (n < kStageRows && !opt_.dump && (n_embd_ % 32) == 0 && B.ffn_gate.type != kTypeF32 &&
+        B.ffn_gate.type != kTypeBF16 && B.ffn_up.type != kTypeF32 && B.ffn_up.type != kTypeBF16) {
+        kernels::native_add_rms_norm_q8_1(r_, nullptr, fp(L.ffn_norm), cur_, q8_, n_embd_, n, rms_eps_,
+                                          sum_threads(n_embd_), st_);
+        lin_pair(B.ffn_gate, B.ffn_up, cur_, g_, u_, n, q8_);
+    } else {
+        rms_norm(r_, fp(L.ffn_norm), cur_, n_embd_, n, rms_eps_, st_);
+        lin_pair(B.ffn_gate, B.ffn_up, cur_, g_, u_, n);
+    }
+    if (n < kStageRows && !opt_.dump && (n_ff_ % 32) == 0 && B.ffn_down.type != kTypeF32 &&
+        B.ffn_down.type != kTypeBF16) {
+        geglu_q8(g_, u_, q8_, n * n_ff_, st_);
+        lin(B.ffn_down, h_, out, n, q8_);
+    } else {
+        geglu(g_, u_, h_, n * n_ff_, st_);
+        lin(B.ffn_down, h_, out, n);
+    }
 }
 
 // No expert is shared: the routed experts' sum starts from nothing.  The MLP beside them goes here, after the
@@ -884,46 +915,100 @@ void Gemma4::draft_step(int32_t token, int i) {
     embed(token, h_r_);
     const float scale = embed_scale();
     for (int k = 0; k < e; ++k) h_r_[k] *= scale;
-    copy2(h_r_, dxh_, e, i == 0 ? hn_ : own, dxh_ + e, e, st_);
-    float* x = r_;
-    lin(d_pre_, dxh_, x, 1);
-    for (const Guess& G : guess_) {
-        const Block& B = blocks_[(size_t) G.of];
-        rms_norm(x, fp(G.attn_norm), xn_, a, 1, d_eps_, st_);
-        lin(G.wq, xn_, qraw_, 1);
-        head_norm_rope(qraw_, G.dim, fp(G.q_norm), q_, G.dim, n_head_, G.n_rot, G.theta_scale, pos_, 1, d_eps_, st_,
-                       G.swa ? nullptr : fp(d_freq_));
-        // a window layer's token attends itself and the window_ - 1 before it; the asking token has no row
-        if (int8k())
-            attend_int8_mixed(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), B.vals, pos_ - 1, 1, score_, chunk_,
-                            att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
-        else if (int8())
-            attend_int8(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), cache_int8(B, true), pos_ - 1, 1, score_, chunk_,
-                      att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
-        else
-            attend(q_, B.keys, B.vals, pos_ - 1, 1, score_, chunk_, att_, G.dim, n_head_, B.n_kv, 1.f, st_,
-                   G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0);
-        lin(G.wo, att_, ao_, 1);
-        rms_norm(ao_, fp(G.post_attn), cur_, a, 1, d_eps_, st_);
-        axpy(cur_, 1.f, x, a, true, st_);
-
-        rms_norm(x, fp(G.ffn_norm), xn_, a, 1, d_eps_, st_);
-        lin(G.ffn_gate, xn_, dg_gate_, 1);
-        lin(G.ffn_up, xn_, dg_up_, 1);
-        geglu(dg_gate_, dg_up_, dg_h_, d_ff_, st_);
-        lin(G.ffn_down, dg_h_, cur_, 1);
-        rms_norm(cur_, fp(G.post_ffn), fo_, a, 1, d_eps_, st_);
-        axpy(fo_, 1.f, x, a, true, st_);
-        if (G.out_scale != 1.f) axpy(x, G.out_scale, x, a, false, st_);
+    const bool graph_on = opt_.graphs && !opt_.dump && d_draft_at_ != nullptr;
+    if (graph_on) {
+        h_draft_at_[0] = pos_ - 1;   // attend() last key row
+        h_draft_at_[1] = pos_;       // head_norm_rope() query position
+        copy2(h_r_, dxh_, e, h_draft_at_, d_draft_at_, 4, st_);
+    } else {
+        copy2(h_r_, dxh_, e, i == 0 ? hn_ : own, dxh_ + e, e, st_);
     }
-    rms_norm(x, fp(d_out_norm_), xn_, a, 1, d_eps_, st_);
-    Dev table = d_table_;   // the matrix's first rows are the common tokens'
-    table.n_out = draft_rows();
-    lin(table, xn_, logits_, 1);
-    lin(d_post_, xn_, own, 1);
+
+    const int n_draft_rows = draft_rows();
+    const auto body = [&](const long long* at_dev) {
+        if (at_dev)
+            copy2(i == 0 ? hn_ : own, dxh_ + e, e, nullptr, nullptr, 0, st_);
+        float* x = r_;
+        lin(d_pre_, dxh_, x, 1);
+        const bool fuse_norm = !opt_.dump && (a % 32) == 0;
+        for (const Guess& G : guess_) {
+            const Block& B = blocks_[(size_t) G.of];
+            if (fuse_norm && G.wq.type != kTypeF32 && G.wq.type != kTypeBF16) {
+                kernels::native_add_rms_norm_q8_1(x, nullptr, fp(G.attn_norm), xn_, xq_, a, 1, d_eps_,
+                                                  sum_threads(a), st_);
+                lin(G.wq, xn_, qraw_, 1, xq_);
+            } else {
+                rms_norm(x, fp(G.attn_norm), xn_, a, 1, d_eps_, st_);
+                lin(G.wq, xn_, qraw_, 1);
+            }
+            head_norm_rope(qraw_, G.dim, fp(G.q_norm), q_, G.dim, n_head_, G.n_rot, G.theta_scale, pos_, 1, d_eps_, st_,
+                           G.swa ? nullptr : fp(d_freq_), nullptr, 1, at_dev ? at_dev + 1 : nullptr);
+            // a window layer's token attends itself and the window_ - 1 before it; the asking token has no row
+            const int sized = !at_dev ? 0 : G.swa ? std::min(window_ - 1, opt_.max_context) : room(1);
+            if (int8k())
+                attend_int8_mixed(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), B.vals, pos_ - 1, 1, score_, chunk_,
+                                att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0,
+                                false, at_dev, sized);
+            else if (int8())
+                attend_int8(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), cache_int8(B, true), pos_ - 1, 1, score_,
+                          chunk_, att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0,
+                          false, at_dev, sized);
+            else
+                attend(q_, B.keys, B.vals, pos_ - 1, 1, score_, chunk_, att_, G.dim, n_head_, B.n_kv, 1.f, st_,
+                       G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0, false, at_dev, sized);
+            lin(G.wo, att_, ao_, 1);
+            rms_norm(ao_, fp(G.post_attn), cur_, a, 1, d_eps_, st_);
+            if (fuse_norm && G.ffn_gate.type != kTypeF32 && G.ffn_gate.type != kTypeBF16 &&
+                G.ffn_up.type != kTypeF32 && G.ffn_up.type != kTypeBF16) {
+                kernels::native_add_rms_norm_q8_1(x, cur_, fp(G.ffn_norm), xn_, xq_, a, 1, d_eps_,
+                                                  sum_threads(a), st_);
+                lin_pair(G.ffn_gate, G.ffn_up, xn_, dg_gate_, dg_up_, 1, xq_);
+            } else {
+                axpy(cur_, 1.f, x, a, true, st_);
+                rms_norm(x, fp(G.ffn_norm), xn_, a, 1, d_eps_, st_);
+                lin_pair(G.ffn_gate, G.ffn_up, xn_, dg_gate_, dg_up_, 1);
+            }
+            if (fuse_norm && (d_ff_ % 32) == 0 && G.ffn_down.type != kTypeF32 && G.ffn_down.type != kTypeBF16) {
+                geglu_q8(dg_gate_, dg_up_, q8_, d_ff_, st_);
+                lin(G.ffn_down, dg_h_, cur_, 1, q8_);
+            } else {
+                geglu(dg_gate_, dg_up_, dg_h_, d_ff_, st_);
+                lin(G.ffn_down, dg_h_, cur_, 1);
+            }
+            rms_norm(cur_, fp(G.post_ffn), fo_, a, 1, d_eps_, st_);
+            axpy(fo_, 1.f, x, a, true, st_);
+            if (G.out_scale != 1.f) axpy(x, G.out_scale, x, a, false, st_);
+        }
+        if (fuse_norm && d_table_.type != kTypeF32 && d_table_.type != kTypeBF16 &&
+            d_post_.type != kTypeF32 && d_post_.type != kTypeBF16) {
+            kernels::native_add_rms_norm_q8_1(x, nullptr, fp(d_out_norm_), xn_, xq_, a, 1, d_eps_,
+                                              sum_threads(a), st_);
+            Dev table = d_table_;   // the matrix's first rows are the common tokens'
+            table.n_out = n_draft_rows;
+            lin(table, xn_, logits_, 1, xq_);
+            lin(d_post_, xn_, own, 1, xq_);
+        } else {
+            rms_norm(x, fp(d_out_norm_), xn_, a, 1, d_eps_, st_);
+            Dev table = d_table_;   // the matrix's first rows are the common tokens'
+            table.n_out = n_draft_rows;
+            lin(table, xn_, logits_, 1);
+            lin(d_post_, xn_, own, 1);
+        }
+    };
+
+    if (graph_on) {
+        const auto key = std::make_tuple(bound_, i == 0 ? 0 : 1, room_key(1), n_draft_rows);
+        void*& g = draft_graphs_[key];
+        if (!g) g = record_fn([&] { body(d_draft_at_); });
+        ck(cudaGraphLaunch((cudaGraphExec_t) g, cs(st_)), "gemma4 draft graph");
+    } else {
+        body(nullptr);
+    }
 }
 
 float Gemma4::embed_scale() const { return std::sqrt((float) n_embd_); }
+
+float Gemma4::route_logit_scale() const { return 1.f / std::sqrt((float) n_embd_); }
 
 bool Gemma4::route_card(int il, int n, int32_t* ids, float* w) {
     const Block& B = blocks_[(size_t) il];
@@ -934,9 +1019,28 @@ bool Gemma4::route_card(int il, int n, int32_t* ids, float* w) {
 
 // What ggml's MoE graph does for this model: the router's scores over the root of the width, a softmax over every
 // expert, the n_used most likely with their weights made to sum to one, and each expert's own scale on its output.
-void Gemma4::route(int il, const float* logits, int32_t, int* ids, float* w, float* probs) const {
+// With CacheBias, cached experts get +bias in softmax-logit space (logits * s) for selection while weights stay
+// Gemma 4's unbiased softmax weights * escale.
+void Gemma4::route(int il, const float* logits, int32_t, int* ids, float* w, float* probs, const CacheBias* cb) const {
     const std::vector<float>& escale = blocks_[(size_t) il].escale;
     const float s = 1.f / std::sqrt((float) n_embd_);
+    if (cb && cb->bias > 0.f && cb->slots) {
+        float* pick = probs;
+        for (int e = 0; e < n_expert_; ++e) pick[e] = logits[e] * s + (cb->slots[e] ? cb->bias : 0.f);
+        for (int k = 0; k < n_used_; ++k) {
+            int best = 0;
+            for (int e = 1; e < n_expert_; ++e)
+                if (pick[e] > pick[best]) best = e;
+            ids[k] = best;
+            pick[best] = -INFINITY;
+        }
+        float mx = logits[ids[0]] * s, sum = 0.f;
+        for (int k = 1; k < n_used_; ++k) mx = std::max(mx, logits[ids[k]] * s);
+        for (int k = 0; k < n_used_; ++k) sum += w[k] = std::exp(logits[ids[k]] * s - mx);
+        const float denom = std::max(sum, kMinWeightSum);
+        for (int k = 0; k < n_used_; ++k) w[k] = w[k] / denom * escale[(size_t) ids[k]];
+        return;
+    }
     float mx = logits[0] * s;
     for (int e = 1; e < n_expert_; ++e) mx = std::max(mx, logits[e] * s);
     double all = 0.0;

@@ -410,7 +410,8 @@ void DeepSeek4::attention(Block& B, int64_t pos, int n) {
 
 // What ggml's MoE graph does for this model: sqrt(softplus) of the router's scores; the n_used largest of those
 // plus the layer's bias, or in the first layers the token's own experts; their weights summed to one and scaled.
-void DeepSeek4::route(int il, const float* logits, int32_t token, int* ids, float* w, float* probs) const {
+void DeepSeek4::route(int il, const float* logits, int32_t token, int* ids, float* w, float* probs,
+                      const CacheBias* cb) const {
     const Block& B = blocks_[(size_t) il];
     for (int e = 0; e < n_expert_; ++e) {
         const float x = logits[e];
@@ -424,8 +425,16 @@ void DeepSeek4::route(int il, const float* logits, int32_t token, int* ids, floa
             sum += w[k];
         }
     } else {
+        const bool use_cb = cb && cb->bias > 0.f && cb->slots;
         float* pick = probs + n_expert_;
-        for (int e = 0; e < n_expert_; ++e) pick[e] = probs[e] + B.probs_b[(size_t) e];
+        for (int e = 0; e < n_expert_; ++e) {
+            float sel = probs[e];
+            if (use_cb && cb->slots[e]) {
+                const float xb = logits[e] + cb->bias;
+                sel = std::sqrt(xb > 20.0f ? xb : std::log(1.0f + std::exp(xb)));
+            }
+            pick[e] = sel + B.probs_b[(size_t) e];
+        }
         for (int k = 0; k < n_used_; ++k) {
             int best = 0;
             for (int e = 1; e < n_expert_; ++e)

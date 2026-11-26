@@ -95,4 +95,38 @@ inline int64_t ram_budget_mib(size_t outside, size_t avail, bool tight, bool loc
     return std::max<int64_t>(1024, (int64_t) ((avail > headroom ? avail - headroom : 0) >> 20));
 }
 
+// Pro-Strata (Phase 1 convergence): parse PROMPIT's --resident-budget-gib value using the same rule as
+// frontend/engine_route.hpp (digits and at most one '.', 0 to 1024 GiB; 0 disables RAM budget & auto direct reads).
+inline constexpr double kResidentBudgetMaxGiB = 1024.0;
+inline bool parse_resident_budget_gib(const std::string& val, double& out, std::string& err) {
+    if (val.empty() || val.find_first_not_of("0123456789.") != std::string::npos) {
+        err = "--resident-budget-gib " + val + ": a number of GiB from 0 (no RAM budget) to 1024";
+        return false;
+    }
+    char* end = nullptr;
+    const double g = std::strtod(val.c_str(), &end);
+    if (end == val.c_str() || *end != '\0' || !(g >= 0.0 && g <= kResidentBudgetMaxGiB)) {
+        err = "--resident-budget-gib " + val + ": a number of GiB from 0 (no RAM budget) to 1024";
+        return false;
+    }
+    out = g;
+    err.clear();
+    return true;
+}
+
+// Clamp an explicit --resident-budget-gib (> 0) to available RAM less headroom and a 256 MiB margin (matching strata's
+// clamp_resident_budget in src/core/expert_source.cpp:89-95). Returns 0 when available RAM is at or below headroom
+// (e.g. Steam Deck shared memory), so strata-poly skips pool_ allocation while still keeping unbuffered prompt reads.
+inline int64_t clamp_resident_budget_mib(double gib, size_t avail, bool tight) {
+    if (!(gib > 0.0)) return -1;
+    const uint64_t req = (uint64_t) (gib * (double) kTightGiB);
+    if (avail == 0) return std::max<int64_t>(1, (int64_t) (req >> 20));
+    const uint64_t headroom = tight ? kTightBudgetHeadroom : kRamHeadroom;
+    const uint64_t room = avail > headroom ? avail - headroom : 0;
+    if (req <= room) return std::max<int64_t>(1, (int64_t) (req >> 20));
+    const uint64_t margin = 256ull << 20;
+    const uint64_t clamped = room > margin ? room - margin : 0;
+    return (int64_t) (clamped >> 20);
+}
+
 }  // namespace strata::poly
