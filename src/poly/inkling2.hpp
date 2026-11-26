@@ -24,6 +24,7 @@
 #include "inkling2_kernels.hpp"
 
 #include <cstdio>
+#include <tuple>
 
 namespace strata::poly {
 
@@ -42,7 +43,10 @@ protected:
     void begin_pass() override;
     size_t recurrent_floats() const override;
     bool snaps_spread() const override { return true; }
+    size_t extra_bytes() const override;
+    void load_extra(const uint8_t* src, int64_t pos) override;
     void save_layer(int il, int64_t pos, uint8_t* dst) override;
+    void save_last(int64_t pos, uint8_t* dst) override;
     void alloc_caches() override;
     void assign_scratch() override;
     int widest() const override;
@@ -54,11 +58,8 @@ protected:
     void draft_rows(const int32_t* tokens, int first, int n) override;
     bool external_block_drafter() const override { return dspark_on_; }
     void draft_block(int32_t token, int max_n, Likeliest* out, int& n_out) override;
-    void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp) const override;
-    void route_biased(int il, const Layer& cached, const float* logits, int32_t token, int* ids, float* w,
-                      float* tmp) override;
-    /// route()'s picks and weights; with `cached`, Options::cache_bias joins the pick of each expert it has in VRAM
-    void pick_experts(int il, const float* logits, const Layer* cached, int* ids, float* w, float* probs) const;
+    void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp,
+               const CacheBias* cb = nullptr) const override;
     bool route_card(int il, int n, int32_t* ids, float* w) override;
     void moe_shared(const Layer& L, int il, int n) override;
     void finish_logits(float* logits, int rows) override;
@@ -112,6 +113,7 @@ private:
 
     std::vector<Block> blocks_;
     int n_head_ = 0, n_kv_ = 0, head_dim_ = 0, n_conv_ = 0, n_rel_ = 0, ext_full_ = 0, swa_ = 0;
+    int ring_ = 0, keep_ = 0;   ///< SWA ring capacity and saved window rows (extra_bytes())
     int block_size_ = 0, core_start_ = 0, core_end_ = 0, passes_ = 0, rank_ = 0, n_phys_ = 0, n_real_ = 0;
     float qk_clip_ = 0, rel_clip_ = 0, log_floor_ = 0, log_alpha_ = 0, w_scale_ = 0, softcap_ = 0;
     std::vector<uint8_t> is_swa_;   ///< by the file's layer
@@ -121,12 +123,20 @@ private:
     /// a side's bytes a row: its codes, and its block scales (0 for fp16)
     size_t code_row(int fmt) const;
     size_t scale_row(int fmt) const;
-    /// a call's rows of x (n values each) into one side of the cache, from pos_ or where `at` says
-    void store_side(const float* x, void* code, uint16_t* scale, int fmt, const long long* at, int rows);
+    /// a call's rows of x (n values each) into one side of the cache, from pos_ or where `at` says (wrapping `ring`)
+    void store_side(const float* x, void* code, uint16_t* scale, int fmt, const long long* at, int rows, int ring);
     /// every cache buffer of a layer with its bytes a row, in the order card rows are saved
     int sides(const Block& B, void* buf[4], size_t bytes[4]) const;
-    /// the drafter's rows (--draft-model): its captures and each drafter layer's context keys and values, saved after
-    /// the layers' in card rows; none without a drafter
+    /// the last `keep` positions before `pos` as contiguous runs of a `ring`-row ring buffer
+    template <class F>
+    static void window_runs(int64_t pos, int ring, int keep, F&& f) {
+        for (int64_t p = std::max<int64_t>(0, pos - keep); p < pos;) {
+            const int64_t at = p % ring, m = std::min<int64_t>(pos - p, ring - at);
+            f((size_t) (p - (pos - keep)), (size_t) at, (size_t) m);
+            p += m;
+        }
+    }
+    /// the drafter's full-context rows (--draft-model), saved after the target full layers' in card rows
     static constexpr int kDsSidesMax = 1 + 2 * 16;
     int ds_sides(void* buf[kDsSidesMax], size_t bytes[kDsSidesMax]) const;
     Dev tok_norm_, out_res_query_;
@@ -138,8 +148,8 @@ private:
         Dev wq, q_norm, wk, k_norm, wv;
         Dev wk_ctx, k_ctx_norm, wv_ctx, wo;
         Dev ffn_norm, ffn_gate, ffn_up, ffn_down;
-        uint16_t* k_ctx = nullptr;   ///< [max_ctx, ds_kv_, ds_dim_], fp16
-        uint16_t* v_ctx = nullptr;   ///< [max_ctx, ds_kv_, ds_dim_], fp16
+        uint16_t* k_ctx = nullptr;   ///< [ds_ring_ or max_ctx, ds_kv_, ds_dim_], fp16
+        uint16_t* v_ctx = nullptr;   ///< [ds_ring_ or max_ctx, ds_kv_, ds_dim_], fp16
     };
     void load_dspark_shape();
     int ds_slot_of(int il) const {
@@ -152,24 +162,31 @@ private:
     bool ds_has_markov_ = false;
     int ds_layers_ = 0, ds_ff_ = 0, ds_head_ = 0, ds_kv_ = 0, ds_dim_ = 0, ds_rot_ = 0;
     int ds_swa_win_ = 0, ds_block_size_ = 8, ds_rank_ = 0;
+    int ds_h4_ring_ = 0, ds_ring_ = 0, ds_keep_ = 0;
     int ds_target_[4] = {-1, -1, -1, -1};
     float ds_eps_ = 1e-6f, ds_theta_scale_ = 1.f;
     std::vector<DSparkLayer> ds_blocks_;
     Dev ds_tok_norm_, ds_mask_embd_, ds_out_norm_;
     Dev ds_markov_ctx_mix_, ds_markov_ctx_norm_, ds_markov_w1_, ds_joint_proj_, ds_joint_bias_, ds_markov_w2_, ds_markov_w2_bias_;
-    uint16_t* ds_h4_ = nullptr;      ///< [max_ctx, 4, n_embd_], fp16 target layer captures
+    uint16_t* ds_h4_ = nullptr;      ///< [ds_h4_ring_, 4, n_embd_], fp16 target layer captures
 
     // device scratch
     float *ain_ = nullptr, *mixo_ = nullptr, *msg_ = nullptr, *cat_ = nullptr, *cg_ = nullptr, *cgain_ = nullptr,
           *cforget_ = nullptr;
     float *q_ = nullptr, *k_ = nullptr, *v_ = nullptr, *rr_ = nullptr, *gt_ = nullptr, *sk_ = nullptr,
           *dk_ = nullptr, *dv_ = nullptr, *att_ = nullptr, *xmix_ = nullptr, *score_ = nullptr;
+    size_t score_floats_ = 0;
     // DSpark scratch (only allocated when dspark_on_ is true)
     float *ds_ctx_ = nullptr, *ds_ctxn_ = nullptr, *ds_x_ = nullptr, *ds_xn_ = nullptr, *ds_qraw_ = nullptr,
           *ds_q_ = nullptr, *ds_kraw_ = nullptr, *ds_k_ = nullptr, *ds_v_ = nullptr, *ds_att_ = nullptr,
           *ds_ao_ = nullptr, *ds_ffg_ = nullptr, *ds_ffu_ = nullptr, *ds_ffh_ = nullptr, *ds_h_out_ = nullptr,
           *ds_markov_ctx_ = nullptr, *ds_rnn_state_ = nullptr, *ds_z_ = nullptr, *ds_proj_ = nullptr,
-          *ds_out_vec_ = nullptr, *ds_bias_delta_ = nullptr;
+          *ds_out_vec_ = nullptr, *ds_bias_delta_ = nullptr, *ds_part_ = nullptr;
+    size_t ds_part_floats_ = 0;
+    Likeliest* d_ds_out_ = nullptr;
+    long long *d_ds_at_ = nullptr, *h_ds_at_ = nullptr;
+    int32_t *d_ds_prev_ = nullptr, *h_ds_prev_ = nullptr;
+    std::map<std::tuple<int, int, bool>, void*> ds_graphs_;   ///< (bound seq, n_pred, use_markov) -> cudaGraphExec_t
 
     // STRATA_INK_DUMP=file,slot:slot:...,pos: the stages of llama.cpp's layers `slot` for the token at position
     // `pos`, in inkling_ref's dump format, each record named <stage>@<slot>

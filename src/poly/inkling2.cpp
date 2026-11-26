@@ -306,10 +306,9 @@ void Inkling2::load_layer(int il) {
     B.ip = phys(il);
     B.pass = pass_of(il);
     B.swa = is_swa_[(size_t) B.ip] != 0;
-    // The attention's launches read the position on the card when they are recorded.  STRATA_INK_DUMP reads
-    // values on the host in the middle of a layer, which a recording cannot.  DSpark target layers capture
-    // their output at the live position `pos_`, so those 4 layers stay unrecorded when DSpark is active.
-    L.fixed = std::getenv("STRATA_INK_DUMP") == nullptr && (!dspark_on_ || ds_slot_of(il) < 0);
+    // Every layer (including DSpark's 4 target layers, which store into ds_h4_ at `at_`) can be captured into
+    // CUDA Graphs unless STRATA_INK_DUMP inspects intermediate tensors on the host.
+    L.fixed = std::getenv("STRATA_INK_DUMP") == nullptr;
     auto has = [&](const char* n) { return tensor(il, n) != nullptr; };
     auto f32 = [&](const char* n, int64_t a, int64_t b = 1) { return upload(tensor(il, n), blk(B.ip, n), a, b, kF32); };
     auto mat = [&](const char* n, int64_t a, int64_t b) { return upload(tensor(il, n), blk(B.ip, n), a, b, kAnyMat); };
@@ -449,17 +448,27 @@ size_t Inkling2::scale_row(int fmt) const {
     return fmt == ink::kF16 ? 0 : (size_t) n_kv_ * head_dim_ / 32 * sizeof(uint16_t);
 }
 
-void Inkling2::store_side(const float* x, void* code, uint16_t* scale, int fmt, const long long* at, int rows) {
+void Inkling2::store_side(const float* x, void* code, uint16_t* scale, int fmt, const long long* at, int rows,
+                          int ring) {
     const int n = n_kv_ * head_dim_;
     if (fmt == ink::kQ8) {
-        if (at) store_q8_at(x, (int8_t*) code, scale, n, at, rows, 0, st_);
-        else store_q8(x, (int8_t*) code, scale, n, pos_, rows, st_);
+        if (at) return store_q8_at(x, (int8_t*) code, scale, n, at, rows, ring, st_);
+        if (!ring) return store_q8(x, (int8_t*) code, scale, n, pos_, rows, st_);
+        const int r0 = (int) (pos_ % ring), head = std::min(rows, ring - r0);
+        store_q8(x, (int8_t*) code, scale, n, r0, head, st_);
+        if (head < rows) store_q8(x + (size_t) head * n, (int8_t*) code, scale, n, 0, rows - head, st_);
     } else if (fmt == ink::kQ4) {
-        if (at) store_q4_at(x, (uint8_t*) code, scale, n, at, rows, 0, st_);
-        else store_q4(x, (uint8_t*) code, scale, n, pos_, rows, st_);
+        if (at) return store_q4_at(x, (uint8_t*) code, scale, n, at, rows, ring, st_);
+        if (!ring) return store_q4(x, (uint8_t*) code, scale, n, pos_, rows, st_);
+        const int r0 = (int) (pos_ % ring), head = std::min(rows, ring - r0);
+        store_q4(x, (uint8_t*) code, scale, n, r0, head, st_);
+        if (head < rows) store_q4(x + (size_t) head * n, (uint8_t*) code, scale, n, 0, rows - head, st_);
     } else {
-        if (at) store_f16_at(x, (uint16_t*) code, n, at, rows, 0, st_);
-        else store_f16(x, (uint16_t*) code, n, pos_, rows, st_);
+        if (at) return store_f16_at(x, (uint16_t*) code, n, at, rows, ring, st_);
+        if (!ring) return store_f16(x, (uint16_t*) code, n, pos_, rows, st_);
+        const int r0 = (int) (pos_ % ring), head = std::min(rows, ring - r0);
+        store_f16(x, (uint16_t*) code, n, r0, head, st_);
+        if (head < rows) store_f16(x + (size_t) head * n, (uint16_t*) code, n, 0, rows - head, st_);
     }
 }
 
@@ -475,15 +484,14 @@ int Inkling2::sides(const Block& B, void* buf[4], size_t bytes[4]) const {
     return k;
 }
 
-// The drafter's rows, one a position like the attention caches: the target layers' captures it reads (ds_h4_) and
-// each drafter layer's context keys and values. A conversation parked and brought back (save_card_rows /
-// load_card_rows) takes them along; without them the drafter attended over whatever the last conversation left there.
+// The drafter's full-context rows, one a position like the full target layers' caches.  SWA drafter layers and the
+// 1-row ds_h4_ ring live in extra_bytes() (saved/restored with state).
 int Inkling2::ds_sides(void* buf[kDsSidesMax], size_t bytes[kDsSidesMax]) const {
     if (!dspark_on_ || !ds_h4_) return 0;
     int k = 0;
     const size_t ds_row = (size_t) ds_kv_ * (size_t) ds_dim_ * sizeof(uint16_t);
-    buf[k] = ds_h4_, bytes[k++] = (size_t) 4 * (size_t) n_embd_ * sizeof(uint16_t);
-    for (const DSparkLayer& D : ds_blocks_) {   // at most 16 (load_dspark_shape)
+    for (const DSparkLayer& D : ds_blocks_) {
+        if (D.swa) continue;
         buf[k] = D.k_ctx, bytes[k++] = ds_row;
         buf[k] = D.v_ctx, bytes[k++] = ds_row;
     }
@@ -491,23 +499,43 @@ int Inkling2::ds_sides(void* buf[kDsSidesMax], size_t bytes[kDsSidesMax]) const 
 }
 
 void Inkling2::alloc_caches() {
+    ring_ = std::min(opt_.max_context, swa_ + rows_);
+    keep_ = std::min(swa_ - 1, opt_.max_context);
     const size_t per_layer = (size_t) (n_conv_ - 1) * hist_ch();
     for (int il = 0; il < (int) blocks_.size(); ++il) {
         Block& B = blocks_[(size_t) il];
         if (!runs(il)) continue;
-        // the same calls in the same order every time: kv_alloc() hands the batch's other sequences theirs in order
-        B.keys = kv_alloc(code_row(kfmt_), 1);
-        B.kscale = kfmt_ == ink::kF16 ? nullptr : (uint16_t*) kv_alloc(scale_row(kfmt_), 1);
-        B.vals = kv_alloc(code_row(vfmt_), 1);
-        B.vscale = vfmt_ == ink::kF16 ? nullptr : (uint16_t*) kv_alloc(scale_row(vfmt_), 1);
+        if (B.swa) {
+            // Sliding-window layers (40 of 48) only need a fixed ring of swa_ + rows_ rows (saves ~2.7 GiB at 32K q8_0!)
+            B.keys = seq_alloc((size_t) ring_ * code_row(kfmt_), "the attention cache");
+            B.kscale = kfmt_ == ink::kF16 ? nullptr
+                                          : (uint16_t*) seq_alloc((size_t) ring_ * scale_row(kfmt_), "the attention cache");
+            B.vals = seq_alloc((size_t) ring_ * code_row(vfmt_), "the attention cache");
+            B.vscale = vfmt_ == ink::kF16 ? nullptr
+                                          : (uint16_t*) seq_alloc((size_t) ring_ * scale_row(vfmt_), "the attention cache");
+        } else {
+            B.keys = kv_alloc(code_row(kfmt_), 1);
+            B.kscale = kfmt_ == ink::kF16 ? nullptr : (uint16_t*) kv_alloc(scale_row(kfmt_), 1);
+            B.vals = kv_alloc(code_row(vfmt_), 1);
+            B.vscale = vfmt_ == ink::kF16 ? nullptr : (uint16_t*) kv_alloc(scale_row(vfmt_), 1);
+        }
         B.hist = state_ + (size_t) il * per_layer;
     }
     if (dspark_on_) {
-        ds_h4_ = (uint16_t*) kv_alloc((size_t) 4 * (size_t) n_embd_ * sizeof(uint16_t), 1);
+        ds_h4_ring_ = std::min(opt_.max_context, std::max(rows_, read_rows_) + 16);
+        ds_ring_ = std::min(opt_.max_context, ds_swa_win_ + rows_);
+        ds_keep_ = std::min(ds_swa_win_, opt_.max_context);
+        ds_h4_ = (uint16_t*) seq_alloc((size_t) ds_h4_ring_ * 4 * (size_t) n_embd_ * sizeof(uint16_t),
+                                       "the drafter captures");
         const size_t ds_row = (size_t) ds_kv_ * (size_t) ds_dim_ * sizeof(uint16_t);
         for (DSparkLayer& D : ds_blocks_) {
-            D.k_ctx = (uint16_t*) kv_alloc(ds_row, 1);
-            D.v_ctx = (uint16_t*) kv_alloc(ds_row, 1);
+            if (D.swa) {
+                D.k_ctx = (uint16_t*) seq_alloc((size_t) ds_ring_ * ds_row, "the drafter cache");
+                D.v_ctx = (uint16_t*) seq_alloc((size_t) ds_ring_ * ds_row, "the drafter cache");
+            } else {
+                D.k_ctx = (uint16_t*) kv_alloc(ds_row, 1);
+                D.v_ctx = (uint16_t*) kv_alloc(ds_row, 1);
+            }
         }
     }
     if (const char* d = std::getenv("STRATA_INK_DUMP"); d && !dump_f_) {
@@ -532,7 +560,7 @@ void Inkling2::assign_scratch() {
     mixo_ = fbuf(n * 3 * e);
     msg_ = fbuf(n * 4 * e);
     cat_ = fbuf(n * 2 * e);
-    cg_ = fbuf(n * rank_);
+    cg_ = fbuf(3 * n * rank_);
     cgain_ = fbuf(n * e);
     cforget_ = fbuf(n * e);
     q_ = fbuf(n * qd);
@@ -545,7 +573,10 @@ void Inkling2::assign_scratch() {
     dv_ = fbuf(n * n_kv_ * n_conv_);
     att_ = fbuf(n * qd);
     xmix_ = fbuf(n * e);
-    score_ = fbuf(kScoreFloats);
+    const size_t one_tok = std::max(ink::attend_floats(n_head_, n_kv_, head_dim_, opt_.max_context),
+                                    (size_t) n_head_ * (size_t) opt_.max_context);
+    score_floats_ = std::max(one_tok, std::min(kScoreFloats, one_tok * (size_t) std::min(rows_, 8)));
+    score_ = fbuf(score_floats_);
     if (dspark_on_) {
         const size_t bs = (size_t) ds_block_size_;
         const size_t dqd = (size_t) ds_head_ * (size_t) ds_dim_;
@@ -566,6 +597,8 @@ void Inkling2::assign_scratch() {
         ds_ffu_ = fbuf(bs * (size_t) ds_ff_);
         ds_ffh_ = fbuf(bs * (size_t) ds_ff_);
         ds_h_out_ = fbuf(bs * e);
+        ds_part_floats_ = ink::dflash_attend_floats(ds_head_, ds_kv_, ds_block_size_, ds_dim_);
+        ds_part_ = fbuf(ds_part_floats_);
         if (ds_has_markov_) {
             ds_markov_ctx_ = fbuf(e);
             ds_rnn_state_ = fbuf((size_t) ds_rank_);
@@ -574,23 +607,138 @@ void Inkling2::assign_scratch() {
             ds_out_vec_ = fbuf((size_t) ds_rank_);
             ds_bias_delta_ = fbuf((size_t) n_real_);
         }
+        if (!d_ds_out_) {
+            d_ds_out_ = (Likeliest*) dmalloc(bs * sizeof(Likeliest), "dspark out");
+            d_ds_at_ = (long long*) dmalloc(2 * sizeof(long long), "dspark pos");
+            h_ds_at_ = (long long*) hmalloc(2 * sizeof(long long), "pinned memory");
+            d_ds_prev_ = (int32_t*) dmalloc(sizeof(int32_t), "dspark prev");
+            h_ds_prev_ = (int32_t*) hmalloc(sizeof(int32_t), "pinned memory");
+        }
     }
 }
 
-void Inkling2::save_layer(int il, int64_t, uint8_t* dst) {
+size_t Inkling2::extra_bytes() const {
+    size_t b = 0;
+    void* buf[4];
+    size_t bytes[4];
+    for (int il = 0; il < (int) blocks_.size(); ++il) {
+        const Block& B = blocks_[(size_t) il];
+        if (!runs(il) || !B.swa) continue;
+        for (int k = 0, m = sides(B, buf, bytes); k < m; ++k) b += (size_t) keep_ * bytes[k];
+    }
+    if (dspark_on_) {
+        b += (size_t) 4 * (size_t) n_embd_ * sizeof(uint16_t);
+        const size_t ds_row = (size_t) ds_kv_ * (size_t) ds_dim_ * sizeof(uint16_t);
+        for (const DSparkLayer& D : ds_blocks_)
+            if (D.swa) b += 2 * (size_t) ds_keep_ * ds_row;
+    }
+    return b;
+}
+
+void Inkling2::save_layer(int il, int64_t pos, uint8_t* dst) {
     const Block& B = blocks_[(size_t) il];
-    if (!B.hist) return;
-    ck(cudaMemcpy(dst + (size_t) (B.hist - state_) * sizeof(float), B.hist,
-                  (size_t) (n_conv_ - 1) * hist_ch() * sizeof(float), cudaMemcpyDeviceToHost),
-       "save state");
+    if (B.hist) {
+        ck(cudaMemcpy(dst + (size_t) (B.hist - state_) * sizeof(float), B.hist,
+                      (size_t) (n_conv_ - 1) * hist_ch() * sizeof(float), cudaMemcpyDeviceToHost),
+           "save state");
+    }
+    if (!B.swa || !B.keys) return;
+    uint8_t* out = dst + state_n_ * sizeof(float);
+    void* buf[4];
+    size_t bytes[4];
+    for (int j = 0; j < il; ++j) {
+        if (!runs(j) || !blocks_[(size_t) j].swa) continue;
+        for (int k = 0, m = sides(blocks_[(size_t) j], buf, bytes); k < m; ++k) out += (size_t) keep_ * bytes[k];
+    }
+    for (int k = 0, m = sides(B, buf, bytes); k < m; ++k) {
+        const size_t row = bytes[k];
+        std::memset(out, 0, (size_t) keep_ * row);
+        window_runs(pos, ring_, keep_, [&](size_t slot, size_t at, size_t cnt) {
+            ck(cudaMemcpy(out + slot * row, (const uint8_t*) buf[k] + at * row, cnt * row, cudaMemcpyDeviceToHost),
+               "save state");
+        });
+        out += (size_t) keep_ * row;
+    }
+}
+
+void Inkling2::save_last(int64_t pos, uint8_t* dst) {
+    Engine::save_last(pos, dst);
+    if (!dspark_on_ || !ds_h4_) return;
+    uint8_t* out = dst + state_n_ * sizeof(float);
+    void* buf[4];
+    size_t bytes[4];
+    for (int j = 0; j < (int) blocks_.size(); ++j) {
+        if (!runs(j) || !blocks_[(size_t) j].swa) continue;
+        for (int k = 0, m = sides(blocks_[(size_t) j], buf, bytes); k < m; ++k) out += (size_t) keep_ * bytes[k];
+    }
+    const size_t h4_row = (size_t) 4 * (size_t) n_embd_ * sizeof(uint16_t);
+    if (pos > 0) {
+        const size_t at = (size_t) ((pos - 1) % ds_h4_ring_);
+        ck(cudaMemcpy(out, (const uint8_t*) ds_h4_ + at * h4_row, h4_row, cudaMemcpyDeviceToHost), "save state");
+    } else {
+        std::memset(out, 0, h4_row);
+    }
+    out += h4_row;
+    const size_t ds_row = (size_t) ds_kv_ * (size_t) ds_dim_ * sizeof(uint16_t);
+    for (const DSparkLayer& D : ds_blocks_) {
+        if (!D.swa) continue;
+        for (const uint16_t* p : {D.k_ctx, D.v_ctx}) {
+            std::memset(out, 0, (size_t) ds_keep_ * ds_row);
+            window_runs(pos, ds_ring_, ds_keep_, [&](size_t slot, size_t at, size_t cnt) {
+                ck(cudaMemcpy(out + slot * ds_row, (const uint8_t*) p + at * ds_row, cnt * ds_row,
+                              cudaMemcpyDeviceToHost),
+                   "save state");
+            });
+            out += (size_t) ds_keep_ * ds_row;
+        }
+    }
+}
+
+void Inkling2::load_extra(const uint8_t* src, int64_t pos) {
+    void* buf[4];
+    size_t bytes[4];
+    for (int il = 0; il < (int) blocks_.size(); ++il) {
+        const Block& B = blocks_[(size_t) il];
+        if (!runs(il) || !B.swa) continue;
+        for (int k = 0, m = sides(B, buf, bytes); k < m; ++k) {
+            const size_t row = bytes[k];
+            window_runs(pos, ring_, keep_, [&](size_t slot, size_t at, size_t cnt) {
+                ck(cudaMemcpy((uint8_t*) buf[k] + at * row, src + slot * row, cnt * row, cudaMemcpyHostToDevice),
+                   "load state");
+            });
+            src += (size_t) keep_ * row;
+        }
+    }
+    if (dspark_on_ && ds_h4_) {
+        const size_t h4_row = (size_t) 4 * (size_t) n_embd_ * sizeof(uint16_t);
+        if (pos > 0) {
+            const size_t at = (size_t) ((pos - 1) % ds_h4_ring_);
+            ck(cudaMemcpy((uint8_t*) ds_h4_ + at * h4_row, src, h4_row, cudaMemcpyHostToDevice), "load state");
+        }
+        src += h4_row;
+        const size_t ds_row = (size_t) ds_kv_ * (size_t) ds_dim_ * sizeof(uint16_t);
+        for (const DSparkLayer& D : ds_blocks_) {
+            if (!D.swa) continue;
+            for (uint16_t* p : {D.k_ctx, D.v_ctx}) {
+                window_runs(pos, ds_ring_, ds_keep_, [&](size_t slot, size_t at, size_t cnt) {
+                    ck(cudaMemcpy((uint8_t*) p + at * ds_row, src + slot * ds_row, cnt * ds_row,
+                                  cudaMemcpyHostToDevice),
+                       "load state");
+                });
+                src += (size_t) ds_keep_ * ds_row;
+            }
+        }
+    }
 }
 
 size_t Inkling2::card_row_bytes() const {
     size_t all = 0;
     void* buf[4];
     size_t bytes[4];
-    for (const Block& B : blocks_)
+    for (const Block& B : blocks_) {
+        if (B.swa) continue;
         for (int k = 0, m = sides(B, buf, bytes); k < m; ++k) all += bytes[k];
+    }
     void* dbuf[kDsSidesMax];
     size_t dbytes[kDsSidesMax];
     for (int k = 0, m = ds_sides(dbuf, dbytes); k < m; ++k) all += dbytes[k];
@@ -604,7 +752,7 @@ void Inkling2::save_card_rows(int64_t first, int64_t n, uint8_t* dst) {
     void* buf[4];
     size_t bytes[4];
     for (const Block& B : blocks_) {
-        if (!B.keys || n == 0) continue;
+        if (B.swa || !B.keys || n == 0) continue;
         for (int k = 0, m = sides(B, buf, bytes); k < m; ++k) {
             const size_t row = bytes[k];
             ck(cudaMemcpy(dst, (const uint8_t*) buf[k] + (size_t) first * row, (size_t) n * row, cudaMemcpyDeviceToHost),
@@ -630,7 +778,7 @@ void Inkling2::load_card_rows(const uint8_t* src, int64_t from, int64_t count, i
     void* buf[4];
     size_t bytes[4];
     for (const Block& B : blocks_) {
-        if (!B.keys || n == 0) continue;
+        if (B.swa || !B.keys || n == 0) continue;
         for (int k = 0, m = sides(B, buf, bytes); k < m; ++k) {
             const size_t row = bytes[k];
             ck(cudaMemcpy((uint8_t*) buf[k] + (size_t) first * row, src + (size_t) (first - from) * row,
@@ -671,8 +819,7 @@ void Inkling2::control(float* x, const float* msg, const Block& B, int c, int n)
     ink::norm_rows(x, e, nullptr, cat_, 2 * e, e, n, kMixEps, st_);
     ink::norm_rows(msg, 4 * e, nullptr, cat_ + e, 2 * e, e, n, kMixEps, st_);
     lin(B.ctrl_down[c], cat_, cg_, n);
-    lin(B.ctrl_gain[c], cg_, cgain_, n);
-    lin(B.ctrl_forget[c], cg_, cforget_, n);
+    lin_pair(B.ctrl_gain[c], B.ctrl_forget[c], cg_, cgain_, cforget_, n);
     ink::control_apply(x, e, msg, 4 * e, cgain_, cforget_, e, n, st_);
 }
 
@@ -752,83 +899,247 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     }
 
     // the attention's inputs: Q's, and K's and V's where they differ from it
-    if (B.attn_nq) ink::mix(states(B.ip, false), fp(B.attn_res_query), B.attn_nq, mixo_, e, n, st_);
     const bool three = !B.swa || msgs;
-    for (int j = 0; j < (three ? 3 : 1); ++j) {
-        float* dst = ain_ + (size_t) j * n * e;
-        const float* src = B.attn_nq ? mixo_ + (size_t) (B.swa ? 0 : j) * e : cur;
-        int src_stride = B.attn_nq ? B.attn_nq * e : S;
-        if (msgs) {
-            ink::copy_rows(src, src_stride, dst, e, e, n, st_);
-            control(dst, msg_ + (size_t) j * e, B, j, n);
-            src = dst;
-            src_stride = e;
+    if (!three && B.attn_nq == 1 && !dump_f_) {
+        // SWA layer without loop controllers: fuse mix + attn_norm into one launch
+        ink::mix_norm(states(B.ip, false), fp(B.attn_res_query), fp(B.attn_norm), ain_, nullptr, e, n, rms_eps_, st_);
+    } else {
+        if (B.attn_nq) ink::mix(states(B.ip, false), fp(B.attn_res_query), B.attn_nq, mixo_, e, n, st_);
+        const bool fused_ctrl = msgs && n <= 8 &&
+                                B.ctrl_down[0].type == kTypeBF16 && B.ctrl_down[1].type == kTypeBF16 &&
+                                B.ctrl_down[2].type == kTypeBF16 && B.ctrl_gain[0].type == kTypeBF16 &&
+                                B.ctrl_gain[1].type == kTypeBF16 && B.ctrl_gain[2].type == kTypeBF16 &&
+                                B.ctrl_forget[0].type == kTypeBF16 && B.ctrl_forget[1].type == kTypeBF16 &&
+                                B.ctrl_forget[2].type == kTypeBF16;
+        if (fused_ctrl) {
+            ink::CtrlDownSet cd{};
+            ink::CtrlGateSet cg{};
+            cd.count = cg.count = 3;
+            for (int j = 0; j < 3; ++j) {
+                float* dst = ain_ + (size_t) j * n * e;
+                const float* src = B.attn_nq ? mixo_ + (size_t) (B.swa ? 0 : j) * e : cur;
+                const int src_stride = B.attn_nq ? B.attn_nq * e : S;
+                ink::copy_rows(src, src_stride, dst, e, e, n, st_);
+                cd.cur[j] = dst, cd.cur_stride[j] = e;
+                cd.msg[j] = msg_ + (size_t) j * e, cd.msg_stride[j] = 4 * e;
+                cd.w[j] = (const uint16_t*) B.ctrl_down[j].p;
+                cd.ch[j] = cg_ + (size_t) j * n * rank_;
+                cg.cur[j] = dst, cg.cur_stride[j] = e;
+                cg.msg[j] = msg_ + (size_t) j * e, cg.msg_stride[j] = 4 * e;
+                cg.ch[j] = cd.ch[j];
+                cg.gw[j] = (const uint16_t*) B.ctrl_gain[j].p;
+                cg.fw[j] = (const uint16_t*) B.ctrl_forget[j].p;
+            }
+            ink::ctrl_down_bf16(cd, e, rank_, n, st_);
+            ink::ctrl_gate_bf16(cg, e, rank_, n, st_);
+            for (int j = 0; j < 3; ++j) {
+                float* dst = ain_ + (size_t) j * n * e;
+                const Dev& w = B.swa ? B.attn_norm : j == 0 ? B.q_inp_norm : j == 1 ? B.k_inp_norm : B.v_inp_norm;
+                ink::norm_rows(dst, e, fp(w), dst, e, e, n, rms_eps_, st_);
+            }
+        } else {
+            for (int j = 0; j < (three ? 3 : 1); ++j) {
+                float* dst = ain_ + (size_t) j * n * e;
+                const float* src = B.attn_nq ? mixo_ + (size_t) (B.swa ? 0 : j) * e : cur;
+                int src_stride = B.attn_nq ? B.attn_nq * e : S;
+                if (msgs) {
+                    ink::copy_rows(src, src_stride, dst, e, e, n, st_);
+                    control(dst, msg_ + (size_t) j * e, B, j, n);
+                    src = dst;
+                    src_stride = e;
+                }
+                const Dev& w = B.swa ? B.attn_norm : j == 0 ? B.q_inp_norm : j == 1 ? B.k_inp_norm : B.v_inp_norm;
+                ink::norm_rows(src, src_stride, fp(w), dst, e, e, n, rms_eps_, st_);
+            }
         }
-        const Dev& w = B.swa ? B.attn_norm : j == 0 ? B.q_inp_norm : j == 1 ? B.k_inp_norm : B.v_inp_norm;
-        ink::norm_rows(src, src_stride, fp(w), dst, e, e, n, rms_eps_, st_);
     }
     const float* in0 = ain_;
     const float* in1 = three ? ain_ + (size_t) n * e : ain_;
     const float* in2 = three ? ain_ + (size_t) 2 * n * e : ain_;
     dump("attn_in_q", il, in0, e, e, n);
 
-    lin(B.wq, in0, q_, n);
-    lin(B.wk, in1, k_, n);
-    lin(B.wv, in2, v_, n);
-    lin(B.wrel, in0, rr_, n);
-    lin(B.wgate, in0, gt_, n);
-    lin(B.wsink, in0, sk_, n);
-    if (!B.swa) {
-        lin(B.wkcp, in1, dk_, n);
-        lin(B.wvcp, in2, dv_, n);
+    bool proj_done = false;
+    if (n <= 8 && bf16_warp_ && B.wq.type == kTypeBF16 && B.wk.type == kTypeBF16 && B.wv.type == kTypeBF16 &&
+        B.wrel.type == kTypeBF16 && B.wgate.type == kTypeBF16 && B.wsink.type == kTypeBF16 &&
+        (B.swa || (B.wkcp.type == kTypeBF16 && B.wvcp.type == kTypeBF16))) {
+        Bf16Multi m{};
+        auto add_p = [&](const Dev& w, const float* x, float* y) {
+            const int k = m.count++;
+            m.w[k] = (const uint16_t*) w.p;
+            m.x[k] = x;
+            m.y[k] = y;
+            m.n_out[k] = w.n_out;
+        };
+        add_p(B.wq, in0, q_);
+        add_p(B.wk, in1, k_);
+        add_p(B.wv, in2, v_);
+        add_p(B.wrel, in0, rr_);
+        add_p(B.wgate, in0, gt_);
+        add_p(B.wsink, in0, sk_);
+        if (!B.swa) {
+            add_p(B.wkcp, in1, dk_);
+            add_p(B.wvcp, in2, dv_);
+        }
+        proj_done = gemv_bf16_multi(m, e, n, st_);
+    }
+    if (!proj_done && n == 1 && (!three || rows_ >= 2) &&
+        B.wq.type != kTypeF32 && B.wq.type != kTypeBF16 && B.wk.type != kTypeF32 && B.wk.type != kTypeBF16 &&
+        B.wv.type != kTypeF32 && B.wv.type != kTypeBF16 && B.wrel.type != kTypeF32 && B.wrel.type != kTypeBF16 &&
+        B.wgate.type != kTypeF32 && B.wgate.type != kTypeBF16 && B.wsink.type != kTypeF32 && B.wsink.type != kTypeBF16 &&
+        (B.swa || (B.wkcp.type != kTypeF32 && B.wkcp.type != kTypeBF16 && B.wvcp.type != kTypeF32 &&
+                   B.wvcp.type != kTypeBF16))) {
+        const size_t qstep = kernels::native_q8_1_bytes(e);
+        void* qx0 = q8_;
+        void* qx1 = three ? (uint8_t*) q8_ + qstep : q8_;
+        void* qx2 = three ? (uint8_t*) q8_ + 2 * qstep : q8_;
+        kernels::NativeMmvqMany m{};
+        int types[8] = {};
+        auto add_q = [&](const Dev& w, const void* qx, float* y) {
+            const int k = m.count++;
+            types[k] = (int) w.type;
+            m.w[k] = w.p;
+            m.x_q8_1[k] = qx;
+            m.y[k] = y;
+            m.n_out[k] = w.n_out;
+        };
+        add_q(B.wq, qx0, q_);
+        add_q(B.wk, qx1, k_);
+        add_q(B.wv, qx2, v_);
+        add_q(B.wrel, qx0, rr_);
+        add_q(B.wgate, qx0, gt_);
+        add_q(B.wsink, qx0, sk_);
+        if (!B.swa) {
+            add_q(B.wkcp, qx1, dk_);
+            add_q(B.wvcp, qx2, dv_);
+        }
+        bool same_t = true;
+        for (int k = 1; k < m.count; ++k) same_t = same_t && (types[k] == types[0]);
+        const bool can_many = same_t && kernels::native_mmvq_many_fits(types[0], m, e);
+#if !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
+        const bool can_mixed = !can_many && kernels::native_mmvq_mixed_fits(types, m, e);
+#else
+        const bool can_mixed = false;
+#endif
+        if (can_many || can_mixed) {
+            if (three) {
+                const float* xs[3] = {in0, in1, in2};
+                void* qs[3] = {qx0, qx1, qx2};
+                kernels::native_quantize_q8_1_many(xs, qs, 3, e, st_);
+            } else {
+                kernels::native_quantize_q8_1(in0, qx0, e, 1, st_);
+            }
+            if (can_many) {
+                kernels::native_mmvq_many(types[0], m, e, st_);
+                proj_done = true;
+            }
+#if !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
+            else {
+                proj_done = kernels::native_mmvq_mixed(types, m, e, st_);
+            }
+#endif
+        }
+    }
+    if (!proj_done) {
+        if (!three) {
+            lin_pair(B.wq, B.wgate, in0, q_, gt_, n);
+            lin_pair(B.wk, B.wv, in0, k_, v_, n);
+            lin_pair(B.wrel, B.wsink, in0, rr_, sk_, n);
+        } else {
+            lin_pair(B.wq, B.wgate, in0, q_, gt_, n);
+            lin_pair(B.wrel, B.wsink, in0, rr_, sk_, n);
+            lin(B.wk, in1, k_, n);
+            lin(B.wv, in2, v_, n);
+            if (!B.swa) {
+                lin(B.wkcp, in1, dk_, n);
+                lin(B.wvcp, in2, dv_, n);
+            }
+        }
     }
     const auto snap_of = [&](const float* hist) -> float* {
         return snap_bits_ ? snap_at_ + (hist - state_) : nullptr;
     };
-    ink::conv(k_, kvd, fp(B.k_conv), B.swa ? nullptr : dk_, KV, B.hist, CH, n_conv_, n, st_,
-              snap_of(B.hist), rec_n_, snap_bits_);
-    ink::conv(v_, kvd, fp(B.v_conv), B.swa ? nullptr : dv_, KV, B.hist + kvd, CH, n_conv_, n, st_,
-              snap_of(B.hist + kvd), rec_n_, snap_bits_);
-    dump("Kconv", il, k_, kvd, kvd, n);
-    ink::clip(q_, D, H, n, fp(B.q_clip), qk_clip_, st_);
-    ink::clip(k_, D, KV, n, nullptr, qk_clip_, st_);
-    ink::norm_rows(v_, D, nullptr, v_, D, D, n * KV, rms_eps_, st_);
-    ink::clip(rr_, n_rel_, H, n, fp(B.rel_clip), rel_clip_, st_);
     const long long* at = recording_ ? at_ : nullptr;   // a recorded launch: the tokens from what at_ holds
-    if (!B.swa) {
-        ink::tau_scale(q_, qd, n, pos_, log_floor_, log_alpha_, st_, at);
-        ink::tau_scale(rr_, H * n_rel_, n, pos_, log_floor_, log_alpha_, st_, at);
+    const int ring = B.swa ? ring_ : 0;
+    if (n == 1 && !snap_bits_ && !dump_f_ && D <= 128 && n_rel_ <= 128) {
+        ink::QkvPost qp{q_, k_, v_, rr_, fp(B.k_conv), fp(B.v_conv), B.swa ? nullptr : dk_, B.swa ? nullptr : dv_,
+                        B.hist, B.hist + kvd, CH, n_conv_, fp(B.q_clip), fp(B.rel_clip), qk_clip_, rel_clip_,
+                        rms_eps_, !B.swa, log_floor_, log_alpha_, B.keys, B.vals, B.kscale, B.vscale, kfmt_, vfmt_,
+                        ring, pos_, at, H, KV, D, n_rel_};
+        ink::qkv_post(qp, st_);
+    } else {
+        ink::conv(k_, kvd, fp(B.k_conv), B.swa ? nullptr : dk_, KV, B.hist, CH, n_conv_, n, st_,
+                  snap_of(B.hist), rec_n_, snap_bits_);
+        ink::conv(v_, kvd, fp(B.v_conv), B.swa ? nullptr : dv_, KV, B.hist + kvd, CH, n_conv_, n, st_,
+                  snap_of(B.hist + kvd), rec_n_, snap_bits_);
+        dump("Kconv", il, k_, kvd, kvd, n);
+        ink::clip(q_, D, H, n, fp(B.q_clip), qk_clip_, st_);
+        ink::clip(k_, D, KV, n, nullptr, qk_clip_, st_);
+        ink::norm_rows(v_, D, nullptr, v_, D, D, n * KV, rms_eps_, st_);
+        ink::clip(rr_, n_rel_, H, n, fp(B.rel_clip), rel_clip_, st_);
+        if (!B.swa) {
+            ink::tau_scale(q_, qd, n, pos_, log_floor_, log_alpha_, st_, at);
+            ink::tau_scale(rr_, H * n_rel_, n, pos_, log_floor_, log_alpha_, st_, at);
+        }
+        dump("Qcur", il, q_, qd, qd, n);
+        dump("Kcur", il, k_, kvd, kvd, n);
+        dump("Vcur", il, v_, kvd, kvd, n);
+        dump("Rcur", il, rr_, H * n_rel_, H * n_rel_, n);
+        store_side(k_, B.keys, B.kscale, kfmt_, at, n, ring);
+        store_side(v_, B.vals, B.vscale, vfmt_, at, n, ring);
     }
-    dump("Qcur", il, q_, qd, qd, n);
-    dump("Kcur", il, k_, kvd, kvd, n);
-    dump("Vcur", il, v_, kvd, kvd, n);
-    dump("Rcur", il, rr_, H * n_rel_, H * n_rel_, n);
-    store_side(k_, B.keys, B.kscale, kfmt_, at, n);
-    store_side(v_, B.vals, B.vscale, vfmt_, at, n);
     // a recorded launch is sized for the keys its recording is numbered by (head_key())
     const int sized = !at ? 0 : B.swa ? (int) std::min<int64_t>(int64_t(swa_) + n - 1, opt_.max_context) : room(n);
+    const float* fused_gate = dump_f_ ? nullptr : gt_;
     ink::attend(q_, rr_, sk_, fp(B.rel_bias), B.ext, ink::KvSide{B.keys, B.kscale, kfmt_},
                 ink::KvSide{B.vals, B.vscale, vfmt_}, pos_, n, B.swa ? swa_ : 0, att_, H, KV, D, n_rel_,
-                1.f / std::sqrt((float) D), score_, kScoreFloats, st_, at, sized);
+                1.f / std::sqrt((float) D), score_, score_floats_, st_, at, sized, ring, fused_gate);
     dump("attn", il, att_, qd, qd, n);
-    ink::sigmoid_gate(att_, gt_, (int64_t) n * qd, st_);
+    if (!fused_gate) ink::sigmoid_gate(att_, gt_, (int64_t) n * qd, st_);
     lin(B.wo, att_, ao_, n);
-    ink::conv(ao_, e, fp(B.attn_post_conv), nullptr, 1, B.hist + 2 * kvd, CH, n_conv_, n, st_,
-              snap_of(B.hist + 2 * kvd), rec_n_, snap_bits_);
-    dump("attn_out", il, ao_, e, e, n);
-
-    // the first layer of a block starts a new residual stream, and its input joins the blocks
-    if (B.ip % block_size_ == 0) {
-        ink::copy_rows(cur, S, stream(1 + B.ip / block_size_), S, e, n, st_);
-        ink::copy_rows(ao_, e, cur, S, e, n, st_);
+    if (n == 1 && !snap_bits_ && !dump_f_) {
+        const bool start_block = (B.ip % block_size_ == 0);
+        ink::conv_add(ao_, e, fp(B.attn_post_conv), B.hist + 2 * kvd, CH, n_conv_, cur, S,
+                      start_block ? stream(1 + B.ip / block_size_) : nullptr, S, start_block ? 1 : 0, st_);
     } else {
-        ink::add_rows(cur, S, ao_, e, n, st_);
+        ink::conv(ao_, e, fp(B.attn_post_conv), nullptr, 1, B.hist + 2 * kvd, CH, n_conv_, n, st_,
+                  snap_of(B.hist + 2 * kvd), rec_n_, snap_bits_);
+        dump("attn_out", il, ao_, e, e, n);
+        // the first layer of a block starts a new residual stream, and its input joins the blocks
+        if (B.ip % block_size_ == 0) {
+            ink::copy_rows(cur, S, stream(1 + B.ip / block_size_), S, e, n, st_);
+            ink::copy_rows(ao_, e, cur, S, e, n, st_);
+        } else {
+            ink::add_rows(cur, S, ao_, e, n, st_);
+        }
     }
 
-    ink::mix(states(B.ip, true), fp(B.ffn_res_query), 1, xmix_, e, n, st_);
-    if (msgs) control(xmix_, msg_ + (size_t) 3 * e, B, 3, n);
-    ink::norm_rows(xmix_, e, fp(L.ffn_norm), xn_, e, e, n, rms_eps_, st_);
-    kernels::native_quantize_q8_1(xn_, xq_, e * n, 1, st_);   // the rows back to back, as lin() quantizes a batch
+    if (!msgs && !dump_f_ && (e % 32) == 0) {
+        ink::mix_norm(states(B.ip, true), fp(B.ffn_res_query), fp(L.ffn_norm), xn_, xq_, e, n, rms_eps_, st_);
+    } else {
+        ink::mix(states(B.ip, true), fp(B.ffn_res_query), 1, xmix_, e, n, st_);
+        if (msgs) {
+            if (n <= 8 && B.ctrl_down[3].type == kTypeBF16 && B.ctrl_gain[3].type == kTypeBF16 &&
+                B.ctrl_forget[3].type == kTypeBF16) {
+                ink::CtrlDownSet cd{};
+                ink::CtrlGateSet cg{};
+                cd.count = cg.count = 1;
+                cd.cur[0] = xmix_, cd.cur_stride[0] = e;
+                cd.msg[0] = msg_ + (size_t) 3 * e, cd.msg_stride[0] = 4 * e;
+                cd.w[0] = (const uint16_t*) B.ctrl_down[3].p, cd.ch[0] = cg_;
+                cg.cur[0] = xmix_, cg.cur_stride[0] = e;
+                cg.msg[0] = msg_ + (size_t) 3 * e, cg.msg_stride[0] = 4 * e;
+                cg.ch[0] = cg_;
+                cg.gw[0] = (const uint16_t*) B.ctrl_gain[3].p;
+                cg.fw[0] = (const uint16_t*) B.ctrl_forget[3].p;
+                ink::ctrl_down_bf16(cd, e, rank_, n, st_);
+                ink::ctrl_gate_bf16(cg, e, rank_, n, st_);
+            } else {
+                control(xmix_, msg_ + (size_t) 3 * e, B, 3, n);
+            }
+        }
+        ink::norm_rows(xmix_, e, fp(L.ffn_norm), xn_, e, e, n, rms_eps_, st_);
+        kernels::native_quantize_q8_1(xn_, xq_, e * n, 1, st_);   // the rows back to back, as lin() quantizes a batch
+    }
     dump("ffn_in", il, xn_, e, e, n);
     if (!batched(L, n)) moe_router(L, n);
 }
@@ -842,19 +1153,24 @@ void Inkling2::layer_tail(Layer&, int il, int n) {
     const int e = n_embd_, kvd = n_kv_ * head_dim_;
     dump("moe_out", il, fo_, e, e, n);
     float* h_ffn = B.hist + 2 * kvd + e;
-    ink::conv(fo_, e, fp(B.ffn_post_conv), nullptr, 1, h_ffn, hist_ch(), n_conv_, n, st_,
-              snap_bits_ ? snap_at_ + (h_ffn - state_) : nullptr, rec_n_, snap_bits_);
-    dump("ffn_out", il, fo_, e, e, n);
-    ink::add_rows(stream(kCur), row(), fo_, e, n, st_);
+    if (n == 1 && !snap_bits_ && !dump_f_) {
+        ink::conv_add(fo_, e, fp(B.ffn_post_conv), h_ffn, hist_ch(), n_conv_, stream(kCur), row(), nullptr, 0, 0, st_);
+    } else {
+        ink::conv(fo_, e, fp(B.ffn_post_conv), nullptr, 1, h_ffn, hist_ch(), n_conv_, n, st_,
+                  snap_bits_ ? snap_at_ + (h_ffn - state_) : nullptr, rec_n_, snap_bits_);
+        dump("ffn_out", il, fo_, e, e, n);
+        ink::add_rows(stream(kCur), row(), fo_, e, n, st_);
+    }
     dump("l_out", il, stream(kCur), e, row(), n);
     if (dspark_on_) {
         const int slot = ds_slot_of(il);
         if (slot >= 0) {
+            const long long* at = recording_ ? at_ : nullptr;
             if (il == n_layer_ - 1) {
                 ink::mix(states(n_phys_, false, 0), fp(out_res_query_), 1, xmix_, e, n, st_);
-                ink::dflash_store_h4(xmix_, e, ds_h4_, pos_, slot, e, n, st_);
+                ink::dflash_store_h4(xmix_, e, ds_h4_, pos_, slot, e, n, st_, ds_h4_ring_, at);
             } else {
-                ink::dflash_store_h4(stream(kCur), row(), ds_h4_, pos_, slot, e, n, st_);
+                ink::dflash_store_h4(stream(kCur), row(), ds_h4_, pos_, slot, e, n, st_, ds_h4_ring_, at);
             }
         }
     }
@@ -865,17 +1181,26 @@ void Inkling2::draft_rows(const int32_t*, int first, int n) {
     const int m = n - first;
     const int64_t p0 = pos_ + first;
     const int kvd = ds_kv_ * ds_dim_;
-    const uint16_t* h4_src = ds_h4_ + (size_t) p0 * 4 * (size_t) n_embd_;
     for (int l = 0; l < ds_layers_; ++l) {
         DSparkLayer& D = ds_blocks_[(size_t) l];
-        ink::dflash_mix_h4(h4_src, fp(D.ctx_mix), ds_ctx_, n_embd_, m, st_);
+        ink::dflash_mix_h4(ds_h4_, fp(D.ctx_mix), ds_ctx_, n_embd_, m, st_, p0, ds_h4_ring_);
         rms_norm(ds_ctx_, fp(D.ctx_norm), ds_ctxn_, n_embd_, m, ds_eps_, st_);
         lin(D.wk_ctx, ds_ctxn_, ds_kraw_, m);
         head_norm_rope(ds_kraw_, ds_dim_, fp(D.k_ctx_norm), ds_k_, ds_dim_, ds_kv_, ds_rot_, ds_theta_scale_,
                        p0, m, ds_eps_, st_);
-        store_f16(ds_k_, D.k_ctx, kvd, p0, m, st_);
         lin(D.wv_ctx, ds_ctxn_, ds_v_, m);
-        store_f16(ds_v_, D.v_ctx, kvd, p0, m, st_);
+        if (D.swa) {
+            const int r0 = (int) (p0 % ds_ring_), head = std::min(m, ds_ring_ - r0);
+            store_f16(ds_k_, D.k_ctx, kvd, r0, head, st_);
+            store_f16(ds_v_, D.v_ctx, kvd, r0, head, st_);
+            if (head < m) {
+                store_f16(ds_k_ + (size_t) head * kvd, D.k_ctx, kvd, 0, m - head, st_);
+                store_f16(ds_v_ + (size_t) head * kvd, D.v_ctx, kvd, 0, m - head, st_);
+            }
+        } else {
+            store_f16(ds_k_, D.k_ctx, kvd, p0, m, st_);
+            store_f16(ds_v_, D.v_ctx, kvd, p0, m, st_);
+        }
     }
     ahead_pos_ = -1;
 }
@@ -887,72 +1212,109 @@ void Inkling2::draft_block(int32_t token, int max_n, Likeliest* out, int& n_out)
     const int n_block = n_pred + 1;
     const int e = n_embd_;
 
-    // Slot 0: anchor token embedding (normed with token_embd_norm); slots 1..n_pred: learned mask embeddings.
-    embed(token, h_r_);
-    copy2(h_r_, ds_x_, e, nullptr, nullptr, 0, st_);
-    rms_norm(ds_x_, fp(ds_tok_norm_), ds_x_, e, 1, ds_eps_, st_);
-    ck(cudaMemcpyAsync(ds_x_ + e, fp(ds_mask_embd_), (size_t) n_pred * (size_t) e * sizeof(float),
-                       cudaMemcpyDeviceToDevice, cs(st_)),
-       "dspark mask");
-
-    const float scale = 1.f / std::sqrt((float) ds_dim_);
-    for (int l = 0; l < ds_layers_; ++l) {
-        const DSparkLayer& D = ds_blocks_[(size_t) l];
-        rms_norm(ds_x_, fp(D.attn_norm), ds_xn_, e, n_block, ds_eps_, st_);
-        lin(D.wq, ds_xn_, ds_qraw_, n_block);
-        head_norm_rope(ds_qraw_, ds_dim_, fp(D.q_norm), ds_q_, ds_dim_, ds_head_, ds_rot_, ds_theta_scale_,
-                       pos_, n_block, ds_eps_, st_);
-        lin(D.wk, ds_xn_, ds_kraw_, n_block);
-        head_norm_rope(ds_kraw_, ds_dim_, fp(D.k_norm), ds_k_, ds_dim_, ds_kv_, ds_rot_, ds_theta_scale_,
-                       pos_, n_block, ds_eps_, st_);
-        lin(D.wv, ds_xn_, ds_v_, n_block);
-        ink::dflash_attend(ds_q_, D.k_ctx, D.v_ctx, ds_k_, ds_v_, ds_att_,
-                             pos_, n_block, D.swa ? ds_swa_win_ : 0, ds_head_, ds_kv_, ds_dim_, scale, st_);
-        lin(D.wo, ds_att_, ds_ao_, n_block);
-        ink::add_rows(ds_x_, e, ds_ao_, e, n_block, st_);
-
-        rms_norm(ds_x_, fp(D.ffn_norm), ds_xn_, e, n_block, ds_eps_, st_);
-        lin(D.ffn_gate, ds_xn_, ds_ffg_, n_block);
-        lin(D.ffn_up, ds_xn_, ds_ffu_, n_block);
-        swiglu_clamp(ds_ffg_, ds_ffu_, ds_ffh_, n_block * ds_ff_, INFINITY, st_);
-        lin(D.ffn_down, ds_ffh_, ds_ao_, n_block);
-        ink::add_rows(ds_x_, e, ds_ao_, e, n_block, st_);
-    }
-
-    rms_norm(ds_x_ + (size_t) e, fp(ds_out_norm_), ds_h_out_, e, n_pred, ds_eps_, st_);
-    lin(output_, ds_h_out_, wlogits_, n_pred);
-
     bool use_markov = ds_has_markov_;
     if (const char* v = std::getenv("STRATA_DSPARK_NO_MARKOV"); v && std::atoi(v) != 0) use_markov = false;
 
-    if (use_markov) {
-        ink::dflash_mix_h4(ds_h4_ + (size_t) (pos_ - 1) * 4 * (size_t) e, fp(ds_markov_ctx_mix_),
-                                  ds_markov_ctx_, e, 1, st_);
-        if (ds_markov_ctx_norm_.p)
-            rms_norm(ds_markov_ctx_, fp(ds_markov_ctx_norm_), ds_markov_ctx_, e, 1, ds_eps_, st_);
-        ck(cudaMemsetAsync(ds_rnn_state_, 0, (size_t) ds_rank_ * sizeof(float), cs(st_)), "dspark rnn reset");
-        int32_t prev_tok = std::clamp(token, 0, n_real_ - 1);
-        for (int k = 0; k < n_pred; ++k) {
-            ink::dspark_pack_z(ds_rnn_state_, (const uint16_t*) ds_markov_w1_.p, prev_tok,
-                                 ds_h_out_ + (size_t) k * (size_t) e, ds_markov_ctx_, ds_z_,
-                                 ds_rank_, e, st_);
-            lin(ds_joint_proj_, ds_z_, ds_proj_, 1);
-            ink::dspark_rnn_step(ds_rnn_state_, ds_proj_, fp(ds_joint_bias_), ds_out_vec_, ds_rank_, st_);
-            lin(ds_markov_w2_, ds_out_vec_, ds_bias_delta_, 1);
-            float* row_logits = wlogits_ + (size_t) k * (size_t) n_vocab_;
-            ink::dspark_add_bias(row_logits, ds_bias_delta_, fp(ds_markov_w2_bias_), n_real_, st_);
-            finish_logits(row_logits, 1);
-            likeliest(row_logits, n_real_, out + k, st_);
-            ck(cudaStreamSynchronize(cs(st_)), "dspark step");
-            prev_tok = std::clamp(out[k].token, 0, n_real_ - 1);
+    // Upload anchor embedding, live position (for graph replay), and clamped anchor token to device.
+    embed(token, h_r_);
+    h_ds_at_[0] = pos_;
+    h_ds_at_[1] = pos_;
+    *h_ds_prev_ = std::clamp(token, 0, n_real_ - 1);
+    copy2(h_r_, ds_x_, e, h_ds_at_, d_ds_at_, 2 * (int) (sizeof(long long) / 4), st_);
+    copy2(h_ds_prev_, d_ds_prev_, 1, nullptr, nullptr, 0, st_);
+
+    const auto body = [&](const long long* at_dev) {
+        rms_norm(ds_x_, fp(ds_tok_norm_), ds_x_, e, 1, ds_eps_, st_);
+        ck(cudaMemcpyAsync(ds_x_ + e, fp(ds_mask_embd_), (size_t) n_pred * (size_t) e * sizeof(float),
+                           cudaMemcpyDeviceToDevice, cs(st_)),
+           "dspark mask");
+
+        const float scale = 1.f / std::sqrt((float) ds_dim_);
+        for (int l = 0; l < ds_layers_; ++l) {
+            const DSparkLayer& D = ds_blocks_[(size_t) l];
+            rms_norm(ds_x_, fp(D.attn_norm), ds_xn_, e, n_block, ds_eps_, st_);
+            bool qkv_done = false;
+            if (bf16_warp_ && D.wq.type == kTypeBF16 && D.wk.type == kTypeBF16 && D.wv.type == kTypeBF16) {
+                Bf16Multi m{};
+                m.count = 3;
+                m.w[0] = (const uint16_t*) D.wq.p, m.x[0] = ds_xn_, m.y[0] = ds_qraw_, m.n_out[0] = D.wq.n_out;
+                m.w[1] = (const uint16_t*) D.wk.p, m.x[1] = ds_xn_, m.y[1] = ds_kraw_, m.n_out[1] = D.wk.n_out;
+                m.w[2] = (const uint16_t*) D.wv.p, m.x[2] = ds_xn_, m.y[2] = ds_v_, m.n_out[2] = D.wv.n_out;
+                qkv_done = gemv_bf16_multi(m, e, n_block, st_);
+            }
+            if (!qkv_done) {
+                lin(D.wq, ds_xn_, ds_qraw_, n_block);
+                lin(D.wk, ds_xn_, ds_kraw_, n_block);
+                lin(D.wv, ds_xn_, ds_v_, n_block);
+            }
+            head_norm_rope(ds_qraw_, ds_dim_, fp(D.q_norm), ds_q_, ds_dim_, ds_head_, ds_rot_, ds_theta_scale_,
+                           pos_, n_block, ds_eps_, st_, nullptr, nullptr, 1, at_dev);
+            head_norm_rope(ds_kraw_, ds_dim_, fp(D.k_norm), ds_k_, ds_dim_, ds_kv_, ds_rot_, ds_theta_scale_,
+                           pos_, n_block, ds_eps_, st_, nullptr, nullptr, 1, at_dev);
+            ink::dflash_attend(ds_q_, D.k_ctx, D.v_ctx, ds_k_, ds_v_, ds_att_, pos_, n_block,
+                               D.swa ? ds_swa_win_ : 0, ds_head_, ds_kv_, ds_dim_, scale, st_,
+                               D.swa ? ds_ring_ : 0, at_dev, ds_part_, ds_part_floats_);
+            lin(D.wo, ds_att_, ds_ao_, n_block);
+            ink::add_rows(ds_x_, e, ds_ao_, e, n_block, st_);
+
+            rms_norm(ds_x_, fp(D.ffn_norm), ds_xn_, e, n_block, ds_eps_, st_);
+            bool ff_done = false;
+            if (bf16_warp_ && D.ffn_gate.type == kTypeBF16 && D.ffn_up.type == kTypeBF16) {
+                Bf16Multi m{};
+                m.count = 2;
+                m.w[0] = (const uint16_t*) D.ffn_gate.p, m.x[0] = ds_xn_, m.y[0] = ds_ffg_, m.n_out[0] = D.ffn_gate.n_out;
+                m.w[1] = (const uint16_t*) D.ffn_up.p, m.x[1] = ds_xn_, m.y[1] = ds_ffu_, m.n_out[1] = D.ffn_up.n_out;
+                ff_done = gemv_bf16_multi(m, e, n_block, st_);
+            }
+            if (!ff_done) {
+                lin(D.ffn_gate, ds_xn_, ds_ffg_, n_block);
+                lin(D.ffn_up, ds_xn_, ds_ffu_, n_block);
+            }
+            swiglu_clamp(ds_ffg_, ds_ffu_, ds_ffh_, n_block * ds_ff_, INFINITY, st_);
+            lin(D.ffn_down, ds_ffh_, ds_ao_, n_block);
+            ink::add_rows(ds_x_, e, ds_ao_, e, n_block, st_);
         }
+
+        rms_norm(ds_x_ + (size_t) e, fp(ds_out_norm_), ds_h_out_, e, n_pred, ds_eps_, st_);
+        lin(output_, ds_h_out_, wlogits_, n_pred);
+
+        if (use_markov) {
+            ink::dflash_mix_h4(ds_h4_, fp(ds_markov_ctx_mix_), ds_markov_ctx_, e, 1, st_, pos_ - 1, ds_h4_ring_,
+                               at_dev, -1);
+            if (ds_markov_ctx_norm_.p)
+                rms_norm(ds_markov_ctx_, fp(ds_markov_ctx_norm_), ds_markov_ctx_, e, 1, ds_eps_, st_);
+            ck(cudaMemsetAsync(ds_rnn_state_, 0, (size_t) ds_rank_ * sizeof(float), cs(st_)), "dspark rnn reset");
+            for (int k = 0; k < n_pred; ++k) {
+                const int32_t* prev_dev = k == 0 ? d_ds_prev_ : &d_ds_out_[k - 1].token;
+                ink::dspark_pack_z(ds_rnn_state_, (const uint16_t*) ds_markov_w1_.p, 0,
+                                   ds_h_out_ + (size_t) k * (size_t) e, ds_markov_ctx_, ds_z_, ds_rank_, e, st_,
+                                   prev_dev, n_real_);
+                lin(ds_joint_proj_, ds_z_, ds_proj_, 1);
+                ink::dspark_rnn_step(ds_rnn_state_, ds_proj_, fp(ds_joint_bias_), ds_out_vec_, ds_rank_, st_);
+                lin(ds_markov_w2_, ds_out_vec_, ds_bias_delta_, 1);
+                float* row_logits = wlogits_ + (size_t) k * (size_t) n_vocab_;
+                ink::dspark_add_bias(row_logits, ds_bias_delta_, fp(ds_markov_w2_bias_), n_real_, st_);
+                finish_logits(row_logits, 1);
+                likeliest(row_logits, n_real_, d_ds_out_ + k, st_);
+            }
+        } else {
+            finish_logits(wlogits_, n_pred);
+            for (int k = 0; k < n_pred; ++k)
+                likeliest(wlogits_ + (size_t) k * (size_t) n_vocab_, n_real_, d_ds_out_ + k, st_);
+        }
+    };
+
+    if (opt_.graphs && !opt_.dump) {
+        const auto key = std::make_tuple(bound_, n_pred, use_markov);
+        void*& g = ds_graphs_[key];
+        if (!g) g = record_fn([&] { body(d_ds_at_); });
+        ck(cudaGraphLaunch((cudaGraphExec_t) g, cs(st_)), "dspark graph");
     } else {
-        finish_logits(wlogits_, n_pred);
-        for (int k = 0; k < n_pred; ++k) {
-            likeliest(wlogits_ + (size_t) k * (size_t) n_vocab_, n_real_, out + k, st_);
-        }
-        ck(cudaStreamSynchronize(cs(st_)), "dspark base");
+        body(nullptr);
     }
+    ck(cudaMemcpyAsync(out, d_ds_out_, (size_t) n_pred * sizeof(Likeliest), cudaMemcpyDeviceToHost, cs(st_)),
+       "dspark out");
+    ck(cudaStreamSynchronize(cs(st_)), "dspark block");
     n_out = n_pred;
 }
 
@@ -968,29 +1330,17 @@ void Inkling2::finish_logits(float* logits, int rows) {
 
 // llama.cpp's MoE graph for this model: sigmoid gates, the n_used largest of gate + bias, and weights from the bare
 // gates over their sum (+ 1e-20), times expert_weights_scale.  Each expert's down scale multiplies its output, so it
-// goes on its weight here.
-void Inkling2::route(int il, const float* logits, int32_t, int* ids, float* w, float* probs) const {
-    pick_experts(il, logits, nullptr, ids, w, probs);
-}
-
-// --cache-bias: the bias is added to the router's score (the logit) of each expert in VRAM before its gate is taken for
-// the pick, as qwen35moe's is added to its scores: a close expert on the card wins, a far one does not.  Added to the
-// gate itself (0 to 1) instead, a bias of 1 outranks any gap between two gates, so the card's experts won wherever there
-// were enough of them, and a tool call failed (25 November 2026, PC: with --cache-bias 1 alone no call came out, and with
-// q8_0 and the drafter beside it, "'/'/'/..."; on the logit, every row called the tool).  The weights stay the unbiased
-// gates of the chosen experts.
-void Inkling2::route_biased(int il, const Layer& cached, const float* logits, int32_t, int* ids, float* w,
-                            float* probs) {
-    pick_experts(il, logits, &cached, ids, w, probs);
-}
-
-void Inkling2::pick_experts(int il, const float* logits, const Layer* cached, int* ids, float* w, float* probs) const {
+// goes on its weight here.  With CacheBias, cached experts get +bias in logit space before sigmoid for selection
+// while weights stay the unbiased gates.
+void Inkling2::route(int il, const float* logits, int32_t, int* ids, float* w, float* probs,
+                     const CacheBias* cb) const {
     const Block& B = blocks_[(size_t) il];
+    const bool use_cb = cb && cb->bias > 0.f && cb->slots;
     float* pick = probs + n_expert_;
     for (int e = 0; e < n_expert_; ++e) {
         probs[e] = 1.f / (1.f + std::exp(-logits[e]));
-        const float gate = cached && cached->slot[(size_t) e]
-                               ? 1.f / (1.f + std::exp(-(logits[e] + opt_.cache_bias))) : probs[e];
+        const float gate = use_cb && cb->slots[e]
+                               ? 1.f / (1.f + std::exp(-(logits[e] + cb->bias))) : probs[e];
         pick[e] = B.probs_b.empty() ? gate : gate + B.probs_b[(size_t) e];
     }
     const bool dumping = route_dump_slot_ >= 0 && ref_slot(il) == route_dump_slot_;
@@ -1057,6 +1407,8 @@ bool Inkling2::route_card(int il, int n, int32_t* ids, float* w) {
 }
 
 Inkling2::~Inkling2() {
+    // ds_graphs_ entries were registered in Engine::graphs_ by record_fn() and are destroyed in ~Engine().
+    ds_graphs_.clear();
     if (route_check_)
         std::fprintf(stderr, "STRATA_INK_ROUTE_CHECK: %lld rows routed on the card, %lld with other picks than route(), "
                              "%lld with a weight off by more than 1e-5 (worst %.3g)\n",

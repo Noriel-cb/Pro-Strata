@@ -17,17 +17,47 @@ namespace strata::poly {
 /// a plain matrix-vector product; a smaller value gives each group of rows its own input (the per-head MLA
 /// projections), so a token's x is n_in * n_out / rows_per_x long.
 void gemv_f32(const float* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows, void* stream);
+/// Two F32 matrices sharing the same input x (rows tokens), in one launch.
+void gemv_f32_pair(const float* w1, const float* w2, const float* x, float* y1, float* y2, int n_in, int n_out1,
+                   int n_out2, int rows, void* stream);
 void gemv_bf16(const uint16_t* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows,
                void* stream);
 /// gemv_bf16 with a warp an output row and eight weights a load, near the card's bandwidth where gemv_bf16 gives a
-/// row a block.  It adds in another order, so a row's last bits differ from gemv_bf16's: a family chooses it
-/// (Engine::bf16_warp_).  n_in not a multiple of 8, or w or x not 16-byte aligned: gemv_bf16 does it.
+/// row a block.  For rows = 2..8 with rows_per_x == n_out each weight is read once and multiplied across all rows
+/// (bit-exact with rows = 1).  n_in not a multiple of 8, or w or x not 16-byte aligned: gemv_bf16 does it.
 void gemv_bf16_warp(const uint16_t* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows,
                     void* stream);
+/// Up to 32 BF16 expert matrices of shape (n_in, n_out) in one launch, each with its own input vector x[j].
+constexpr int kBf16SlotsMax = 32;
+struct Bf16Slots {
+    const uint16_t* w[kBf16SlotsMax];
+    const float* x[kBf16SlotsMax];
+    float* y[kBf16SlotsMax];
+};
+void gemv_bf16_warp_slots(const Bf16Slots& slots, int count, int n_in, int n_out, void* stream);
+/// Up to 8 BF16 matrices of the same n_in (different n_out and per-matrix x[k]) for 1..8 rows in one launch.
+/// Returns false (nothing launched) if alignment/shape requirements are not met.
+constexpr int kBf16MultiMax = 8;
+struct Bf16Multi {
+    const uint16_t* w[kBf16MultiMax];
+    const float* x[kBf16MultiMax];
+    float* y[kBf16MultiMax];
+    int n_out[kBf16MultiMax];
+    int count = 0;
+};
+bool gemv_bf16_multi(const Bf16Multi& m, int n_in, int rows, void* stream);
 /// The same for the many rows of a prompt batch, as a cuBLAS product on the stream of `blas` (blas_create), one
 /// for each group of rows_per_x outputs.  It sums in another order than gemv_f32, so a row does not come out
 /// to the last bit as it does there.  Throws std::runtime_error.
 void gemm_f32(void* blas, const float* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows);
+/// Native BF16 Tensor Core GEMM (CUDA sm_80+ via cublasGemmEx, FP32 accumulation).  False on pre-Ampere (sm_75) and
+/// HIP, or when STRATA_POLY_BF16_GEMM=0.
+bool gemm_bf16_supported();
+/// Round n floats to BF16 (round to nearest even, matching round_bf16) into out.
+void f32_to_bf16(const float* x, uint16_t* out, size_t n, void* stream);
+/// y = w * x for BF16 weight w and BF16 activations x, accumulating to FP32 y via cuBLAS BF16 Tensor Cores.
+void gemm_bf16(void* blas, const uint16_t* w, const uint16_t* x, float* y, int n_in, int n_out, int rows_per_x,
+               int rows);
 /// n BF16 values as floats, for gemm_f32.
 void bf16_to_f32(const uint16_t* w, float* out, size_t n, void* stream);
 /// Before a Q8_1 quantization whose blocks keep their sums in halves (llama.cpp's MMQ for Q4_K, Q5_K, Q2_K, Q4_1,
@@ -194,10 +224,16 @@ void idx_select(const float* score, int score_stride, int32_t* sel, int sel_stri
 void swiglu_clamp(const float* gate, const float* up, float* out, int n, float limit, void* stream);
 /// swiglu_clamp for rows that each hold n gate values and then n up values; out has n values a row.
 void swiglu_clamp_rows(const float* gate_up, float* out, int n, int rows, float limit, void* stream);
+/// swiglu_clamp_rows fused with Q8_1 quantization (writes q8 directly; n must be a multiple of 32).
+void swiglu_clamp_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, float limit, void* stream);
 /// out = gelu(gate) * up, with the tanh form of GELU that ggml's CUDA backend computes.
 void geglu(const float* gate, const float* up, float* out, int n, void* stream);
+/// geglu fused with Q8_1 quantization directly from separate gate/up buffers (no intermediate float round-trip; n % 32 == 0).
+void geglu_q8(const float* gate, const float* up, void* q8, int n, void* stream);
 /// geglu for rows that each hold n gate values and then n up values; out has n values a row.
 void geglu_rows(const float* gate_up, float* out, int n, int rows, void* stream);
+/// geglu_rows fused with Q8_1 quantization (writes q8 directly; n must be a multiple of 32).
+void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, void* stream);
 /// The routing of `rows` tokens from their router scores (n_expert a token, times in_scale), as an architecture's
 /// route() does it on the host: probabilities by `gate` (0 softmax, 1 sigmoid, 2 sqrt(softplus), 3 sigmoid with the
 /// pick on the bare scores), the n_used largest of the probabilities plus `bias` (null: none), the lower expert

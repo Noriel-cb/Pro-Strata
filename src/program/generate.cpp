@@ -2656,11 +2656,55 @@ int main(int argc, char** argv) {
         }
     }
 #if defined(STRATA_USE_HIP)
-    {   // gfx1151 (Strix Halo): the switches that are exact there are on by default (strata/core/arch_defaults.hpp); before
-        // any engine code reads its switches (they are read at first use), and the user's own settings are kept
+    {   // gfx1151 (Strix Halo) / gfx12 / gfx1033 (Steam Deck): exact speed switches on by default
         cudaDeviceProp ad{};
         if (cudaGetDeviceProperties(&ad, 0) == cudaSuccess) strata::core::apply_arch_defaults(ad.gcnArchName);
         else (void) cudaGetLastError();
+    }
+#elif !defined(STRATA_GPU_METAL)
+    {   // sm_86 (Ampere) / sm_89 (Ada): bit-exact speed switches on by default (STRATA_SM86_PERF=0 / STRATA_SM89_PERF=0
+        // turns them off; any switch already set by the user is kept).
+        int major = 0, minor = 0;
+        if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, 0) == cudaSuccess &&
+            cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, 0) == cudaSuccess) {
+            const bool sm86 = (major == 8 && minor == 6);
+            const bool sm89 = (major == 8 && minor == 9);
+            const char* off_env = sm86 ? std::getenv("STRATA_SM86_PERF") : (sm89 ? std::getenv("STRATA_SM89_PERF") : nullptr);
+            if ((sm86 || sm89) && !(off_env != nullptr && off_env[0] == '0')) {
+                const std::pair<const char*, const char*> kws[] = {
+                    {"STRATA_CPU_IQ_ALL_EXACT1", "1"},
+                    {"STRATA_SIDE_MIXER", "2"},
+                    {"STRATA_ATTN_DAILY", "1"},
+                    {"STRATA_GR_UP75", "1"},
+                    {"STRATA_QSA_ROWS", "1"},
+                    {"STRATA_LFUSE", "1"},
+                    {"STRATA_PF_FUSED_KQ", "1"},
+                    {"STRATA_HC_UPMIX", "1"},
+                    {"STRATA_EXPDEC", "1"},
+                    {"STRATA_PREFILL_CPU_SHARE_NT", "32"},
+                    {"STRATA_PREFILL_CPU_SHARE_MAX", "3072"},
+                };
+                std::vector<const char*> applied;
+                for (const auto& kv : kws) {
+                    if (std::getenv(kv.first) != nullptr) continue;
+#if defined(_WIN32)
+                    _putenv_s(kv.first, kv.second);
+#else
+                    setenv(kv.first, kv.second, 0);
+#endif
+                    applied.push_back(kv.first);
+                }
+                if (!applied.empty()) {
+                    std::fprintf(stderr, "strata: %s: %zu exact speed switches on by default (%s=0 turns them off; a switch you set is kept): ",
+                                 sm86 ? "sm_86 (Ampere)" : "sm_89 (Ada)", applied.size(),
+                                 sm86 ? "STRATA_SM86_PERF" : "STRATA_SM89_PERF");
+                    for (size_t i = 0; i < applied.size(); ++i) std::fprintf(stderr, "%s%s", i ? " " : "", applied[i] + 7);
+                    std::fprintf(stderr, "\n");
+                }
+            }
+        } else {
+            (void) cudaGetLastError();
+        }
     }
 #endif
 #if defined(STRATA_USE_HIP) && !defined(_WIN32)

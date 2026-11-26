@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <immintrin.h>
@@ -19,6 +20,57 @@ namespace {
 // idle at the end of every layer: 64 rows gave Tiel's 512-row experts 8 tasks each, and its down products 32 tasks.
 constexpr int kRowsPerTask = 32;
 constexpr int kRowsPerDownTask = 16;
+
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+// 4-row BF16 dot product: loads the activation vector `a` once into YMM registers and FMA-accumulates 4 output
+// rows (`w0..w3`) in parallel, cutting activation bandwidth 4x and hiding FMA latency on Zen 2/3/4/5 & Intel.
+static inline float hsum256_ps(__m256 v) {
+    __m128 hi = _mm256_extractf128_ps(v, 1);
+    __m128 lo = _mm256_castps256_ps128(v);
+    lo = _mm_add_ps(lo, hi);
+    __m128 shuf = _mm_movehdup_ps(lo);
+    lo = _mm_add_ps(lo, shuf);
+    shuf = _mm_movehl_ps(shuf, lo);
+    return _mm_cvtss_f32(_mm_add_ss(lo, shuf));
+}
+
+static inline __m256 load_bf16_8(const uint16_t* p) {
+    __m128i u16 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+    __m256i u32 = _mm256_slli_epi32(_mm256_cvtepu16_epi32(u16), 16);
+    return _mm256_castsi256_ps(u32);
+}
+
+static inline void dot_bf16_x4(int n, const uint16_t* w0, const uint16_t* w1, const uint16_t* w2, const uint16_t* w3,
+                               const uint16_t* a, float out[4]) {
+    __m256 s0 = _mm256_setzero_ps(), s1 = _mm256_setzero_ps(), s2 = _mm256_setzero_ps(), s3 = _mm256_setzero_ps();
+    int k = 0;
+    for (; k + 8 <= n; k += 8) {
+        const __m256 xv = load_bf16_8(a + k);
+        s0 = _mm256_fmadd_ps(load_bf16_8(w0 + k), xv, s0);
+        s1 = _mm256_fmadd_ps(load_bf16_8(w1 + k), xv, s1);
+        s2 = _mm256_fmadd_ps(load_bf16_8(w2 + k), xv, s2);
+        s3 = _mm256_fmadd_ps(load_bf16_8(w3 + k), xv, s3);
+    }
+    float r0 = hsum256_ps(s0), r1 = hsum256_ps(s1), r2 = hsum256_ps(s2), r3 = hsum256_ps(s3);
+    auto bf = [](uint16_t u) {
+        uint32_t bits = uint32_t(u) << 16;
+        float f;
+        std::memcpy(&f, &bits, 4);
+        return f;
+    };
+    for (; k < n; ++k) {
+        const float xv = bf(a[k]);
+        r0 += bf(w0[k]) * xv;
+        r1 += bf(w1[k]) * xv;
+        r2 += bf(w2[k]) * xv;
+        r3 += bf(w3[k]) * xv;
+    }
+    out[0] = r0;
+    out[1] = r1;
+    out[2] = r2;
+    out[3] = r3;
+}
+#endif
 // About a millisecond of pause instructions before a worker sleeps; STRATA_WORKER_SPINS=N for another count (a
 // laptop whose CPU is not the lane that matters cools down with a few hundred).
 const int kSpinsBeforeSleep = [] {
@@ -173,12 +225,20 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     // waiting, here and before the down products
     uint8_t* actp = act.data();
     const auto act_from = traits(tg->vec_dot_type)->from_float;
-    workers.run(rows, [&](int t) { act_from(x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd); });
+    if (rows <= 4) {
+        for (int t = 0; t < rows; ++t) act_from(x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd);
+    } else {
+        workers.run(rows, [&](int t) { act_from(x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd); });
+    }
     uint8_t* actup = actp;
     if (own_act) {
         actup = act_u.data();
         const auto au_from = traits(tu->vec_dot_type)->from_float;
-        workers.run(rows, [&](int t) { au_from(x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd); });
+        if (rows <= 4) {
+            for (int t = 0; t < rows; ++t) au_from(x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd);
+        } else {
+            workers.run(rows, [&](int t) { au_from(x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd); });
+        }
     }
     const size_t au_step = own_act ? au_bytes : a_bytes;
 
@@ -199,11 +259,35 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         std::stable_partition(order.begin(), order.end(), [&](int u) { return !late[by[(size_t) run[(size_t) u]]]; });
 
     float* hp = h.data();
+    uint8_t* hqp = hq.data();
+    const auto hq_from = traits(td->vec_dot_type)->from_float;
     const int* byp = by.data();
     const int* runp = run.data();
     const int* orderp = order.data();
     const int gu_tasks = (n_ff + kRowsPerTask - 1) / kRowsPerTask;
     const int first = meanwhile ? 1 : 0;   // task 0, so it is taken at once
+    const bool bf16_gu = gu_type == GGML_TYPE_BF16 && u_type == GGML_TYPE_BF16 && tg->vec_dot_type == GGML_TYPE_BF16 &&
+                         tu->vec_dot_type == GGML_TYPE_BF16;
+    const bool bf16_d = d_type == GGML_TYPE_BF16 && td->vec_dot_type == GGML_TYPE_BF16;
+    // Fuse intermediate hq quantization onto whichever worker completes the last row chunk of each expert run,
+    // eliminating an entire thread-pool barrier per layer and keeping hp hot in L1/L2 cache.
+    std::vector<std::atomic<int>> run_left((size_t) n_run);
+    for (int u = 0; u < n_run; ++u) run_left[(size_t) u].store(gu_tasks, std::memory_order_relaxed);
+    auto apply_act = [&](float g, float u, float gu_scale) -> float {
+        if (gu_scale != 1.f) {
+            g *= gu_scale;
+            u *= gu_scale;
+        }
+        if (situ) {
+            const float sg = situ->beta * std::tanh(g / situ->beta) / (1.f + std::exp(-g));
+            const float su = situ->linear_beta > 0.f ? situ->linear_beta * std::tanh(u / situ->linear_beta) : u;
+            return sg * su;
+        }
+        if (gelu) return 0.5f * g * (1.f + std::tanh(0.7978845608f * g * (1.f + 0.044715f * g * g))) * u;
+        g = std::min(g, limit);
+        u = std::clamp(u, -limit, limit);
+        return g / (1.f + std::exp(-g)) * u;
+    };
     workers.run(first + n_run * gu_tasks, [&](int t) {
         if (t < first) return (*meanwhile)();
         t -= first;
@@ -211,48 +295,100 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         if (late && late[byp[i0]]) (*wait)(byp[i0]);
         const CpuExpert& e = experts[byp[i0]];
         const int r0 = (t % gu_tasks) * kRowsPerTask, r1 = std::min(n_ff, r0 + kRowsPerTask);
-        for (int r = r0; r < r1; ++r) {
+        int r = r0;
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+        if (bf16_gu) {
+            for (; r + 4 <= r1; r += 4) {
+                const uint16_t* g0 = reinterpret_cast<const uint16_t*>(e.gate + (size_t) (r + 0) * gu_row);
+                const uint16_t* g1 = reinterpret_cast<const uint16_t*>(e.gate + (size_t) (r + 1) * gu_row);
+                const uint16_t* g2 = reinterpret_cast<const uint16_t*>(e.gate + (size_t) (r + 2) * gu_row);
+                const uint16_t* g3 = reinterpret_cast<const uint16_t*>(e.gate + (size_t) (r + 3) * gu_row);
+                const uint16_t* u0 = reinterpret_cast<const uint16_t*>(e.up + (size_t) (r + 0) * u_row);
+                const uint16_t* u1 = reinterpret_cast<const uint16_t*>(e.up + (size_t) (r + 1) * u_row);
+                const uint16_t* u2 = reinterpret_cast<const uint16_t*>(e.up + (size_t) (r + 2) * u_row);
+                const uint16_t* u3 = reinterpret_cast<const uint16_t*>(e.up + (size_t) (r + 3) * u_row);
+                for (int i = i0; i < i1; ++i) {
+                    const int j = byp[i];
+                    const uint16_t* a = reinterpret_cast<const uint16_t*>(actp + (size_t) experts[j].row * a_bytes);
+                    float gv[4], uv[4];
+                    dot_bf16_x4(n_embd, g0, g1, g2, g3, a, gv);
+                    dot_bf16_x4(n_embd, u0, u1, u2, u3, a, uv);
+                    const float sc = experts[j].gu_scale;
+                    float* dst = hp + (size_t) j * n_ff + r;
+                    for (int k = 0; k < 4; ++k) dst[k] = apply_act(gv[k], uv[k], sc);
+                }
+            }
+        }
+#else
+        (void) bf16_gu;
+#endif
+        for (; r < r1; ++r) {
             const uint8_t* gate = e.gate + (size_t) r * gu_row;
             const uint8_t* up = e.up + (size_t) r * u_row;
             for (int i = i0; i < i1; ++i) {
                 const int j = byp[i];
                 const uint8_t* a = actp + (size_t) experts[j].row * a_bytes;
                 const uint8_t* au = actup + (size_t) experts[j].row * au_step;
-                float g = 0.f, u = 0.f;
+                float g = 0.f, uv = 0.f;
                 tg->vec_dot(n_embd, &g, 0, gate, 0, a, 0, 1);
-                tu->vec_dot(n_embd, &u, 0, up, 0, au, 0, 1);
-                if (experts[j].gu_scale != 1.f) {
-                    g *= experts[j].gu_scale;
-                    u *= experts[j].gu_scale;
-                }
-                if (situ) {
-                    const float sg = situ->beta * std::tanh(g / situ->beta) / (1.f + std::exp(-g));
-                    const float su = situ->linear_beta > 0.f ? situ->linear_beta * std::tanh(u / situ->linear_beta) : u;
-                    hp[(size_t) j * n_ff + r] = sg * su;
-                    continue;
-                }
-                if (gelu) {
-                    hp[(size_t) j * n_ff + r] =
-                        0.5f * g * (1.f + std::tanh(0.7978845608f * g * (1.f + 0.044715f * g * g))) * u;
-                    continue;
-                }
-                g = std::min(g, limit);
-                u = std::clamp(u, -limit, limit);
-                hp[(size_t) j * n_ff + r] = g / (1.f + std::exp(-g)) * u;
+                tu->vec_dot(n_embd, &uv, 0, up, 0, au, 0, 1);
+                hp[(size_t) j * n_ff + r] = apply_act(g, uv, experts[j].gu_scale);
+            }
+        }
+        if (run_left[(size_t) u].fetch_sub(1, std::memory_order_acq_rel) == 1) {
+            for (int i = i0; i < i1; ++i) {
+                const int j = byp[i];
+                hq_from(hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff);
             }
         }
     });
-    uint8_t* hqp = hq.data();
-    const auto hq_from = traits(td->vec_dot_type)->from_float;
-    workers.run(n, [&](int j) { hq_from(hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff); });
 
     const int d_tasks = (n_embd + kRowsPerDownTask - 1) / kRowsPerDownTask;
     workers.run(d_tasks, [&](int t) {
         static thread_local std::vector<float> one;   // an output value of every use
+        const int r0 = t * kRowsPerDownTask, r1 = std::min(n_embd, r0 + kRowsPerDownTask);
+        int r = r0;
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+        if (bf16_d) {
+            one.resize((size_t) n * 4);
+            float* s = one.data();
+            for (; r + 4 <= r1; r += 4) {
+                for (int u = 0; u < n_run; ++u) {
+                    const uint8_t* base = experts[byp[runp[u]]].down;
+                    const uint16_t* w0 = reinterpret_cast<const uint16_t*>(base + (size_t) (r + 0) * d_row);
+                    const uint16_t* w1 = reinterpret_cast<const uint16_t*>(base + (size_t) (r + 1) * d_row);
+                    const uint16_t* w2 = reinterpret_cast<const uint16_t*>(base + (size_t) (r + 2) * d_row);
+                    const uint16_t* w3 = reinterpret_cast<const uint16_t*>(base + (size_t) (r + 3) * d_row);
+                    for (int i = runp[u]; i < runp[u + 1]; ++i) {
+                        const int j = byp[i];
+                        const uint16_t* ha = reinterpret_cast<const uint16_t*>(hqp + (size_t) j * h_bytes);
+                        dot_bf16_x4(n_ff, w0, w1, w2, w3, ha, s + (size_t) j * 4);
+                    }
+                }
+                int j = 0;
+                for (int row = 0; row < rows; ++row) {
+                    float a0 = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f;
+                    for (; j < n && experts[j].row == row; ++j) {
+                        const float wt = experts[j].weight;
+                        a0 += wt * s[(size_t) j * 4 + 0];
+                        a1 += wt * s[(size_t) j * 4 + 1];
+                        a2 += wt * s[(size_t) j * 4 + 2];
+                        a3 += wt * s[(size_t) j * 4 + 3];
+                    }
+                    float* dst = out + (size_t) row * n_embd + r;
+                    dst[0] = a0;
+                    dst[1] = a1;
+                    dst[2] = a2;
+                    dst[3] = a3;
+                }
+            }
+        }
+#else
+        (void) bf16_d;
+#endif
         one.resize((size_t) n);
         float* s = one.data();
-        const int r0 = t * kRowsPerDownTask, r1 = std::min(n_embd, r0 + kRowsPerDownTask);
-        for (int r = r0; r < r1; ++r) {
+        for (; r < r1; ++r) {
             for (int u = 0; u < n_run; ++u) {
                 const uint8_t* down = experts[byp[runp[u]]].down + (size_t) r * d_row;
                 for (int i = runp[u]; i < runp[u + 1]; ++i)

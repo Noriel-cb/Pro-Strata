@@ -53,13 +53,13 @@ struct Type {
 const Type kTypes[] = {
     {"qwen35moe", {2, 256, 0}, "fp16 q8_0 q4_0 k8v4", "fp16 q8_0", "q8_0", "q8_0", true, true},
     {"clover_moe", {2, 256, 0}, "fp16 q8_0 q4_0 k8v4", "fp16 q8_0", "q8_0", "q8_0", true, true},
-    {"kolibri1", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", false, false},
-    {"flint", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", false, false},
-    {"lfm2moe", {8, 64, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", false, false},
-    {"gemma4", {0, 512, 256}, "fp16 int8 int8k", "fp16 int8 int8k", "int8", "int8", false, false},
-    {"glm5next", {0, 0, 0}, "fp16", "fp16", "", "", false, false},
-    {"glm5-next", {0, 0, 0}, "fp16", "fp16", "", "", false, false},
-    {"deepseek4", {0, 128, 0}, "fp16", "fp16", "", "", false, false},
+    {"kolibri1", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", true, true},
+    {"flint", {4, 128, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", true, true},
+    {"lfm2moe", {8, 64, 0}, "fp16 q8_0", "fp16 q8_0", "q8_0", "q8_0", true, true},
+    {"gemma4", {0, 512, 256}, "fp16 int8 int8k", "fp16 int8 int8k", "int8", "int8", true, true},
+    {"glm5next", {0, 0, 0}, "fp16", "fp16", "", "", true, true},
+    {"glm5-next", {0, 0, 0}, "fp16", "fp16", "", "", true, true},
+    {"deepseek4", {0, 128, 0}, "fp16", "fp16", "", "", true, true},
     // Inkling 2 Mini: Unsloth's looped layout (inkling2) and mainline llama.cpp's (inkling2_loop), 8 key heads of 128;
     // its q8_0 and q4_0 caches and its cache bias are CUDA's and HIP's, not Metal's (the bias is: it is the router's)
     {"inkling2", {8, 128, 0}, "fp16 q8_0 q4_0 k8v4", "fp16", "q8_0", "", true, true},
@@ -129,9 +129,8 @@ int main() {
               "words: k8v4 on flint");
         check(kv_type_refusal("qwen35moe", KvFmt::kQ4_0, 0.f, true) == "--kv q4_0 is not built for Metal; use q8_0",
               "words: q4_0 on Metal");
-        check(kv_type_refusal("gemma4", KvFmt::kFp16, 1.5f, false) ==
-                  "--cache-bias is supported for qwen35moe and inkling2 models; this is a 'gemma4' model",
-              "words: cache bias on gemma4");
+        check(kv_type_refusal("gemma4", KvFmt::kFp16, 1.5f, false).empty(),
+              "words: cache bias accepted on gemma4");
         check(kv_type_refusal("clover_moe", KvFmt::kQ8_0, 2.f, false).empty(), "clover_moe takes q8_0 and a bias");
         check(kv_type_refusal("deepseek4", KvFmt::kFp16, 0.f, false).empty() &&
                   kv_type_refusal("deepseek4", KvFmt::kAuto, 0.f, true).empty(),
@@ -190,7 +189,7 @@ int main() {
               "lines: Qwen3.6 at q8_0 with a bias");
         const std::vector<std::string> g4 = kv_plan_lines("/m/g4.gguf", "gemma4", {0, 512, 256}, KvFmt::kQ8_0, 1.f, false);
         check(g4.size() == 5 && g4[1] == "plan: kv fp16 int8 int8k" && g4[2] == "plan: kv8 int8" &&
-                  g4[3] == "plan: cache-bias no" &&
+                  g4[3] == "plan: cache-bias yes" &&
                   g4[4] == "plan: refuse --kv q8_0 is supported for qwen35moe, inkling2, kolibri1, flint and lfm2moe "
                            "models in v1; this is a 'gemma4' model",
               "lines: Gemma 4 asked for q8_0 is refused in Engine::open's words");
@@ -203,7 +202,7 @@ int main() {
                   !kv_plan("qwen35moe", {2, 256, 0}, false).dflash && !kv_plan("gemma4", {0, 512, 256}, false).dflash,
               "draft: Inkling 2 takes a DFlash/DSpark file off Metal, no other type does");
         const std::vector<std::string> glm = kv_plan_lines("/m/glm.gguf", "glm5next", {}, KvFmt::kFp16, 0.f, false);
-        check(glm == std::vector<std::string>{"plan: model glm5next strata-poly", "plan: kv fp16", "plan: cache-bias no"},
+        check(glm == std::vector<std::string>{"plan: model glm5next strata-poly", "plan: kv fp16", "plan: cache-bias yes"},
               "lines: no 8-bit cache, no kv8 line");
         const std::vector<std::string> no = kv_plan_lines("/m/l.gguf", "llama", {}, KvFmt::kFp16, 0.f, false);
         check(no.size() == 4 && no[3] == "plan: refuse /m/l.gguf is a 'llama' model, which this engine does not run",

@@ -12,6 +12,9 @@
 #include "strata/kernels/q8_1_finite.hpp"
 #include "s26_tsum.cuh"
 #include "slots.cuh"
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+#include "strata/kernels/hip_unsloth_dp4a.hpp"
+#endif
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -3504,10 +3507,158 @@ __global__ void __launch_bounds__(128) mmvq_slots_kernel(S slots, size_t row_byt
     if (lane == 0) at.y[row] = s;
 }
 
+#if !defined(__HIPCC__)
+bool iq3_lanes_on() {
+    static const bool on = [] {
+        if (const char* v = std::getenv("STRATA_IQ3_LANES"); v && *v) return v[0] != '0';
+        int dev = 0, major = 0, minor = 0;
+        if (cudaGetDevice(&dev) != cudaSuccess ||
+            cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess ||
+            cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) != cudaSuccess)
+            return false;
+        return (major == 7 && minor == 5) || (major == 8 && (minor == 6 || minor == 9));
+    }();
+    return on;
+}
+__device__ __forceinline__ uint32_t sign_ones(uint32_t nibble) { return (nibble * 0x00204081u) & 0x01010101u; }
+__device__ __forceinline__ int signed_grid(uint32_t g, uint32_t ones) { return (int) ((g ^ (ones * 0xFFu)) + ones); }
+template<int TY> struct Iq3Lane;
+template<> struct Iq3Lane<21> {   // vec_dot_iq3_s_q8_1
+    static constexpr int GRID = 512;
+    __device__ static const uint32_t* src() { return iq3s_grid; }
+    __device__ static float dot(const uint8_t* row, const block_q8_1* bq8_1, int kbx, int iqs, const uint32_t* g) {
+        const block_iq3_s* bq3 = (const block_iq3_s*) row + kbx;
+        const int2 qs_packed = make_int2(get_int_b2(bq3->qs, iqs + 0), get_int_b2(bq3->qs, iqs + 1));
+        const uint8_t* qs = (const uint8_t*) &qs_packed;
+        const int qh = bq3->qh[iqs / 2];
+        const uint32_t sg = (uint32_t) get_int_b2(bq3->signs, iqs / 2);
+        int sumi = 0;
+#pragma unroll
+        for (int l0 = 0; l0 < 8; l0 += 2) {
+            const uint32_t g0 = g[qs[l0 + 0] | ((qh << (8 - l0)) & 0x100)], g1 = g[qs[l0 + 1] | ((qh << (7 - l0)) & 0x100)];
+            const int grid_l = signed_grid(g0, sign_ones((sg >> (4 * l0)) & 0xF));
+            const int grid_h = signed_grid(g1, sign_ones((sg >> (4 * l0 + 4)) & 0xF));
+            sumi = ggml_cuda_dp4a(grid_l, get_int_b4(bq8_1[iqs / 2].qs, l0 + 0), sumi);
+            sumi = ggml_cuda_dp4a(grid_h, get_int_b4(bq8_1[iqs / 2].qs, l0 + 1), sumi);
+        }
+        sumi *= 1 + 2 * ((bq3->scales[iqs / 4] >> ((iqs << 1) & 0x04)) & 0x0F);
+        const float d = __half2float(bq3->d) * __low2float(bq8_1[iqs / 2].ds);
+        return d * sumi;
+    }
+};
+template<> struct Iq3Lane<18> {   // vec_dot_iq3_xxs_q8_1
+    static constexpr int GRID = 256;
+    __device__ static const uint32_t* src() { return iq3xxs_grid; }
+    __device__ static float dot(const uint8_t* row, const block_q8_1* bq8_1, int kbx, int iqs, const uint32_t* g) {
+        const block_iq3_xxs* bq3 = (const block_iq3_xxs*) row + kbx;
+        const int2 q3_packed = make_int2(get_int_b2(bq3->qs, iqs), get_int_b2(bq3->qs, iqs + 1));
+        const uint8_t* q3 = (const uint8_t*) &q3_packed;
+        const uint32_t aux32 = get_int_b2(bq3->qs, QK_K / 16 + iqs / 2);
+        int sumi = 0;
+#pragma unroll
+        for (int l0 = 0; l0 < 8; l0 += 2) {
+            const uint32_t v = (aux32 >> (7 * l0 / 2)) & 0x7F, s8 = v ^ ((__popc(v) & 1) << 7);
+            const int grid_l = signed_grid(g[q3[l0 + 0]], sign_ones(s8 & 0xF));
+            const int grid_h = signed_grid(g[q3[l0 + 1]], sign_ones(s8 >> 4));
+            sumi = ggml_cuda_dp4a(grid_l, get_int_b4(bq8_1[iqs / 2].qs, l0 + 0), sumi);
+            sumi = ggml_cuda_dp4a(grid_h, get_int_b4(bq8_1[iqs / 2].qs, l0 + 1), sumi);
+        }
+        const int ls = aux32 >> 28;
+        sumi = (ls * sumi + sumi / 2) / 2;
+        const float d = __half2float(bq3->d) * __low2float(bq8_1[iqs / 2].ds);
+        return d * sumi;
+    }
+};
+
+template<int TY, int R, typename S>
+__global__ void __launch_bounds__(128) mmvq_slots_iq3_kernel(S slots, size_t row_bytes, int n_in, int n_out) {
+    using T = Iq3Lane<TY>;
+    __shared__ uint32_t s_grid[T::GRID];
+    for (int i = threadIdx.y * 32 + threadIdx.x; i < T::GRID; i += 128) s_grid[i] = T::src()[i];
+    __syncthreads();
+    const int row0 = (blockIdx.x * 4 + threadIdx.y) * R;
+    if (row0 >= n_out) return;
+    const SlotPtrs at = slot_ptrs(slots, int(blockIdx.y));
+    const int lane = threadIdx.x, C = (n_in / 256) * 8, rows = min(R, n_out - row0);
+    const uint8_t* w = (const uint8_t*) at.w + (size_t) row0 * row_bytes;
+    const block_q8_1* x = (const block_q8_1*) at.x;
+    float acc[R];
+#pragma unroll
+    for (int q = 0; q < R; ++q) acc[q] = 0.0f;
+    for (int f = lane; f < rows * C; f += 32) {
+        const int r = f / C, c = f - r * C, kbx = c / 8, iqs = 2 * (c % 8);
+        const float v = T::dot(w + (size_t) r * row_bytes, x + kbx * 8, kbx, iqs, s_grid);
+#pragma unroll
+        for (int q = 0; q < R; ++q)
+            if (q == r) acc[q] += v;
+    }
+#pragma unroll
+    for (int q = 0; q < R; ++q) {
+        float v = __shfl_sync(0xffffffffu, acc[q], (lane + q * C) & 31);
+        v = warp_sum(v);
+        if (q < rows && lane == 0) at.y[row0 + q] = v;
+    }
+}
+
+constexpr int kLaneRows = 8;
+template<int TY, typename S>
+__global__ void __launch_bounds__(128) mmvq_slots_staged_kernel(S slots, size_t row_bytes, int n_in, int n_out) {
+    STRATA_SHARED_ALIGN16_U32(s_grid_buf, IqGridWords<TY, true>::value);
+    const uint32_t* s_grid = stage_iq_grid<TY, true>(s_grid_buf, threadIdx.y * 32 + threadIdx.x, 128);
+    const SlotPtrs at = slot_ptrs(slots, int(blockIdx.y));
+    const int lane = threadIdx.x, nb = n_in / Fmt<TY>::qk;
+    const int off[1] = {0};
+    for (int r = 0; r < kLaneRows; ++r) {
+        const int row = (blockIdx.x * 4 + threadIdx.y) * kLaneRows + r;
+        if (row >= n_out) return;
+        float s[1];
+        row_dot_multi<TY, 1, true, true>((const uint8_t*) at.w + (size_t) row * row_bytes, (const block_q8_1*) at.x,
+                                         off, 1, nb, lane, s, s_grid);
+        if (lane == 0) at.y[row] = s[0];
+    }
+}
+
+bool slot_lanes_on() {
+    static const bool on = [] {
+        if (const char* v = std::getenv("STRATA_IQ_SLOT_LANES"); v && *v) return v[0] != '0';
+        int dev = 0, major = 0, minor = 0;
+        if (cudaGetDevice(&dev) != cudaSuccess ||
+            cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess ||
+            cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) != cudaSuccess)
+            return false;
+        return (major == 7 && minor == 5) || (major == 8 && (minor == 6 || minor == 9));
+    }();
+    return on;
+}
+#endif
+
 template<typename S>
 void slots_of(int t, const S& slots, int count, int n_in, int n_out, void* stream) {
     const size_t rb = iq_row_bytes(t, n_in);
     const dim3 grid((unsigned) ((n_out + 3) / 4), (unsigned) count), block(32, 4);
+#if !defined(__HIPCC__)
+    if ((t == 21 || t == 18) && slots.lanes && !g_old_kernels && iq3_lanes_on()) {
+        constexpr int R = 4;
+        const dim3 g4((unsigned) ((n_out + 4 * R - 1) / (4 * R)), (unsigned) count);
+        if (t == 21) mmvq_slots_iq3_kernel<21, R, S><<<g4, block, 0, (cudaStream_t) stream>>>(slots, rb, n_in, n_out);
+        else mmvq_slots_iq3_kernel<18, R, S><<<g4, block, 0, (cudaStream_t) stream>>>(slots, rb, n_in, n_out);
+        check("iq_mmvq_slots");
+        return;
+    }
+    if ((t == 16 || t == 17 || t == 22 || t == 29) && slots.lanes && !g_old_kernels && g_stage_grid &&
+        slot_lanes_on()) {
+        const dim3 g8((unsigned) ((n_out + 4 * kLaneRows - 1) / (4 * kLaneRows)), (unsigned) count);
+        const cudaStream_t s = (cudaStream_t) stream;
+        switch (t) {
+        case 16: mmvq_slots_staged_kernel<16, S><<<g8, block, 0, s>>>(slots, rb, n_in, n_out); break;
+        case 17: mmvq_slots_staged_kernel<17, S><<<g8, block, 0, s>>>(slots, rb, n_in, n_out); break;
+        case 22: mmvq_slots_staged_kernel<22, S><<<g8, block, 0, s>>>(slots, rb, n_in, n_out); break;
+        default: mmvq_slots_staged_kernel<29, S><<<g8, block, 0, s>>>(slots, rb, n_in, n_out); break;
+        }
+        check("iq_mmvq_slots");
+        return;
+    }
+#endif
     switch (t) {
 #define STRATA_MMVQ(T) case T: mmvq_slots_kernel<T, S><<<grid, block, 0, (cudaStream_t) stream>>>(slots, rb, n_in, n_out); break;
         STRATA_MMVQ_FMTS(STRATA_MMVQ)
@@ -4359,6 +4510,33 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
     }
     const bool v1 = g_grouped_v1;
     const int64_t gy = (v1 || grid_groups <= 0 || grid_groups > cap_groups) ? cap_groups : grid_groups;
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+    bool hip_gu_done = false;
+    if (!v1 && hip_unsloth::hip_dp4a_enabled()) {
+        hip_unsloth::HipExpertLayout hl{};
+        hl.gu_type = L.gu_type;
+        hl.d_type = L.d_type;
+        hl.n_embd = L.n_embd;
+        hl.n_ff = L.n_ff;
+        hl.gu_row = L.gu_row;
+        hl.d_row = L.d_row;
+        hl.up_off = L.up_off;
+        hl.down_off = L.down_off;
+        hl.bytes = L.bytes;
+        hl.tail_off = L.tail_off;
+        hl.had_block = 0;
+        if (g_exp_phase != 2) {
+            hip_gu_done = hip_unsloth::hip_unsloth_exp8_gu_fused(hl, grp_ptr, grp_start, n_groups, ent_tok, gy, X, hq, s);
+            if (hip_gu_done && g_exp_phase == 1) return;
+        }
+        if ((hip_gu_done || g_exp_phase == 2) &&
+            hip_unsloth::hip_unsloth_down_lds(hl, grp_ptr, grp_start, n_groups, ent_dst, gy, hq, out, s)) {
+            return;
+        }
+    }
+#else
+    constexpr bool hip_gu_done = false;
+#endif
     const int gu_rows = (!g_old_kernels && !g_no_sub16_gu && L.n_embd == 2560 && gu_split(L.gu_type)) ? 16 : GU_ROWS;
     const dim3 ggu((unsigned) ((2 * L.n_ff + gu_rows - 1) / gu_rows), (unsigned) gy);
 #if STRATA_EXP_LAYOUTS
@@ -4373,7 +4551,7 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
 #if STRATA_EXP_LAYOUTS
     const bool fused_gu = em0 == 8 && ((kExpLds16 && L.gu_type == 16) || L.gu_type == 18 || L.gu_type == 21 || L.gu_type == 22 || L.gu_type == 23) &&
                           L.n_ff % 32 == 0;
-    if (fused_gu && g_exp_phase != 2) {
+    if (!hip_gu_done && fused_gu && g_exp_phase != 2) {
         const dim3 gl((unsigned) (L.n_ff / 32), (unsigned) cap_groups);
         const size_t sh = (size_t) LDS_NT * (size_t) (L.n_embd / 32) * sizeof(block_q8_1);
         switch (L.gu_type) {
@@ -4385,9 +4563,9 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
         }
         check("native_expert_grouped/gu fused");
     }
-    if (g_exp_phase != 2 && !fused_gu) {
+    if (!hip_gu_done && g_exp_phase != 2 && !fused_gu) {
 #else
-    if (g_exp_phase != 2) {
+    if (!hip_gu_done && g_exp_phase != 2) {
 #endif
 #if STRATA_EXP_LAYOUTS
     const bool lds_gu = (em0 == 5 || em0 == 6 || em0 == 7 || em0 == 8) && ((kExpLds16 && L.gu_type == 16) || L.gu_type == 18 || L.gu_type == 21 || L.gu_type == 22 || L.gu_type == 23);

@@ -34,9 +34,11 @@ protected:
     int streams() const override;
     void layer_head(Layer& L, int il, int n) override;
     void layer_tail(Layer& L, int il, int n) override;
+    TailCarry tail_carry() const override { return {hcw_, 20}; }
     void shift_rows(ptrdiff_t by) override;
     void output_rows(int first, int rows, float* h) override;
-    void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp) const override;
+    void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp,
+               const CacheBias* cb = nullptr) const override;
     bool route_card(int il, int n, int32_t* ids, float* w) override;
     void moe_shared(const Layer& L, int il, int n) override;
     int head_key(int il, int n) const override;

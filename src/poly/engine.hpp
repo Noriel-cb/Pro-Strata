@@ -15,6 +15,7 @@
 #pragma once
 
 #include "cpu_experts.hpp"
+#include "direct_read.hpp"
 #include "kv_rules.hpp"
 
 #include <atomic>
@@ -92,6 +93,8 @@ struct Options {
                                   ///< to the file cache, which gives them to whatever needs the memory, and come back
                                   ///< from it or the disk when a token routes to them.  -1: all of them; below
                                   ///< that, all of them when they fit in the RAM that is free, else a budget
+    double resident_budget_gib = -1.0; ///< PROMPIT's --resident-budget-gib: <0 unset; 0 disables RAM budget and auto
+                                       ///< unbuffered prompt reads; >0 clamped to available RAM less headroom
     bool lock_experts = false;    ///< the experts outside VRAM locked into RAM, so the system cannot drop them from
                                   ///< the file cache when another program wants the memory (Linux: up to ulimit -l)
     bool stay_near = true;       ///< with several NUMA nodes, keep the CPU threads on the one that holds the experts
@@ -281,6 +284,7 @@ public:
     /// buffer.  window() and step() do it too, if the caller has not.
     void end_read() {
         if (stage_lent_) narrow_stage();
+        free_primo_scratch();
     }
 
     /// Whether the architecture reads pictures.
@@ -355,7 +359,7 @@ public:
     bool tight() const { return tight_; }
     const std::string& tight_why() const { return tight_why_; }
     double outside_gib() const { return double(outside_bytes_) / double(1ull << 30); }
-    int total_experts() const { return n_moe_ * n_expert_ + (next_ ? next_->total_experts() : 0); }
+    int total_experts() const { return n_owned_moe_ * n_expert_ + (next_ ? next_->total_experts() : 0); }
     double cached_gib() const { return double(exp_at_) / double(1ull << 30) + (next_ ? next_->cached_gib() : 0); }
     /// The cache as load() filled it, which is as large as resize_cache() makes it again.
     int full_experts() const { return full_cached_ + (next_ ? next_->full_experts() : 0); }
@@ -444,18 +448,27 @@ protected:
     virtual void layer_head(Layer& L, int il, int n) = 0;
     /// The routed experts' sum (fo_) into the layer's output.
     virtual void layer_tail(Layer& L, int il, int n) = 0;
+    /// Per-token device buffer produced by layer_head() and read by layer_tail() (e.g. Gemma4::mlp_, HC weights).
+    /// Saved across calls by primo's round-major multi-round prefill; null when layer_tail() only reads fo_ and r_.
+    struct TailCarry {
+        float* dev = nullptr;
+        int width = 0;
+    };
+    virtual TailCarry tail_carry() const { return {}; }
     /// The model's output for `rows` tokens from row `first` of the call, normed: what the output matrix takes.
     virtual void output_rows(int first, int rows, float* h) = 0;
+    /// Per-layer cache bias passed to route() when --cache-bias > 0 and this layer has experts outside VRAM:
+    /// slots[e] != nullptr means expert e is resident in VRAM. Architectures add `bias` in their router score space
+    /// for selection while computing expert weights strictly from the unbiased router scores.
+    struct CacheBias {
+        const uint8_t* const* slots = nullptr;
+        float bias = 0.f;
+    };
     /// A token's experts and their weights from its scores at layer il's router.  `token` is the token the row is
     /// for, or -1 where it has none (a picture's row, the draft block).  tmp: 2 * n_expert_ floats of scratch.  A
     /// prompt batch's tokens are routed by several threads at once: it changes nothing of the engine's.
-    virtual void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp) const = 0;
-    /// --cache-bias (moe()'s few-at-a-time tokens): route() with Options::cache_bias added to the pick of each expert
-    /// `cached` has in VRAM (the layer whose slots hold layer il's experts), the weights the router's own.  This one is
-    /// a softmax router's (qwen35moe): route() on the biased scores, then a softmax of the chosen ones' own scores.  A
-    /// router that weighs its picks otherwise picks with the bias itself (Inkling 2).
-    virtual void route_biased(int il, const Layer& cached, const float* logits, int32_t token, int* ids, float* w,
-                              float* tmp);
+    virtual void route(int il, const float* logits, int32_t token, int* ids, float* w, float* tmp,
+                       const CacheBias* cb = nullptr) const = 0;
     /// A prompt batch's routing on the card: n tokens' experts and weights from their scores in rl_, n_used_ a token
     /// into ids and w (on the card), what route() gives them up to the last bits of a weight.  False: the host routes.
     virtual bool route_card(int il, int n, int32_t* ids, float* w) {
@@ -467,6 +480,8 @@ protected:
     /// The scores of a layer's router for n tokens, into rl_.  The engine's own: the router's matrix times the
     /// experts' input (xn_).
     virtual void router_scores(const Layer& L, int n);
+    /// Multiplier applied to raw router logits before adding Options::cache_bias in route() / pool_ahead().
+    virtual float route_logit_scale() const { return 1.f; }
     /// What is done to `rows` rows of logits on the card before they are copied out.
     virtual void finish_logits(float* logits, int rows) { (void) logits, (void) rows; }
     /// What a token's embedding is multiplied by on its way in.
@@ -528,8 +543,8 @@ protected:
     /// Whether layer il is this engine's: one of [lo_, hi_), or the draft block on the card that ends the model.
     bool runs(int il) const { return il >= lo_ && (il < hi_ || hi_ == n_layer_); }
     size_t card_state_bytes() const { return state_n_ * sizeof(float) + extra_bytes(); }
-    /// Every expert of this engine's layers is in its cache.
-    bool all_cached() const { return cached_ == n_moe_ * n_expert_; }
+    /// Every physical expert of this engine's layers is in its cache.
+    bool all_cached() const { return cached_ == n_owned_moe_ * n_expert_; }
     /// The rows a call of n tokens leaves in r_, to h (pinned) for the next card's engine, which goes on from them.
     void hand_on(int64_t pos, int n, float* h);
     float* pass_rows(int n);
@@ -555,6 +570,7 @@ protected:
     const Image* image_at(int64_t row) const;
     bool input(int32_t token, int64_t row, float* dst) const;
     void lin(const Dev& w, const float* x, float* y, int n, const void* xq = nullptr, int rows_per_x = 0);
+    void lin_pair(const Dev& w1, const Dev& w2, const float* x, float* y1, float* y2, int n, const void* xq = nullptr);
     void fill_expert_cache();
     void settle_tight();
     void ensure_stage();
@@ -564,7 +580,7 @@ protected:
     bool pick_way(int t);
     void took_way(int t, double ms);
     void layer(int il, int n);
-    void save_last(uint8_t* dst);
+    virtual void save_last(int64_t pos, uint8_t* dst);
     void moe_router(const Layer& L, int n);
     bool moe(Layer& L, int il, int n, const std::function<void()>* first = nullptr);
     bool card_moe(int n);
@@ -572,7 +588,6 @@ protected:
     /// its own in the cache (cpu_only layers route on the host as before).
     bool card_ready() const;
     bool moe_card(Layer& L, int il, int n);
-    const float* biased(const Layer& L, const float* scores);
     /// Whether n tokens take layer L's routed experts as a prompt batch, through MMQ (moe_rows()), and not a few at
     /// a time (moe()).
     bool batched(const Layer& L, int n) const;
@@ -582,8 +597,13 @@ protected:
     void moe_add(int n);
     template <class F>
     void* record(F&& work);
+    void* record_fn(const std::function<void()>& work);
     void moe_rows(Layer& L, int il, int n);
+    void stage_to(uint8_t* dst, const Layer& L, const int32_t* experts, int m, void* stream, bool alone = false);
     void stage(const Layer& L, const int32_t* experts, int m, void* stream, bool alone = false);
+    bool primo_round_major_layer(int il_at, const int32_t* tokens, int n, int64_t pos0, const Mark* marks,
+                                 bool host, float* r0, size_t part, size_t r_row, size_t r_bytes, bool last_turn);
+    void free_primo_scratch();
     void mind_memory();
     void follow(int written);
     void follow_loop();
@@ -677,6 +697,24 @@ protected:
     double node_share_ = 0;
     std::thread mapper_;                  ///< reads the experts' pages once after load, so they are mapped
     std::atomic<bool> map_quit_{false};
+    bool mapper_pause_on_ = false;        ///< pause mapper_ during inference only when experts genuinely spill to SSD
+    std::atomic<int> map_pause_{0};       ///< >0 while eval()/read()/window()/step() runs: mapper_ yields SSD bandwidth
+    std::mutex map_m_;
+    std::condition_variable map_cv_;
+    void map_wait_idle();
+    struct MapPause {
+        Engine& e;
+        const bool active;
+        explicit MapPause(Engine& eng) : e(eng), active(eng.mapper_pause_on_) {
+            if (active) e.map_pause_.fetch_add(1, std::memory_order_acq_rel);
+        }
+        ~MapPause() {
+            if (active && e.map_pause_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                std::lock_guard<std::mutex> l(e.map_m_);
+                e.map_cv_.notify_all();
+            }
+        }
+    };
     /// Options::lock_experts: the experts whose pages are locked (layer * n_expert + expert), first by mapper_, then
     /// by relock() between requests once mapper_ is done (locks_ready_)
     std::vector<uint8_t> locked_;
@@ -696,6 +734,7 @@ protected:
     std::map<std::vector<int>, void*> passes_;   ///< a call's layers recorded as one (run()): by its tokens and
                                                  ///< every layer's head_key()
     void* tail_ = nullptr;        ///< one token's launches from the last layer to the logits, recorded
+    std::map<int, void*> wtail_;  ///< window()'s logits tail launches, keyed by window length t
     // A recorded launch cannot be given the position as an argument: it reads it here when it runs.  eval() writes
     // the token's place in the sequence and its rotary position before it replays the layers.
     long long* at_ = nullptr;     ///< on the card: {pos(), turn(pos())}, and the same for a window's later tokens
@@ -706,7 +745,7 @@ protected:
     // geometry
     int n_embd_ = 0, n_layer_ = 0, n_vocab_ = 0;
     int n_ff_ = 0;            ///< a dense FFN's width, in the architectures that have one
-    int n_expert_ = 0, n_used_ = 0, n_ff_exp_ = 0, n_ff_shexp_ = 0, n_moe_ = 0;
+    int n_expert_ = 0, n_used_ = 0, n_ff_exp_ = 0, n_ff_shexp_ = 0, n_moe_ = 0, n_owned_moe_ = 0;
     int rows_ = 1;            ///< tokens the scratch is sized for
     int read_rows_ = 1;       ///< the most tokens read() takes
     // read()'s calls between two layers: r_ holds two calls' rows, and with more calls than that the others'
@@ -788,6 +827,7 @@ protected:
         std::vector<std::vector<void*>> heads;   ///< Layer::heads, by layer
         std::map<std::vector<int>, void*> passes;
         void* tail = nullptr;
+        std::map<int, void*> wtail;
         // A sequence's own fp16 twin of its int8 caches (Gemma 4's --kv int8), and the halves of it that have
         // VRAM behind them.  The twin is a sequence's: a batch gives every row its own sequence, and the twin is
         // where that sequence's prompt batch reads, so the twin belongs with the sequence's other members.
@@ -849,6 +889,8 @@ protected:
     // device scratch: a layer's input streams, one stream, the normed input, the attention's and the FFN's output
     float *r_ = nullptr, *cur_ = nullptr, *xn_ = nullptr, *ao_ = nullptr, *fo_ = nullptr;
     float* wf_ = nullptr;      ///< the largest BF16 matrix as floats: lin() multiplies a prompt batch by cuBLAS
+    uint16_t* bf16_x_ = nullptr; ///< BF16 activation scratch for native sm_80+ BF16 Tensor Core GEMM (replaces wf_)
+    size_t bf16_x_max_ = 0;      ///< bf16_x_'s uint16_t capacity
     size_t bf16_max_ = 0;      ///< that matrix's values
     size_t f32_rows_max_ = 0;  ///< an f32rows layer's largest expert matrix's values (wf_ holds it too)
     bool f32_rows_any_ = false;
@@ -858,7 +900,7 @@ protected:
     int32_t *h_inv_ = nullptr, *d_inv_ = nullptr;   ///< f32rows: each place's row in expert order (-1: none), pinned and VRAM
     float *g_ = nullptr, *u_ = nullptr, *h_ = nullptr, *d_ = nullptr, *rl_ = nullptr,
           *logits_ = nullptr;
-    void *xq_ = nullptr, *q8_ = nullptr;
+    void *xq_ = nullptr, *q8_ = nullptr, *q8_il_ = nullptr;
 
     // pinned host buffers
     float *h_r_ = nullptr, *h_rl_ = nullptr, *h_x_ = nullptr, *h_cpu_ = nullptr, *h_logits_ = nullptr;
@@ -880,6 +922,15 @@ protected:
     uint8_t* stage_ = nullptr;                    ///< experts that are not cached, on their way through VRAM
     uint8_t* h_stage_[2] = {};                    ///< pinned; filled in turn
     void* ev_stage_[2] = {};                      ///< marks the upload out of each
+    void* ev_pp_up_[2] = {};                      ///< primo ping-pong: upload of staging half completed
+    void* ev_pp_st_[2] = {};                      ///< primo ping-pong: compute on staging half completed
+    float* h_pm_xn_ = nullptr;                    ///< primo round-major: pinned xn_ across read()'s calls
+    float* h_pm_fo_ = nullptr;                    ///< primo round-major: pinned fo_ accumulator across calls
+    float* h_pm_carry_ = nullptr;                 ///< primo round-major: pinned tail_carry() across calls
+    int32_t* h_pm_tab_[2] = {};                   ///< primo round-major: 2-slot pinned per-call CSR/bounds tables
+    int h_pm_rows_ = 0;
+    int h_pm_carry_w_ = 0;
+    size_t h_pm_tab_bytes_ = 0;
     void* up_ = nullptr;                          ///< the stream of the uploads that start before the routing
     void* ev_ahead_ = nullptr;                    ///< marks the last of them
     void* ev_free_ = nullptr;                     ///< marks a layer's last read of the staging buffer
@@ -897,7 +948,6 @@ protected:
     std::vector<int32_t> ids_, count_, first_, group_, round_, round_row_;
     std::vector<int> staged_tiles_;   ///< STRATA_POLY_STAGED_TILES: the rows that end a size class of staged experts
     std::vector<float> route_tmp_;   ///< route()'s scratch, a share for each host thread
-    std::vector<float> bias_rl_;     ///< one token's scores with Options::cache_bias added (moe())
     struct Run {
         int c, j, m, most;   ///< the rows' class, its first cached expert and how many, the most rows one has
     };
@@ -941,6 +991,10 @@ protected:
     /// with Options::ram_experts_mib: the CPU's experts read through the mapping, whose pages stay in the working set
     /// (ram_keep(), at the load and after a long prompt); the others come from pool_
     std::vector<uint8_t> kept_;
+    std::unique_ptr<std::atomic<uint8_t>[]> kept_warm_;
+    bool is_kept_warm(size_t x) const {
+        return !kept_.empty() && kept_[x] && (!kept_warm_ || kept_warm_[x].load(std::memory_order_acquire) != 0);
+    }
     size_t outside_bytes_ = 0;   ///< the routed experts the card does not have, after load()
     void rekeep();
     struct FileView {
@@ -1048,6 +1102,9 @@ protected:
     std::vector<Image> images_;          ///< the sequence's pictures, by row
     uint64_t images_set_ = 0;            ///< counts images(): what was derived from an earlier list is stale
     std::vector<int64_t> use_, prior_;   ///< routed count per (layer, expert): this run, and the profile's
+    bool prior_binary_ = false;          ///< true if loaded from a read-only binary STRP profile (do not clobber)
+    bool prompt_direct_ = false;         ///< STRATA_PROMPT_DIRECT: coalesced unbuffered prompt expert reads
+    DirectReader direct_reader_;
     Stats stats_;
     bool stream_stage_ = false;         ///< opt-in streaming CPU stores into the existing expert upload buffers
 };

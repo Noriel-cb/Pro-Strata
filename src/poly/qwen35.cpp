@@ -377,10 +377,8 @@ void Qwen35::load_card_rows(const uint8_t* src, int64_t from, int64_t count, int
 // The gated delta net.  One projection gives the queries, keys and values, which a convolution over the last
 // four tokens mixes; another gives the gate of the output.
 void Qwen35::gdn(Block& B, int n) {
-    lin(B.wqkv, xn_, proj_, n, xq_);
-    lin(B.wz, xn_, z_, n, xq_);
-    lin(B.alpha, xn_, alpha_, n, xq_);
-    lin(B.beta, xn_, beta_, n, xq_);
+    lin_pair(B.wqkv, B.wz, xn_, proj_, z_, n, xq_);
+    lin_pair(B.alpha, B.beta, xn_, alpha_, beta_, n, xq_);
     if (rows_of_) {   // step(): each row with its own sequence's convolution and state
         for (int i = 0; i < n; ++i) {
             const int s = rows_of_[i].seq;
@@ -405,8 +403,7 @@ void Qwen35::gdn(Block& B, int n) {
 // gdn() for a block of guesses (Engine::guess_block()): the block's tokens see each other and the state is only
 // read.  The scratch of the attention's scores holds the block's weights: no attention runs meanwhile.
 void Qwen35::gdn_block_pass(Block& B, int n) {
-    lin(B.wqkv, xn_, proj_, n, xq_);
-    lin(B.wz, xn_, z_, n, xq_);
+    lin_pair(B.wqkv, B.wz, xn_, proj_, z_, n, xq_);
     lin(B.alpha, xn_, alpha_, n, xq_);
     conv4_block_silu(proj_, B.past, fp(B.conv), fp(B.conv_right), qkv_, conv_dim_, n, st_);
     gdn_block(qkv_, alpha_, beta_, fp(B.dt), fp(B.a), B.s, z_, fp(B.o_norm), fp(B.bd_scale), fp(B.bd_hist_b),
@@ -481,10 +478,9 @@ void Qwen35::attn_store(Block& B, int64_t pos, int n) {
     int64_t first;
     const int32_t* axes = turns(pos, n, &first);
     const long long* at = recording_ ? at_ : nullptr;   // a recorded launch: the tokens from what at_ holds
-    lin(B.wk, xn_, kraw_, n, xq_);
+    lin_pair(B.wk, B.wv, xn_, kraw_, v_, n, xq_);
     head_norm_rope(kraw_, head_dim_, fp(B.k_norm), k_, head_dim_, n_kv_, n_rot_, theta_scale_, first, n, rms_eps_, st_,
                    nullptr, axes, sections_, at ? at + 1 : nullptr);
-    lin(B.wv, xn_, v_, n, xq_);
     if (kv_blocks(opt_.kv_format)) {
         const bool kq4 = kv_keys_q4(opt_.kv_format), vq4 = kv_values_q4(opt_.kv_format);
         if (kq4) hadamard256(k_, (int64_t) n * n_kv_, st_);
@@ -575,8 +571,7 @@ void Qwen35::attn_block_pass(Block& B, int64_t pos, int n) {
 void Qwen35::attn_rows(Block& B, int n) {
     const long long* at = at_;
     lin(B.wq, xn_, qg_, n, xq_);
-    lin(B.wk, xn_, kraw_, n, xq_);
-    lin(B.wv, xn_, v_, n, xq_);
+    lin_pair(B.wk, B.wv, xn_, kraw_, v_, n, xq_);
     const float scale = 1.f / std::sqrt((float) head_dim_);
     const bool q8 = kv_blocks(opt_.kv_format);
     const bool kq4 = kv_keys_q4(opt_.kv_format), vq4 = kv_values_q4(opt_.kv_format);
@@ -628,8 +623,14 @@ void Qwen35::attn_rows(Block& B, int n) {
 // A layer from its input to its router's copy.  A prompt batch's MoE (moe_rows) does its own routing.
 void Qwen35::layer_head(Layer& L, int il, int n) {
     Block& B = blocks_[(size_t) il];
-    rms_norm(r_, fp(L.attn_norm), xn_, n_embd_, n, rms_eps_, st_);
-    kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+    const bool fuse_norm = !opt_.dump && (n_embd_ % 32) == 0;
+    if (fuse_norm) {
+        kernels::native_add_rms_norm_q8_1(r_, nullptr, fp(L.attn_norm), xn_, xq_, n_embd_, n, rms_eps_,
+                                          sum_threads(n_embd_), st_);
+    } else {
+        rms_norm(r_, fp(L.attn_norm), xn_, n_embd_, n, rms_eps_, st_);
+        kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+    }
     dbg("attn_in", il, xn_, n_embd_);
     if (block_pass_) {
         if (B.gdn) gdn_block_pass(B, n);
@@ -640,10 +641,14 @@ void Qwen35::layer_head(Layer& L, int il, int n) {
         attn(B, pos_, n);
     }
     dbg("attn", il, ao_, n_embd_);
-    axpy(ao_, 1.f, r_, n * n_embd_, true, st_);
-
-    rms_norm(r_, fp(L.ffn_norm), xn_, n_embd_, n, rms_eps_, st_);
-    kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+    if (fuse_norm) {
+        kernels::native_add_rms_norm_q8_1(r_, ao_, fp(L.ffn_norm), xn_, xq_, n_embd_, n, rms_eps_,
+                                          sum_threads(n_embd_), st_);
+    } else {
+        axpy(ao_, 1.f, r_, n * n_embd_, true, st_);
+        rms_norm(r_, fp(L.ffn_norm), xn_, n_embd_, n, rms_eps_, st_);
+        kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+    }
     dbg("ffn_in", il, xn_, n_embd_);
     if (!batched(L, n)) moe_router(L, n);
 }
@@ -655,8 +660,26 @@ void Qwen35::output_rows(int first, int rows, float* h) {
 }
 
 // What ggml's MoE graph does for this model: a softmax over every expert's score, the n_used most likely, and
-// their weights made to sum to one.
-void Qwen35::route(int, const float* logits, int32_t, int* ids, float* w, float* probs) const {
+// their weights made to sum to one.  With CacheBias, cached experts get +bias for selection while weights stay the
+// softmax of the unbiased scores.
+void Qwen35::route(int, const float* logits, int32_t, int* ids, float* w, float* probs, const CacheBias* cb) const {
+    if (cb && cb->bias > 0.f && cb->slots) {
+        float* pick = probs;
+        for (int e = 0; e < n_expert_; ++e) pick[e] = logits[e] + (cb->slots[e] ? cb->bias : 0.f);
+        for (int k = 0; k < n_used_; ++k) {
+            int best = 0;
+            for (int e = 1; e < n_expert_; ++e)
+                if (pick[e] > pick[best]) best = e;
+            ids[k] = best;
+            pick[best] = -INFINITY;
+        }
+        float mx = logits[ids[0]], sum = 0.f;
+        for (int k = 1; k < n_used_; ++k) mx = std::max(mx, logits[ids[k]]);
+        for (int k = 0; k < n_used_; ++k) sum += w[k] = std::exp(logits[ids[k]] - mx);
+        const float denom = std::max(sum, kMinWeightSum);
+        for (int k = 0; k < n_used_; ++k) w[k] /= denom;
+        return;
+    }
     float mx = logits[0];
     for (int e = 1; e < n_expert_; ++e) mx = std::max(mx, logits[e]);
     double all = 0.0;
@@ -719,10 +742,15 @@ bool Qwen35::route_card(int, int n, int32_t* ids, float* w) {
 
 // The shared expert, times the sigmoid of its own gate.  It runs on the GPU while the host routes.
 void Qwen35::moe_shared(const Layer& L, int il, int n) {
-    lin(L.sh_gate, xn_, g_, n, xq_);
-    lin(L.sh_up, xn_, u_, n, xq_);
-    swiglu_clamp(g_, u_, h_, n * n_ff_shexp_, clamp_shexp_[(size_t) il], st_);
-    lin(L.sh_down, h_, fo_, n);
+    lin_pair(L.sh_gate, L.sh_up, xn_, g_, u_, n, xq_);
+    if (n < kStageRows && !std::isfinite(clamp_shexp_[(size_t) il]) && L.sh_down.type != kTypeF32 &&
+        L.sh_down.type != kTypeBF16 && (n_ff_shexp_ % 32) == 0) {
+        kernels::native_swiglu_quantize_q8_1(g_, u_, q8_, n_ff_shexp_, n, st_);
+        lin(L.sh_down, h_, fo_, n, q8_);
+    } else {
+        swiglu_clamp(g_, u_, h_, n * n_ff_shexp_, clamp_shexp_[(size_t) il], st_);
+        lin(L.sh_down, h_, fo_, n);
+    }
     lin(blocks_[(size_t) il].sh_gate_inp, xn_, sg_, n);
     mul_sigmoid(fo_, sg_, n_embd_, n, 1, true, st_);
 }

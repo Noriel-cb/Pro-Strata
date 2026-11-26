@@ -7,6 +7,7 @@
 // STOP and QUIT in, and RESUME, PP, T, DONE and ERR out.
 #include "conversations.hpp"
 #include "engine.hpp"
+#include "tight.hpp"
 #include "guesses.hpp"
 #include "strata/core/conversation_memory.hpp"
 #include "strata/spec/draft_policy.hpp"
@@ -1131,6 +1132,9 @@ void usage() {
                  "                         and are read back when a token needs them (default: all of them when they\n"
                  "                         fit in the RAM that is free with 4 GiB to spare, else what is free less\n"
                  "                         4 GiB; under --tight, 0.5 GiB to spare and 2 GiB less; -1: all of them)\n"
+                 "  --resident-budget-gib F  RAM budget in GiB for experts outside VRAM, clamped to free RAM less\n"
+                 "                         headroom (0: no RAM budget and no automatic unbuffered prompt reads;\n"
+                 "                         up to 1024; PROMPIT's RAM CACHE lever)\n"
                  "  --lock-experts         lock the experts outside VRAM in RAM, so the system cannot drop them from the\n"
                  "                         file cache when other programs want the memory (Linux: up to ulimit -l)\n"
                  "  --prompt-batch N       prompt tokens read at a time (default 1024, 256 under --tight); about\n"
@@ -1185,11 +1189,12 @@ void usage() {
                  "                         little (default 0 = none is; setup gives Qwen3.6 6)\n"
                  "  --skip-weight F        in place of --tail-skip: an expert outside VRAM that every token of a\n"
                  "                         window weighs under F of its experts' weight is left out (default 0 = off)\n"
-                 "  --cache-bias F         qwen35moe: a token's router scores get F added for each expert in VRAM\n"
-                 "                         before it picks, as it comes a few at a time; the weights stay the\n"
-                 "                         router's own: fewer experts on the CPU, and the answers move (default 0\n"
-                 "                         = off)\n"
+                 "  --cache-bias F         a token's router scores get F added for each expert in VRAM before it\n"
+                 "                         picks, as it comes a few at a time; the weights stay the router's own:\n"
+                 "                         fewer experts on the CPU, and the answers move (default 0 = off)\n"
                  "environment: STRATA_ROUTE_TAIL_SKIP=N  in place of --tail-skip (0 turns it off)\n"
+                 "environment: STRATA_PREFILL_STREAM_MIN=N  in place of --stage-ahead (0 = never stream all ahead)\n"
+                 "environment: STRATA_PROMPT_DIRECT=0|1  unbuffered prompt expert reads (auto on when experts spill)\n"
                  "environment: STRATA_FREEZE_EXPERTS=1  hold the split of the routed experts between the card\n"
                  "                         and the CPU still, so the same request gives the same greedy answer\n"
                  "                         bit for bit; with guesses on, add --window 1 for a repeat everywhere\n");
@@ -1284,6 +1289,14 @@ int main(int argc, char** argv) {
         else if (a == "--draft-model") o.draft_model = val();
         else if (a == "--expert-swaps") o.expert_swaps = std::atoi(val());
         else if (a == "--ram-experts-mib") o.ram_experts_mib = std::atoll(val());
+        else if (a == "--resident-budget-gib") {
+            const std::string v = val();
+            std::string err;
+            if (!strata::poly::parse_resident_budget_gib(v, o.resident_budget_gib, err)) {
+                std::fprintf(stderr, "strata-poly: %s\n", err.c_str());
+                return 2;
+            }
+        }
         else if (a == "--tail-skip") o.tail_skip = std::atoi(val());
         else if (a == "--skip-weight") o.skip_weight = (float) std::atof(val());
         else if (a == "--cache-bias") o.cache_bias = (float) std::atof(val());
@@ -1369,6 +1382,9 @@ int main(int argc, char** argv) {
     if (check > 0) o.kv_grow = false;
     // over --tail-skip, as Strata's engine reads it: =0 turns a model's default off
     if (const char* v = std::getenv("STRATA_ROUTE_TAIL_SKIP")) o.tail_skip = std::atoi(v);
+    // over --stage-ahead, as Strata's engine reads STRATA_PREFILL_STREAM_MIN (0 = never stream every expert ahead)
+    if (const char* v = std::getenv("STRATA_PREFILL_STREAM_MIN"); v && v[0] != '\0')
+        o.stage_ahead = std::max(0, std::atoi(v));
     const long long most = 1LL << 24;   // MiB: 16 TiB
     if (cache.o.checkpoints < 0 || cache.o.every < 0 || cache.o.park_mib < 0 || cache.o.park_mib > most ||
         cache.o.park_slots < 0 || cache.o.park_slots > 1024 || cache.o.park_min < 0 || cache.min_free_mib < 0 ||

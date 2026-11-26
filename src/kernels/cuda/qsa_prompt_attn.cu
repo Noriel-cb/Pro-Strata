@@ -2272,10 +2272,27 @@ bool qsa_prompt_attn_batch(const float* q, const QsaAttnPools& pools, const int3
                 cudaGetLastError();
                 return false;
             }
-            // STRATA_QSA_WARP=1|attn (an A/B arm): the pre-sm_80 kernels on any card, as RTX 20 runs them
-            const char* w = std::getenv("STRATA_QSA_WARP");
-            cc[dev] = w && (!std::strcmp(w, "1") || !std::strcmp(w, "attn")) ? 75
-                      : 10 * strata::cc_major_of(major) + strata::cc_minor_of(minor);
+            // TU116/TU117 (GTX 1650/1660) report sm_75 but lack Tensor Cores: fall back cleanly to FP32 attention.
+            const char* no_sm75 = std::getenv("STRATA_NO_SM75_MMA");
+            bool non_tc_turing = no_sm75 && std::atoi(no_sm75) != 0;
+            if (!non_tc_turing && major == 7 && minor == 5) {
+                cudaDeviceProp prop{};
+                if (cudaGetDeviceProperties(&prop, dev) == cudaSuccess) {
+                    non_tc_turing = std::strstr(prop.name, "GTX 16") != nullptr ||
+                                    std::strstr(prop.name, "1650") != nullptr ||
+                                    std::strstr(prop.name, "1660") != nullptr;
+                } else {
+                    cudaGetLastError();
+                }
+            }
+            if (non_tc_turing) {
+                cc[dev] = 61;
+            } else {
+                // STRATA_QSA_WARP=1|attn (an A/B arm): the pre-sm_80 kernels on any card, as RTX 20 runs them
+                const char* w = std::getenv("STRATA_QSA_WARP");
+                cc[dev] = w && (!std::strcmp(w, "1") || !std::strcmp(w, "attn")) ? 75
+                          : 10 * strata::cc_major_of(major) + strata::cc_minor_of(minor);
+            }
         }
         if (cc[dev] < 70) return false;
         volta = cc[dev] < 75;     // sm_70: the m8n8k4 kernel (STRATA_PA_VOLTA); STRATA_QSA_WARP=1 still forces the old one

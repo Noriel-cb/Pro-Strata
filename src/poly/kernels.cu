@@ -3,6 +3,7 @@
 #include "strata/poly/kernels.hpp"
 #include "strata/kernels/dp4a.hpp"
 #include "strata/kernels/fwht256.cuh"
+#include "strata/kernels/q8_1_finite.hpp"
 #ifdef STRATA_POLY_GDN_MMA
 #include "gdn_mma.hpp"
 #include "strata/kernels/gdn_mma_policy.hpp"
@@ -98,6 +99,22 @@ __global__ void gemv_kernel(const W* __restrict__ w, const float* __restrict__ x
     if (threadIdx.x == 0) y[tok * n_out + o] = acc;
 }
 
+__global__ void gemv_f32_pair_kernel(const float* __restrict__ w1, const float* __restrict__ w2,
+                                     const float* __restrict__ x, float* __restrict__ y1, float* __restrict__ y2,
+                                     int n_in, int n_out1, int n_out2) {
+    __shared__ float part[32];
+    const int o = blockIdx.x;
+    const size_t tok = blockIdx.y;
+    const bool first = o < n_out1;
+    const int row = first ? o : o - n_out1;
+    const float* wr = (first ? w1 : w2) + size_t(row) * n_in;
+    const float* xr = x + tok * size_t(n_in);
+    float acc = 0.0f;
+    for (int i = threadIdx.x; i < n_in; i += blockDim.x) acc += wr[i] * xr[i];
+    acc = block_sum(acc, part);
+    if (threadIdx.x == 0) (first ? y1 + tok * size_t(n_out1) : y2 + tok * size_t(n_out2))[row] = acc;
+}
+
 // gemv_bf16_warp's: a warp an output row, a lane eight weights (one 16-byte load) and their eight inputs at a time,
 // then the warp's sum.  n_in8 is n_in / 8.
 __global__ void gemv_bf16_warp_kernel(const uint4* __restrict__ w, const float4* __restrict__ x, float* __restrict__ y,
@@ -124,6 +141,155 @@ __global__ void gemv_bf16_warp_kernel(const uint4* __restrict__ w, const float4*
     }
     acc = warp_sum(acc);
     if (lane == 0) y[tok * n_out + o] = acc;
+}
+
+// Multi-column BF16 warp GEMV: loads each 16-byte weight vector ONCE and multiplies across COLS token rows in
+// registers (bit-exact with rows = 1, cutting VRAM reads by up to 8x on DSpark verify windows and draft blocks).
+template <int COLS>
+__global__ void gemv_bf16_warp_cols_kernel(const uint4* __restrict__ w, const float4* __restrict__ x,
+                                           float* __restrict__ y, int n_in8, int n_out) {
+    const int lane = threadIdx.x & (WARP - 1);
+    const int o = blockIdx.x * (blockDim.x / WARP) + threadIdx.x / WARP;
+    if (o >= n_out) return;
+    const uint4* wr = w + size_t(o) * n_in8;
+    const size_t x_stride = size_t(n_in8) * 2;
+    float acc[COLS];
+#pragma unroll
+    for (int c = 0; c < COLS; ++c) acc[c] = 0.0f;
+    for (int i = lane; i < n_in8; i += WARP) {
+        const uint4 p = wr[i];
+        const float w0 = __uint_as_float(p.x << 16), w1 = __uint_as_float(p.x & 0xffff0000u);
+        const float w2 = __uint_as_float(p.y << 16), w3 = __uint_as_float(p.y & 0xffff0000u);
+        const float w4 = __uint_as_float(p.z << 16), w5 = __uint_as_float(p.z & 0xffff0000u);
+        const float w6 = __uint_as_float(p.w << 16), w7 = __uint_as_float(p.w & 0xffff0000u);
+#pragma unroll
+        for (int c = 0; c < COLS; ++c) {
+            const float4* xr = x + size_t(c) * x_stride;
+            const float4 a = xr[2 * i], b = xr[2 * i + 1];
+            acc[c] = fmaf(w0, a.x, acc[c]);
+            acc[c] = fmaf(w1, a.y, acc[c]);
+            acc[c] = fmaf(w2, a.z, acc[c]);
+            acc[c] = fmaf(w3, a.w, acc[c]);
+            acc[c] = fmaf(w4, b.x, acc[c]);
+            acc[c] = fmaf(w5, b.y, acc[c]);
+            acc[c] = fmaf(w6, b.z, acc[c]);
+            acc[c] = fmaf(w7, b.w, acc[c]);
+        }
+    }
+#pragma unroll
+    for (int c = 0; c < COLS; ++c) {
+        acc[c] = warp_sum(acc[c]);
+        if (lane == 0) y[size_t(c) * n_out + o] = acc[c];
+    }
+}
+
+__global__ void gemv_bf16_warp_slots_kernel(Bf16Slots slots, int n_in8, int n_out) {
+    const int lane = threadIdx.x & (WARP - 1);
+    const int o = blockIdx.x * (blockDim.x / WARP) + threadIdx.x / WARP;
+    if (o >= n_out) return;
+    const int j = blockIdx.y;
+    const uint4* wr = reinterpret_cast<const uint4*>(slots.w[j]) + size_t(o) * n_in8;
+    const float4* xr = reinterpret_cast<const float4*>(slots.x[j]);
+    float acc = 0.0f;
+    for (int i = lane; i < n_in8; i += WARP) {
+        const uint4 p = wr[i];
+        const float4 a = xr[2 * i], b = xr[2 * i + 1];
+        acc = fmaf(__uint_as_float(p.x << 16), a.x, acc);
+        acc = fmaf(__uint_as_float(p.x & 0xffff0000u), a.y, acc);
+        acc = fmaf(__uint_as_float(p.y << 16), a.z, acc);
+        acc = fmaf(__uint_as_float(p.y & 0xffff0000u), a.w, acc);
+        acc = fmaf(__uint_as_float(p.z << 16), b.x, acc);
+        acc = fmaf(__uint_as_float(p.z & 0xffff0000u), b.y, acc);
+        acc = fmaf(__uint_as_float(p.w << 16), b.z, acc);
+        acc = fmaf(__uint_as_float(p.w & 0xffff0000u), b.w, acc);
+    }
+    acc = warp_sum(acc);
+    if (lane == 0) slots.y[j][o] = acc;
+}
+
+struct Bf16MultiPlan {
+    Bf16Multi m;
+    int off[kBf16MultiMax + 1];
+};
+
+template <int COLS>
+__global__ void gemv_bf16_multi_cols_kernel(Bf16MultiPlan plan, int n_in8) {
+    const int lane = threadIdx.x & (WARP - 1);
+    const int g = blockIdx.x * (blockDim.x / WARP) + threadIdx.x / WARP;
+    const int count = plan.m.count;
+    if (g >= plan.off[count]) return;
+    int k = 0;
+    while (k + 1 < count && g >= plan.off[k + 1]) ++k;
+    const int o = g - plan.off[k], n_out = plan.m.n_out[k];
+    const uint4* wr = reinterpret_cast<const uint4*>(plan.m.w[k]) + size_t(o) * n_in8;
+    const float4* x = reinterpret_cast<const float4*>(plan.m.x[k]);
+    float* y = plan.m.y[k];
+    const size_t x_stride = size_t(n_in8) * 2;
+    float acc[COLS];
+#pragma unroll
+    for (int c = 0; c < COLS; ++c) acc[c] = 0.0f;
+    for (int i = lane; i < n_in8; i += WARP) {
+        const uint4 p = wr[i];
+        const float w0 = __uint_as_float(p.x << 16), w1 = __uint_as_float(p.x & 0xffff0000u);
+        const float w2 = __uint_as_float(p.y << 16), w3 = __uint_as_float(p.y & 0xffff0000u);
+        const float w4 = __uint_as_float(p.z << 16), w5 = __uint_as_float(p.z & 0xffff0000u);
+        const float w6 = __uint_as_float(p.w << 16), w7 = __uint_as_float(p.w & 0xffff0000u);
+#pragma unroll
+        for (int c = 0; c < COLS; ++c) {
+            const float4* xr = x + size_t(c) * x_stride;
+            const float4 a = xr[2 * i], b = xr[2 * i + 1];
+            acc[c] = fmaf(w0, a.x, acc[c]);
+            acc[c] = fmaf(w1, a.y, acc[c]);
+            acc[c] = fmaf(w2, a.z, acc[c]);
+            acc[c] = fmaf(w3, a.w, acc[c]);
+            acc[c] = fmaf(w4, b.x, acc[c]);
+            acc[c] = fmaf(w5, b.y, acc[c]);
+            acc[c] = fmaf(w6, b.z, acc[c]);
+            acc[c] = fmaf(w7, b.w, acc[c]);
+        }
+    }
+#pragma unroll
+    for (int c = 0; c < COLS; ++c) {
+        acc[c] = warp_sum(acc[c]);
+        if (lane == 0) y[size_t(c) * n_out + o] = acc[c];
+    }
+}
+
+__global__ void f32_to_bf16_kernel(const float* __restrict__ x, uint16_t* __restrict__ out, size_t n) {
+    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    uint32_t u = __float_as_uint(x[i]);
+    if ((u & 0x7fffffffu) > 0x7f800000u) u = (u >> 16) | 64u;
+    else u = (u + (0x7fffu + ((u >> 16) & 1u))) >> 16;
+    out[i] = (uint16_t) u;
+}
+
+struct Q81Blk {
+    half2 ds;
+    int8_t qs[32];
+};
+static_assert(sizeof(Q81Blk) == 36, "q8_1 block");
+
+__device__ __forceinline__ float warp_max_k(float x) {
+#pragma unroll
+    for (int o = WARP / 2; o > 0; o >>= 1) x = fmaxf(x, __shfl_xor_sync(0xffffffff, x, o, WARP));
+    return x;
+}
+
+__device__ __forceinline__ void q8_put_k(Q81Blk* y, size_t idx, float xi) {
+    const float amax = warp_max_k(fabsf(xi));
+    const float sum = warp_sum(xi);
+#if !defined(__HIPCC__)
+    const float d = strata::kernels::q8_1_finite(__fdividef(amax, 127.0f));
+    const int8_t q = amax == 0.0f ? 0 : (int8_t) fminf(fmaxf(roundf(__fdividef(xi, d)), -127.0f), 127.0f);
+#else
+    const float d = strata::kernels::q8_1_finite(amax / 127.0f);
+    const int8_t q = strata::kernels::q8_1_quant(xi, d, amax);
+#endif
+    const size_t blk = idx >> 5;
+    const int lane = (int) (idx & 31);
+    y[blk].qs[lane] = q;
+    if (lane == 0) y[blk].ds = strata::kernels::q8_1_ds(d, sum);
 }
 
 }  // namespace
@@ -1052,6 +1218,19 @@ __global__ void swiglu_clamp_rows_kernel(const float* __restrict__ gate_up, floa
     out[size_t(blockIdx.y) * n + i] = g / (1.0f + expf(-g)) * u;
 }
 
+__global__ void swiglu_clamp_rows_q8_kernel(const float* __restrict__ gate_up, float* __restrict__ out,
+                                            Q81Blk* __restrict__ q8, int n, float limit) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float* row = gate_up + size_t(blockIdx.y) * 2 * n;
+    const float g = fminf(row[i], limit);
+    const float u = fminf(fmaxf(row[n + i], -limit), limit);
+    const float h = g / (1.0f + expf(-g)) * u;
+    const size_t idx = size_t(blockIdx.y) * n + i;
+    if (out) out[idx] = h;
+    q8_put_k(q8, idx, h);
+}
+
 __device__ __forceinline__ float gelu(float x) {
     return 0.5f * x * (1.0f + tanhf(0.79788456080286535587989211986876f * x * (1.0f + 0.044715f * x * x)));
 }
@@ -1067,6 +1246,25 @@ __global__ void geglu_rows_kernel(const float* __restrict__ gate_up, float* __re
     if (i >= n) return;
     const float* row = gate_up + size_t(blockIdx.y) * 2 * n;
     out[size_t(blockIdx.y) * n + i] = gelu(row[i]) * row[n + i];
+}
+
+__global__ void geglu_rows_q8_kernel(const float* __restrict__ gate_up, float* __restrict__ out,
+                                     Q81Blk* __restrict__ q8, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float* row = gate_up + size_t(blockIdx.y) * 2 * n;
+    const float h = gelu(row[i]) * row[n + i];
+    const size_t idx = size_t(blockIdx.y) * n + i;
+    if (out) out[idx] = h;
+    q8_put_k(q8, idx, h);
+}
+
+__global__ void geglu_q8_kernel(const float* __restrict__ gate, const float* __restrict__ up,
+                                Q81Blk* __restrict__ q8, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float h = gelu(gate[i]) * up[i];
+    q8_put_k(q8, (size_t) i, h);
 }
 
 // A warp a token, a lane every 32nd expert.  The pick is the host's: the n_used largest of the probabilities plus
@@ -2806,6 +3004,13 @@ void* blas_create(void* stream) {
     cublasGemmStridedBatchedEx(h, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, a, CUDA_R_16F, n, n * n, a + n * n,
                                CUDA_R_16F, n, n * n, &zero, (float*) (a + 2 * n * n), CUDA_R_32F, n, n * n, 1,
                                CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+#if !defined(__HIPCC__)
+    if (gemm_bf16_supported()) {
+        cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, a, CUDA_R_16BF, n, a + n * n, CUDA_R_16BF, n,
+                     &zero, (float*) (a + 2 * n * n), CUDA_R_32F, n, CUBLAS_COMPUTE_32F,
+                     CUBLAS_GEMM_DEFAULT_TENSOR_OP);
+    }
+#endif
     cudaStreamSynchronize(cs(stream));
     cudaFree(p);
     return h;
@@ -2819,6 +3024,14 @@ void gemv_f32(const float* w, const float* x, float* y, int n_in, int n_out, int
     gemv(w, x, y, n_in, n_out, rows_per_x, rows, stream);
 }
 
+void gemv_f32_pair(const float* w1, const float* w2, const float* x, float* y1, float* y2, int n_in, int n_out1,
+                   int n_out2, int rows, void* stream) {
+    if (rows <= 0 || n_out1 + n_out2 <= 0) return;
+    const int threads = n_in >= 128 ? sum_threads(n_in) : 32;
+    gemv_f32_pair_kernel<<<dim3(n_out1 + n_out2, rows), threads, 0, cs(stream)>>>(w1, w2, x, y1, y2, n_in, n_out1,
+                                                                                   n_out2);
+}
+
 void gemv_bf16(const uint16_t* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows,
                void* stream) {
     gemv(w, x, y, n_in, n_out, rows_per_x, rows, stream);
@@ -2826,10 +3039,118 @@ void gemv_bf16(const uint16_t* w, const float* x, float* y, int n_in, int n_out,
 
 void gemv_bf16_warp(const uint16_t* w, const float* x, float* y, int n_in, int n_out, int rows_per_x, int rows,
                     void* stream) {
+    if (rows <= 0 || n_out <= 0) return;
     if (n_in % 8 || ((uintptr_t) w | (uintptr_t) x) % 16) return gemv(w, x, y, n_in, n_out, rows_per_x, rows, stream);
     constexpr int warps = 8;   // rows a block
-    gemv_bf16_warp_kernel<<<dim3((n_out + warps - 1) / warps, rows), warps * WARP, 0, (cudaStream_t) stream>>>(
-        (const uint4*) w, (const float4*) x, y, n_in / 8, n_out, rows_per_x);
+    const unsigned blocks = (unsigned) ((n_out + warps - 1) / warps);
+    if (rows_per_x != n_out || rows == 1) {
+        gemv_bf16_warp_kernel<<<dim3(blocks, (unsigned) rows), warps * WARP, 0, cs(stream)>>>(
+            (const uint4*) w, (const float4*) x, y, n_in / 8, n_out, rows_per_x);
+        return;
+    }
+    const int n_in8 = n_in / 8;
+    for (int r0 = 0; r0 < rows; r0 += 8) {
+        const int c = std::min(8, rows - r0);
+        const float4* xc = (const float4*) (x + size_t(r0) * n_in);
+        float* yc = y + size_t(r0) * n_out;
+        switch (c) {
+            case 1: gemv_bf16_warp_cols_kernel<1><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+            case 2: gemv_bf16_warp_cols_kernel<2><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+            case 3: gemv_bf16_warp_cols_kernel<3><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+            case 4: gemv_bf16_warp_cols_kernel<4><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+            case 5: gemv_bf16_warp_cols_kernel<5><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+            case 6: gemv_bf16_warp_cols_kernel<6><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+            case 7: gemv_bf16_warp_cols_kernel<7><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+            default: gemv_bf16_warp_cols_kernel<8><<<blocks, warps * WARP, 0, cs(stream)>>>((const uint4*) w, xc, yc, n_in8, n_out); break;
+        }
+    }
+}
+
+void gemv_bf16_warp_slots(const Bf16Slots& slots, int count, int n_in, int n_out, void* stream) {
+    if (count <= 0 || n_out <= 0) return;
+    if (count > kBf16SlotsMax) throw std::invalid_argument("gemv_bf16_warp_slots: count > 32");
+    bool aligned = (n_in % 8 == 0);
+    for (int j = 0; j < count && aligned; ++j)
+        if (((uintptr_t) slots.w[j] | (uintptr_t) slots.x[j]) % 16) aligned = false;
+    if (!aligned) {
+        for (int j = 0; j < count; ++j) gemv_bf16_warp(slots.w[j], slots.x[j], slots.y[j], n_in, n_out, n_out, 1, stream);
+        return;
+    }
+    constexpr int warps = 8;
+    gemv_bf16_warp_slots_kernel<<<dim3((unsigned) ((n_out + warps - 1) / warps), (unsigned) count), warps * WARP, 0,
+                                  cs(stream)>>>(slots, n_in / 8, n_out);
+}
+
+bool gemv_bf16_multi(const Bf16Multi& m, int n_in, int rows, void* stream) {
+    if (m.count < 1 || m.count > kBf16MultiMax || rows < 1 || rows > 8 || n_in % 8 != 0) return false;
+    Bf16MultiPlan plan{};
+    plan.m = m;
+    plan.off[0] = 0;
+    for (int k = 0; k < m.count; ++k) {
+        if (m.n_out[k] <= 0 || ((uintptr_t) m.w[k] | (uintptr_t) m.x[k]) % 16 != 0) return false;
+        plan.off[k + 1] = plan.off[k] + m.n_out[k];
+    }
+    constexpr int warps = 8;
+    const unsigned blocks = (unsigned) ((plan.off[m.count] + warps - 1) / warps);
+    const int n_in8 = n_in / 8;
+    switch (rows) {
+        case 1: gemv_bf16_multi_cols_kernel<1><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+        case 2: gemv_bf16_multi_cols_kernel<2><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+        case 3: gemv_bf16_multi_cols_kernel<3><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+        case 4: gemv_bf16_multi_cols_kernel<4><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+        case 5: gemv_bf16_multi_cols_kernel<5><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+        case 6: gemv_bf16_multi_cols_kernel<6><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+        case 7: gemv_bf16_multi_cols_kernel<7><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+        default: gemv_bf16_multi_cols_kernel<8><<<blocks, warps * WARP, 0, cs(stream)>>>(plan, n_in8); break;
+    }
+    return true;
+}
+
+bool gemm_bf16_supported() {
+#if defined(__HIPCC__)
+    return false;
+#else
+    static const bool env_ok = [] {
+        const char* v = std::getenv("STRATA_POLY_BF16_GEMM");
+        return !(v && v[0] == '0');
+    }();
+    if (!env_ok) return false;
+    int dev = 0, major = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess ||
+        cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) {
+        cudaGetLastError();
+        return false;
+    }
+    return major >= 8;
+#endif
+}
+
+void f32_to_bf16(const float* x, uint16_t* out, size_t n, void* stream) {
+    if (n > 0) f32_to_bf16_kernel<<<grid(n, 256), 256, 0, cs(stream)>>>(x, out, n);
+}
+
+void gemm_bf16(void* blas, const uint16_t* w, const uint16_t* x, float* y, int n_in, int n_out, int rows_per_x,
+               int rows) {
+#if defined(__HIPCC__)
+    (void) blas, (void) w, (void) x, (void) y, (void) n_in, (void) n_out, (void) rows_per_x, (void) rows;
+    throw std::runtime_error("gemm_bf16: unsupported on HIP");
+#else
+    const cublasHandle_t h = (cublasHandle_t) blas;
+    const float one = 1.0f, zero = 0.0f;
+    const int groups = n_out / rows_per_x;
+    if (groups == 1) {
+        blas_ck(cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, n_out, rows, n_in, &one, w, CUDA_R_16BF, n_in, x,
+                             CUDA_R_16BF, n_in, &zero, y, CUDA_R_32F, n_out, CUBLAS_COMPUTE_32F,
+                             CUBLAS_GEMM_DEFAULT_TENSOR_OP),
+                "a batch's BF16 projection");
+        return;
+    }
+    blas_ck(cublasGemmStridedBatchedEx(h, CUBLAS_OP_T, CUBLAS_OP_N, rows_per_x, rows, n_in, &one, w, CUDA_R_16BF,
+                                       n_in, (long long) rows_per_x * n_in, x, CUDA_R_16BF, groups * n_in, n_in,
+                                       &zero, y, CUDA_R_32F, n_out, rows_per_x, groups, CUBLAS_COMPUTE_32F,
+                                       CUBLAS_GEMM_DEFAULT_TENSOR_OP),
+            "a batch's BF16 projections");
+#endif
 }
 
 // A buffer of rows is its transpose to cuBLAS, so y[row] = w x[row] is Y = W^T X.  A group's rows of w, its part
@@ -3179,12 +3500,30 @@ void swiglu_clamp_rows(const float* gate_up, float* out, int n, int rows, float 
     swiglu_clamp_rows_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(gate_up, out, n, limit);
 }
 
+void swiglu_clamp_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, float limit, void* stream) {
+    if (rows <= 0) return;
+    if ((n & 31) != 0) throw std::invalid_argument("swiglu_clamp_rows_q8: n is not a multiple of 32");
+    swiglu_clamp_rows_q8_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(gate_up, out, (Q81Blk*) q8, n, limit);
+}
+
 void geglu(const float* gate, const float* up, float* out, int n, void* stream) {
     geglu_kernel<<<grid(n, 256), 256, 0, cs(stream)>>>(gate, up, out, n);
 }
 
+void geglu_q8(const float* gate, const float* up, void* q8, int n, void* stream) {
+    if (n <= 0) return;
+    if ((n & 31) != 0) throw std::invalid_argument("geglu_q8: n is not a multiple of 32");
+    geglu_q8_kernel<<<grid(n, 256), 256, 0, cs(stream)>>>(gate, up, (Q81Blk*) q8, n);
+}
+
 void geglu_rows(const float* gate_up, float* out, int n, int rows, void* stream) {
     geglu_rows_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(gate_up, out, n);
+}
+
+void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, void* stream) {
+    if (rows <= 0) return;
+    if ((n & 31) != 0) throw std::invalid_argument("geglu_rows_q8: n is not a multiple of 32");
+    geglu_rows_q8_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(gate_up, out, (Q81Blk*) q8, n);
 }
 
 void route_rows(const float* logits, int n_expert, int n_used, int rows, int gate, float in_scale, const float* bias,
