@@ -20,6 +20,13 @@ struct Completion {
     bool ok = false;
 };
 
+struct DirectRead {
+    uint64_t offset = 0;
+    void* buffer = nullptr;
+    uint32_t length = 0;
+    uint64_t tag = 0;
+};
+
 class DirectFile {
 public:
     DirectFile();
@@ -36,6 +43,10 @@ public:
     /// Queue one read. Returns false (and sets `err`) if the request could not be queued; a queued request
     /// always produces exactly one completion.
     bool submit(uint64_t offset, void* buffer, uint32_t length, uint64_t tag, std::string& err);
+
+    /// Queue a batch of reads under one lock / one kernel AIO submit syscall. Returns false (and sets `err`)
+    /// if any request is invalid or submission fails; all requests before a failure still produce completions.
+    bool submit_batch(const DirectRead* reqs, size_t n, std::string& err);
 
     /// Wait for up to `max` completions; returns how many were written to `out`. `timeout_ms` < 0 waits
     /// forever; 0 polls. A `wake()` shows up as one completion with tag `WAKE_TAG`.

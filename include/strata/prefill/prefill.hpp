@@ -167,6 +167,11 @@ public:
     /// first, -1 for none) and is advanced to the last two of these.
     bool run(const int64_t* tokens, int64_t n, int64_t pos0, std::string& err);
 
+    /// Start gathering the first chunk's PLE n-gram rows on a background thread ahead of `run()` (e.g., while
+    /// `lend()` backs up GPU slots over PCIe on an otherwise idle SSD). Safe to skip or mismatch: `run()` checks
+    /// the chunk bounds and `ss.ple_prev` before consuming the in-flight gather.
+    void prefetch_ple(const int64_t* tokens, int64_t n, int64_t chunk_cap);
+
     const PrefillStats& stats() const { return stats_; }
 
     /// multi-GPU: the experts the peer GPU holds are computed THERE for every prompt chunk (up to `cap_rows` routed

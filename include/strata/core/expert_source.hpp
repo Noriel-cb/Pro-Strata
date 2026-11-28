@@ -820,6 +820,15 @@ public:
     /// Windows, opt-in with STRATA_FILE_RELEASE=1: trim the file mapping's full pages after their expert reaches
     /// VRAM. Never touches the resident complement or staging buffers. Disabled by default.
     uint64_t release(int64_t layer, int64_t expert) override;
+    /// Transient host backup of lent GPU-cache slots (populated via D2H before lend() overwrites them and cleared
+    /// after refill() restores them). Completely orthogonal to adaptive-swap overrides and works even without a
+    /// resident RAM complement.
+    void begin_lend_backup(bool pinned);
+    void register_lend_backup(int64_t layer, int64_t expert, const uint8_t* host_ptr);
+    void clear_lend_backup();
+    bool has_lend_backup(int64_t layer, int64_t expert) const;
+    const uint8_t* lend_backup_ptr(int64_t layer, int64_t expert) const;
+
     bool pinned(int64_t layer, int64_t expert) const override;
     const uint8_t* device_alias(int64_t layer, int64_t expert) const override;
     bool pcie_layer(int64_t layer) const override;
@@ -988,6 +997,9 @@ private:
     const uint8_t* io_blob(int64_t layer, int64_t expert);
     const uint8_t* base_ = nullptr;
     int64_t blobs_ = 0;
+    std::vector<const uint8_t*> lend_backup_;
+    bool lend_backup_active_ = false;
+    bool lend_backup_pinned_ = false;
     int64_t n_layers_ = 0;
     int64_t n_expert_ = 0;
     uint64_t mapped_bytes_ = 0;

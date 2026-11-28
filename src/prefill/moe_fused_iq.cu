@@ -1398,14 +1398,20 @@ bool native_supported(int gu_type, int d_type) {
     }();
     if (off || env == 0 || !gu_covered(gu_type)) return false;
 #if !defined(__HIPCC__)
-    if (env < 0) return false;   // the default is gfx12 (HIP) only
-#endif
+    // CUDA sm_80+: native fused int8 kernels are on by default when STRATA_PF_FUSED is unset (eliminates host
+    // routing sync, dequant, and shrinks MoE scratch; STRATA_PF_FUSED=0 restores MMQ). Turing (sm_75) keeps
+    // explicit opt-in for Q2_0 only.
+    const DevInfo& d = dev_info();
+    if (!d.ok || !d_covered_on(d_type, d)) return false;
+    if (d.t75) return env == 1 && gu_type == T_Q2_0 && d_type == T_Q2_0 && requested();
+    return env < 0 ? true : requested();
+#else
     if (env < 0 && gu_type != T_IQ3_S && gu_type != T_IQ3_XXS) return false;   // default: only these two
     const DevInfo& d = dev_info();
     if (!d.ok || !d_covered_on(d_type, d)) return false;
-    if (d.t75 && (gu_type != T_Q2_0 || d_type != T_Q2_0)) return false;
     if (env < 0) return d.w12;
     return requested() || d.w12;
+#endif
 }
 
 void quantize_act_native(const float* x, int64_t rows, int64_t cols, void* xa, void* stream) {

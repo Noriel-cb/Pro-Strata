@@ -281,10 +281,16 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     const std::string budget = budget_set ? budget_given : std::to_string(kPromptDirectBudgetGiB);
     const std::string as_given = budget_set ? ", as given" : "";
     const bool unbuffered_by_us = f.linux_host && !f.prompt_direct_set && !budget_off;
+    const bool unbuffered_win = f.windows_host && !f.prompt_direct_set && !budget_off;
     const int stream_min = unbuffered_by_us ? kStreamMinUnbuffered : kStreamMinFromDisk;
     if (f.mmap_experts) {
         if (!f.stream_min_set) {
             r.env.emplace_back("STRATA_PREFILL_STREAM_MIN", std::to_string(stream_min));
+            if (unbuffered_by_us || unbuffered_win) {
+                // Tell strata this threshold is the frontend's default for non-fused GPUs so GPUs with fused int8
+                // prompt kernels can still stream from 1024 tokens; an operator-set STRATA_PREFILL_STREAM_MIN omits this.
+                r.env.emplace_back("STRATA_PREFILL_STREAM_MIN_AUTO", "1");
+            }
             r.notes.push_back("the experts are read from the disk, so a prompt chunk under " +
                               std::to_string(stream_min) + " tokens reads only the experts its tokens use "
                               "(STRATA_PREFILL_STREAM_MIN=" + std::to_string(stream_min) +

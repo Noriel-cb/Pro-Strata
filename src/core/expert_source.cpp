@@ -1028,6 +1028,9 @@ void FileExpertSource::close() {
     xstage_blob_ = 0;
     override_.clear();
     staged_.clear();
+    lend_backup_.clear();
+    lend_backup_active_ = false;
+    lend_backup_pinned_ = false;
     exchange_storage_.clear();
     exchanges_ = 0;
     file_reads_.store(0);
@@ -1909,12 +1912,22 @@ bool FileExpertSource::map_view(std::string& why) {
 
 bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
 #if defined(_WIN32)
-    // NTFS runs the unbuffered reads of a file one at a time while the file is mapped or cached anywhere (the engine
-    // maps the GGUF shards for the token embedding and the PLE table): measured on a PCIe 5 drive, 512 KiB reads at
-    // queue depth 48 make 10.4 GB/s on a file nobody maps and 3.4 GB/s on a mapped one, 8 MiB reads 8.6 GB/s.  So
-    // windows less than kGap apart (the same role of nearby experts) are merged into requests of up to kMerge bytes.
-    constexpr uint64_t kSector = 4096, kGap = 1ull << 20, kMerge = 32ull << 20;
-    struct Window { int file; uint64_t a0, size, skip, n, at; uint8_t* dst; size_t req; uint64_t in_req; };
+    // NTFS runs the unbuffered reads of a file one at a time while the file is mapped or cached anywhere: there,
+    // merging windows within kGap (1 MiB) up to 32 MiB amortizes serialization. Once drop_mapping() closes the
+    // views (unmapped_ == true), NTFS allows concurrent overlapped unbuffered I/O: bridging gaps wastes +25-35%
+    // SSD bandwidth on resident experts, and requests larger than ~256 KiB hit Windows stornvme IRP splitting.
+    // STRATA_DIRECT_MAX_REQ_KIB overrides the unmapped split size (default 256 KiB; 0 = legacy 32 MiB).
+    constexpr uint64_t kSector = 4096, kMerge = 32ull << 20;
+    static const uint64_t kUnmappedMaxReq = [] {
+        const char* v = std::getenv("STRATA_DIRECT_MAX_REQ_KIB");
+        if (v == nullptr || v[0] == '\0') return 256ull << 10;
+        const long long kib = std::atoll(v);
+        if (kib <= 0) return 0ull;
+        return ((uint64_t) kib * 1024ull + kSector - 1) / kSector * kSector;
+    }();
+    const uint64_t kGap = unmapped_ ? 0ull : (1ull << 20);
+    const uint64_t kMaxReq = (unmapped_ && kUnmappedMaxReq > 0) ? std::min(kUnmappedMaxReq, kMerge) : kMerge;
+    struct Window { int file; uint64_t a0, size, skip, n, at; uint8_t* dst; size_t req0, req1; uint64_t buf_off; };
     struct Req { HANDLE h; uint64_t a0, size, pos; };
     // this thread's aligned buffer and events, kept for its next batch
     struct Scratch {
@@ -1940,7 +1953,7 @@ bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
             const uint64_t per = layer_blob_bytes_[(size_t) f.layer];
             const uint64_t off = layer_offsets_[(size_t) f.layer] + (uint64_t) f.e * per;
             const uint64_t a0 = off / kSector * kSector, a1 = (off + per + kSector - 1) / kSector * kSector;
-            sc.win.push_back({0, a0, a1 - a0, off - a0, per, 0, f.dst, 0, 0});
+            sc.win.push_back({0, a0, a1 - a0, off - a0, per, 0, f.dst, 0, 0, 0});
             continue;
         }
         uint64_t at = 0;
@@ -1950,7 +1963,7 @@ bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
             const Map& m = maps_[(size_t) role_file_[i]];
             const uint64_t off = (uint64_t) (role_ptr_[i] - m.base) + (uint64_t) f.e * per;
             const uint64_t a0 = off / kSector * kSector, a1 = (off + per + kSector - 1) / kSector * kSector;
-            sc.win.push_back({role_file_[i], a0, a1 - a0, off - a0, per, at, f.dst, 0, 0});
+            sc.win.push_back({role_file_[i], a0, a1 - a0, off - a0, per, at, f.dst, 0, 0, 0});
             at += per;
         }
     }
@@ -1961,27 +1974,38 @@ bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
     });
     sc.req.clear();
     uint64_t total = 0;
-    int last_file = -1;
-    for (size_t w : sc.order) {
-        Window& x = sc.win[w];
-        if (!sc.req.empty() && x.file == last_file) {
-            Req& q = sc.req.back();
-            const uint64_t end = q.a0 + q.size, xend = x.a0 + x.size;
-            if (x.a0 <= end + kGap && std::max(end, xend) - q.a0 <= kMerge) {
-                if (xend > end) {
-                    total += xend - end;
-                    q.size = xend - q.a0;
-                }
-                x.req = sc.req.size() - 1;
-                x.in_req = x.a0 - q.a0;
-                continue;
-            }
+    for (size_t oi = 0; oi < sc.order.size();) {
+        const Window& first = sc.win[sc.order[oi]];
+        const int file = first.file;
+        const uint64_t run_a0 = first.a0;
+        uint64_t run_end = first.a0 + first.size;
+        size_t ok_end = oi + 1;
+        while (ok_end < sc.order.size()) {
+            const Window& x = sc.win[sc.order[ok_end]];
+            if (x.file != file) break;
+            const uint64_t xend = x.a0 + x.size;
+            if (x.a0 > run_end + kGap || std::max(run_end, xend) - run_a0 > kMerge) break;
+            if (xend > run_end) run_end = xend;
+            ++ok_end;
         }
-        sc.req.push_back({(HANDLE) direct_[(size_t) x.file], x.a0, x.size, total});
-        total += x.size;
-        last_file = x.file;
-        x.req = sc.req.size() - 1;
-        x.in_req = 0;
+        const uint64_t run_pos = total;
+        const size_t rbase = sc.req.size();
+        const HANDLE h = (HANDLE) direct_[(size_t) file];
+        for (uint64_t p = run_a0; p < run_end; p += kMaxReq) {
+            const uint64_t sz = std::min(kMaxReq, run_end - p);
+            sc.req.push_back({h, p, sz, total});
+            total += sz;
+        }
+        const size_t rtop = sc.req.size();
+        for (size_t oj = oi; oj < ok_end; ++oj) {
+            Window& x = sc.win[sc.order[oj]];
+            x.buf_off = run_pos + (x.a0 - run_a0) + x.skip;
+            x.req0 = rbase + (size_t) ((x.a0 - run_a0) / kMaxReq);
+            const uint64_t need_end = x.a0 + x.skip + x.n;
+            const uint64_t last_off = need_end > run_a0 ? (need_end - 1 - run_a0) : 0;
+            x.req1 = std::min(rtop, rbase + (size_t) (last_off / kMaxReq) + 1);
+        }
+        oi = ok_end;
     }
     if (total > sc.cap) {
         if (sc.buf != nullptr) VirtualFree(sc.buf, 0, MEM_RELEASE);
@@ -2004,6 +2028,7 @@ bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
         o.Offset = (DWORD) r.a0;
         o.OffsetHigh = (DWORD) (r.a0 >> 32);
         o.hEvent = sc.ev[q];
+        ResetEvent(sc.ev[q]);
         if (!ReadFile(r.h, sc.buf + r.pos, (DWORD) r.size, nullptr, &o) && GetLastError() != ERROR_IO_PENDING) {
             ok = false;
             break;
@@ -2017,8 +2042,13 @@ bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
     if (!ok || issued < sc.req.size()) return false;
     for (const Window& x : sc.win) {
         // a request may run past the end of the file: only the role's own bytes have to arrive
-        if ((uint64_t) got[x.req] < x.in_req + x.skip + x.n) return false;
-        std::memcpy(x.dst + x.at, sc.buf + sc.req[x.req].pos + x.in_req + x.skip, (size_t) x.n);
+        const uint64_t need_end = x.a0 + x.skip + x.n;
+        for (size_t rq = x.req0; rq < x.req1; ++rq) {
+            const Req& r = sc.req[rq];
+            const uint64_t piece_need = std::min(r.a0 + r.size, need_end) - r.a0;
+            if ((uint64_t) got[rq] < piece_need) return false;
+        }
+        std::memcpy(x.dst + x.at, sc.buf + x.buf_off, (size_t) x.n);
     }
     return true;
 #elif defined(__linux__)
@@ -2487,11 +2517,47 @@ void FileExpertSource::begin_layer(int64_t layer, const int32_t* ids, int64_t k)
     }
 }
 
+void FileExpertSource::begin_lend_backup(bool pinned) {
+    if (blobs_ <= 0) return;
+    if (!lend_backup_active_) {
+        lend_backup_.assign((size_t) blobs_, nullptr);
+        lend_backup_pinned_ = pinned;
+        lend_backup_active_ = true;
+    } else {
+        lend_backup_pinned_ = lend_backup_pinned_ && pinned;
+    }
+}
+
+void FileExpertSource::register_lend_backup(int64_t layer, int64_t expert, const uint8_t* host_ptr) {
+    if (!lend_backup_active_ || layer < 0 || expert < 0 || layer >= n_layers_ || expert >= n_expert_)
+        return;
+    const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
+    if (index < lend_backup_.size()) lend_backup_[index] = host_ptr;
+}
+
+void FileExpertSource::clear_lend_backup() {
+    lend_backup_active_ = false;
+    lend_backup_pinned_ = false;
+    if (!lend_backup_.empty()) std::fill(lend_backup_.begin(), lend_backup_.end(), nullptr);
+}
+
+bool FileExpertSource::has_lend_backup(int64_t layer, int64_t expert) const {
+    return lend_backup_ptr(layer, expert) != nullptr;
+}
+
+const uint8_t* FileExpertSource::lend_backup_ptr(int64_t layer, int64_t expert) const {
+    if (!lend_backup_active_ || layer < 0 || expert < 0 || layer >= n_layers_ || expert >= n_expert_) return nullptr;
+    const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
+    return index < lend_backup_.size() ? lend_backup_[index] : nullptr;
+}
+
 bool FileExpertSource::transient(int64_t layer, int64_t expert) const {
     // the io-prefetch staging of the experts.bin tier is the decode's: the prompt path keeps reading the mapping
     // (its own read-ahead hints), so this answers as it did without io prefetch
     if ((role_ptr_.empty() && direct_.empty()) || layer < 0 || expert < 0 || layer >= n_layers_ || expert >= n_expert_) return false;
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
+    if (lend_backup_active_ && index < lend_backup_.size() && lend_backup_[index] != nullptr)
+        return false;
     if (complement_ready_ && resident_blob(index) != nullptr)
         return false;
     return override_.empty() || override_[index] == nullptr;
@@ -2533,6 +2599,10 @@ bool FileExpertSource::copy_blob(int64_t layer, int64_t expert, uint8_t* dst) {
         return false;
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
     const uint64_t bytes = layer_blob_bytes_[(size_t) layer];
+    if (lend_backup_active_ && index < lend_backup_.size() && lend_backup_[index] != nullptr) {
+        std::memcpy(dst, lend_backup_[index], (size_t) bytes);
+        return true;
+    }
     if (complement_ready_) {
         const uint8_t* held =
             resident_blob(index);
@@ -2563,6 +2633,10 @@ bool FileExpertSource::copy_blobs(const int32_t* layers, const int32_t* experts,
         const int64_t l = layers[i], e = experts[i];
         if (base_ == nullptr || dst[i] == nullptr || l < 0 || e < 0 || l >= n_layers_ || e >= n_expert_) return false;
         const size_t index = (size_t) l * (size_t) n_expert_ + (size_t) e;
+        if (lend_backup_active_ && index < lend_backup_.size() && lend_backup_[index] != nullptr) {
+            std::memcpy(dst[i], lend_backup_[index], (size_t) layer_blob_bytes_[(size_t) l]);
+            continue;
+        }
         if (complement_ready_ &&
             (resident_blob(index) != nullptr || (!override_.empty() && override_[index] != nullptr))) {
             if (!copy_blob(l, e, dst[i])) return false;
@@ -3548,6 +3622,7 @@ const uint8_t* FileExpertSource::resident_blob(int64_t layer, int64_t expert) co
 }
 
 const uint8_t* FileExpertSource::blob_stable(int64_t layer, int64_t expert) {
+    if (const uint8_t* lb = lend_backup_ptr(layer, expert)) return lb;
     if (io_pf_ && role_ptr_.empty() && direct_.empty()) {
         if (complement_ready_ && layer >= 0 && expert >= 0 && layer < n_layers_ && expert < n_expert_) {
             const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
@@ -3568,6 +3643,7 @@ int FileExpertSource::blob_parts(int64_t layer, int64_t expert, BlobPart* out) {
         layer >= n_layers_ || expert >= n_expert_)
         return 0;
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
+    if (lend_backup_active_ && index < lend_backup_.size() && lend_backup_[index] != nullptr) return 0;
     if (complement_ready_ && (resident_blob(index) != nullptr || (!override_.empty() && override_[index] != nullptr))) return 0;
     Span sp[3];
     const int ns = spans(layer, expert, sp);
@@ -3584,7 +3660,11 @@ const uint8_t* FileExpertSource::blob(int64_t layer, int64_t expert) {
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;
     const uint8_t* result = nullptr;
     bool from_files = true;
-    if (complement_ready_) {
+    if (lend_backup_active_ && index < lend_backup_.size() && lend_backup_[index] != nullptr) {
+        result = lend_backup_[index];
+        ram_reads_.fetch_add(1, std::memory_order_relaxed);
+        from_files = false;
+    } else if (complement_ready_) {
         result = resident_blob(index);
         if (result != nullptr) {
             ram_reads_.fetch_add(1, std::memory_order_relaxed);
@@ -3620,6 +3700,7 @@ const uint8_t* FileExpertSource::blob(int64_t layer, int64_t expert) {
 }
 
 bool FileExpertSource::pinned(int64_t layer, int64_t expert) const {
+    if (lend_backup_pinned_ && lend_backup_ptr(layer, expert) != nullptr) return true;
     if (!complement_ready_ || !complement_pinned_ || complement_host_ == nullptr || layer < 0 || expert < 0 ||
         layer >= n_layers_ || expert >= n_expert_) return false;
     const size_t index = (size_t) layer * (size_t) n_expert_ + (size_t) expert;

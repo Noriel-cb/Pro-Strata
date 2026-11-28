@@ -244,10 +244,12 @@ int main(int argc, char ** argv) {
         CHECK(r.error.empty() && r.routed);
         CHECK(count_of(r, "--resident-budget-gib") == 1 && value_after(r, "--resident-budget-gib") == "2");
         CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "1");
-        // with the unbuffered reads, chunks from 5,120 tokens stream every expert (22 November 2026)
+        // with the unbuffered reads, chunks from 5,120 tokens stream every expert (22 November 2026), and fused-capable
+        // GPUs get STRATA_PREFILL_STREAM_MIN_AUTO=1 to opt into 1,024 unless the operator set STRATA_PREFILL_STREAM_MIN
         CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "5120" && env_of(r, "STRATA_ROUTE_TAIL_SKIP") == "4");
+        CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN_AUTO") == "1");
         CHECK(note_has(r, "STRATA_PREFILL_STREAM_MIN=5120") && !note_has(r, "16384"));
-        CHECK(r.env.size() == 3);
+        CHECK(r.env.size() == 4);
         CHECK(note_has(r, "unbuffered") && note_has(r, "--resident-budget-gib 2") && note_has(r, "STRATA_PROMPT_DIRECT=1"));
         // everything else on the line is as on any other system (case 3's line, with the budget after --mmap-experts)
         const Route other = route_engine(q38(), prompit_line);
@@ -268,7 +270,8 @@ int main(int argc, char ** argv) {
             s.stream_min_set = true;
             s.stream_min_env = "8192";
             const Route k = route_engine(s, prompit_line);
-            CHECK(k.error.empty() && env_of(k, "STRATA_PREFILL_STREAM_MIN") == "<unset>" && env_of(k, "STRATA_PROMPT_DIRECT") == "1");
+            CHECK(k.error.empty() && env_of(k, "STRATA_PREFILL_STREAM_MIN") == "<unset>" &&
+                  env_of(k, "STRATA_PREFILL_STREAM_MIN_AUTO") == "<unset>" && env_of(k, "STRATA_PROMPT_DIRECT") == "1");
             CHECK(note_has(k, "STRATA_PREFILL_STREAM_MIN=8192: as set (kept in place of 5120"));
         }
         // the experts in RAM: nothing of it
@@ -313,7 +316,8 @@ int main(int argc, char ** argv) {
         CHECK(count_of(r, "--resident-budget-gib") == 1 && value_after(r, "--resident-budget-gib") == "2");
         CHECK(env_of(r, "STRATA_PROMPT_DIRECT") == "<unset>");
         CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384" && env_of(r, "STRATA_ROUTE_TAIL_SKIP") == "4");
-        CHECK(r.env.size() == 2 && !note_has(r, "5120"));
+        CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN_AUTO") == "1");
+        CHECK(r.env.size() == 3 && !note_has(r, "5120"));
         CHECK(note_has(r, "unbuffered") && note_has(r, "--resident-budget-gib 2") && !note_has(r, "PROMPT_DIRECT=1"));
         // everything else on the line is as on any other system (the budget after --mmap-experts)
         const Route other = route_engine(q38(), prompit_line);

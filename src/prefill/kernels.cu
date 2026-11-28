@@ -1955,36 +1955,52 @@ __global__ void moe_combine_kernel(const float* __restrict__ Dm, const int32_t* 
     bo[i] = s + shared[i] * sigm(sg[t]);
 }
 
-// W (X5): four columns per thread, one float4 load per slot; the per-element expression and the k order are unchanged
-// (bitwise equal to moe_combine_kernel). Needs 16-byte aligned Dm / shared / bo (N * 4 bytes per row is a multiple of 16).
+// W (X5): four columns per thread, one float4 load per slot; one block per token (320 threads x 2 float4 = 640
+// float4 = 2560 floats) caches slot/w/sg/row_sd in shared memory once per token and accumulates k = 0..9 in place
+// without holding 10 float4s live in registers (zero spill, higher occupancy, bitwise equal to moe_combine_kernel).
+// Needs 16-byte aligned Dm / shared / bo (N * 4 bytes per row is a multiple of 16).
 __global__ void moe_combine4_kernel(const float* __restrict__ Dm, const int32_t* __restrict__ slot,
                                     const float* __restrict__ w, const float4* __restrict__ shared,
                                     const float* __restrict__ sg, float4* __restrict__ bo, int64_t T,
                                     const float* __restrict__ row_sd) {
-    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;   // float4 index
-    if (i >= T * (N / 4)) return;
-    const int64_t t = i / (N / 4), d = (i % (N / 4)) * 4;
-    float4 s = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float4 v[10];
-    float ww[10];
+    const int64_t t = (int64_t) blockIdx.x;
+    if (t >= T) return;
+    __shared__ int32_t s_slot[10];
+    __shared__ float s_w[10];
+    __shared__ float s_rsd[10];
+    __shared__ float s_g;
+    if (threadIdx.x < 10) {
+        const int32_t r = slot[t * 10 + threadIdx.x];
+        s_slot[threadIdx.x] = r;
+        s_w[threadIdx.x] = w[t * 10 + threadIdx.x];
+        s_rsd[threadIdx.x] = row_sd ? row_sd[r] : 1.0f;
+    }
+    if (threadIdx.x == 0) s_g = sigm(sg[t]);
+    __syncthreads();
+    const float g = s_g;
+    const int64_t base4 = t * (N / 4);
 #pragma unroll
-    for (int k = 0; k < 10; ++k) {
-        ww[k] = w[t * 10 + k];
-        const int64_t r = slot[t * 10 + k];
-        v[k] = *reinterpret_cast<const float4*>(Dm + r * N + d);
-        if (row_sd) {   // NVFP4 in MMQ: the row's s_down, as moe_combine_kernel applies it
-            const float sd = row_sd[r];
-            v[k] = make_float4(v[k].x * sd, v[k].y * sd, v[k].z * sd, v[k].w * sd);
+    for (int pass = 0; pass < 2; ++pass) {
+        const int d4 = (int) threadIdx.x + pass * 320;
+        const int d = d4 * 4;
+        float4 s = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+#pragma unroll
+        for (int k = 0; k < 10; ++k) {
+            const int64_t r = (int64_t) s_slot[k];
+            float4 vk = *reinterpret_cast<const float4*>(Dm + r * N + d);
+            if (row_sd) {   // NVFP4 in MMQ: the row's s_down, as moe_combine_kernel applies it
+                const float sd = s_rsd[k];
+                vk = make_float4(vk.x * sd, vk.y * sd, vk.z * sd, vk.w * sd);
+            }
+            const float wk = s_w[k];
+            s.x = fmaf(wk, vk.x, s.x);
+            s.y = fmaf(wk, vk.y, s.y);
+            s.z = fmaf(wk, vk.z, s.z);
+            s.w = fmaf(wk, vk.w, s.w);
         }
+        const float4 sh = shared[base4 + d4];
+        bo[base4 + d4] = make_float4(s.x + sh.x * g, s.y + sh.y * g, s.z + sh.z * g, s.w + sh.w * g);
     }
-#pragma unroll
-    for (int k = 0; k < 10; ++k) {
-        s.x = fmaf(ww[k], v[k].x, s.x); s.y = fmaf(ww[k], v[k].y, s.y);
-        s.z = fmaf(ww[k], v[k].z, s.z); s.w = fmaf(ww[k], v[k].w, s.w);
-    }
-    const float g = sigm(sg[t]);
-    const float4 sh = shared[i];
-    bo[i] = make_float4(s.x + sh.x * g, s.y + sh.y * g, s.z + sh.z * g, s.w + sh.w * g);
 }
 
 // ---------------------------------------------------------------- QSA helpers
@@ -2723,8 +2739,8 @@ void peer_scatter_add(float* sum, const float* rows, const float* wk, const int3
 void moe_combine(const float* Dm, const int32_t* slot, const float* w, const float* shared, const float* sg, float* bo,
                  int64_t T, void* stream, const float* row_sd) {
 #ifndef STRATA_W_NO_COMB
-    if (((reinterpret_cast<uintptr_t>(Dm) | reinterpret_cast<uintptr_t>(shared) | reinterpret_cast<uintptr_t>(bo)) & 15) == 0) {
-        moe_combine4_kernel<<<blocks_for(T * (N / 4)), 256, 0, (cudaStream_t) stream>>>(
+    if (T > 0 && ((reinterpret_cast<uintptr_t>(Dm) | reinterpret_cast<uintptr_t>(shared) | reinterpret_cast<uintptr_t>(bo)) & 15) == 0) {
+        moe_combine4_kernel<<<(unsigned) T, 320, 0, (cudaStream_t) stream>>>(
             Dm, slot, w, reinterpret_cast<const float4*>(shared), sg, reinterpret_cast<float4*>(bo), T, row_sd);
         check("moe_combine");
         return;

@@ -470,7 +470,7 @@ struct Options {
     std::string ple_io = "direct";
     bool ple_io_explicit = false;      ///< --ple-io was given: the engine only warns when direct measures slow
     int64_t ple_row_cache = 1 << 20;   ///< bounded row cache (rows of 90 B); 0 disables
-    int ple_inflight = 256;   // the prompt path reads a chunk's rows at once: 64 left the SSD half idle (32K: 303 -> 189 ms)
+    int ple_inflight = 512;   // the prompt path reads a chunk's rows at once: 512 saturates Linux kernel AIO and Windows overlapped NVMe queues
     double ple_delay_us = 0;           ///< fault injection: every row read completes no earlier than this
     bool ple_sync_submit = false;      ///< A/B arm: submit reads on the token thread, no I/O worker
     std::string kv = "fp16";           ///< plan v0.3 P7: KV storage, fp16 (default) or int8 (half the VRAM)
@@ -7350,6 +7350,38 @@ int main(int argc, char** argv) {
     // context, but a bare `auto` always reaches 8192.  32768 and 16384 stay opt-in (#282): a 32K prompt with
     // IQ2_XS (RTX 5090, 64K context) read at 5,624 tok/s in 8192-token chunks and 6,465 in one 32768 chunk (40K
     // -> 18K experts streamed; an NVFP4 pack at 262K: 3,535 -> 5,201).
+    // Single-GPU bare `--prefill auto`: allow chunks up to 16384 when context > 8192 and host RAM has ample
+    // headroom (avoids double-chunk expert streaming on 8K-16K prompts across GPUs whose expert cache fits;
+    // smaller VRAM cards still clamp cleanly in the bisection scan). STRATA_PREFILL_AUTO_16K=0 keeps 8192.
+    if (o.prefill_auto_bare && o.prefill_auto_cap == 0 && !multi_gpu && o.prefill_auto_max < 16384 &&
+        o.max_context > 8192) {
+        const char* e16 = std::getenv("STRATA_PREFILL_AUTO_16K");
+        if (!(e16 != nullptr && e16[0] == '0')) {
+            const int64_t extra_slots = std::max<int64_t>(0, lend_slots(16384) - lend_slots(8192));
+            const uint64_t extra_mib = ((uint64_t) extra_slots * strata::kernels::cpu::expert_layout().max_blob) >> 20;
+            const auto hm = strata::core::sample_host_memory();
+            const uint64_t avail_mib = hm ? hm->available >> 20 : mem_sample().avail_mib;
+            uint64_t pin_mib = 0;
+            if (o.resident_cpu_experts) {
+                const uint64_t total = strata::kernels::cpu::expert_layout().total;
+                const uint64_t cached = (uint64_t) std::max<int64_t>(0, (int64_t) xcache.bytes());
+                const uint64_t comp = total > cached ? total - cached : 0;
+                const bool bounded = o.resident_budget > 0 && o.resident_budget < comp;
+                pin_mib = (bounded
+                               ? o.resident_budget
+                               : comp + (uint64_t) std::max<int64_t>(0, lend_slots(8192)) *
+                                            strata::kernels::cpu::expert_layout().max_blob) >> 20;
+            }
+            const bool unbounded_resident = o.resident_cpu_experts && o.resident_budget == 0;
+            const uint64_t need_mib = pin_mib + (unbounded_resident ? extra_mib + 6144ull : 2048ull);
+            if (avail_mib == 0 || avail_mib >= need_mib) {
+                o.prefill_auto_max = 16384;
+                o.prefill_chunk = 16384;
+                std::fprintf(stderr, "strata generate: --prefill auto may take chunks up to 16384 "
+                                     "(STRATA_PREFILL_AUTO_16K=0 keeps 8192)\n");
+            }
+        }
+    }
     int64_t auto_ceiling = std::max<int64_t>(8192, std::min<int64_t>(o.prefill_auto_max, o.max_context));
     // 0.1.44: a layer split reads a prompt as a pipeline of chunks (the later card reads chunk c while the first reads c+1), so a
     // 32K prompt in two 16384 chunks fills and drains the pipe for most of its time.  8192 chunks, same tokens: 2x R9700
@@ -10687,6 +10719,272 @@ int main(int argc, char** argv) {
         std::printf("READY %lld stop\n", (long long) o.max_context);   // "stop": this engine honours STOP
         std::fflush(stdout);
         std::string line;
+        // Transient host backup of lent GPU-cache slots (discrete GPUs only, STRATA_LEND_BACKUP=0 disables):
+        // copies lent disk-tier slots GPU->RAM over PCIe before lend() overwrites them so both prefill streaming
+        // and refill() avoid SSD reads. Slabs are allocated lazily and bounded strictly by physical RAM and Windows
+        // commit headroom, then reused across requests.
+        struct LendBackup {
+            struct Slab { uint8_t* ptr = nullptr; size_t cap = 0; bool pinned = false; };
+            std::vector<Slab> slabs;
+            size_t cur_slab = 0, cur_off = 0;
+            bool all_pinned = true;
+            int discrete = -1;   // -1: unknown, 0: integrated, 1: discrete
+            void release() {
+                for (Slab& s : slabs) {
+                    if (!s.ptr) continue;
+                    if (s.pinned) (void) cudaFreeHost(s.ptr);
+                    else std::free(s.ptr);
+                }
+                slabs.clear();
+                cur_slab = 0; cur_off = 0;
+            }
+            ~LendBackup() { release(); }
+            void reset_cursor() { cur_slab = 0; cur_off = 0; all_pinned = true; }
+            bool is_discrete(int dev) {
+                if (discrete >= 0) return discrete == 1;
+                cudaDeviceProp dp{};
+                const int d = dev < 0 ? 0 : dev;
+                discrete = (cudaGetDeviceProperties(&dp, d) == cudaSuccess && dp.integrated == 0) ? 1 : 0;
+                if (discrete == 0) (void) cudaGetLastError();
+                return discrete == 1;
+            }
+            uint8_t* alloc(size_t bytes) {
+                constexpr size_t kSlabBytes = 128ull << 20;
+                const size_t need = (bytes + 255ull) & ~255ull;
+                while (cur_slab < slabs.size() && cur_off + need > slabs[cur_slab].cap) {
+                    ++cur_slab;
+                    cur_off = 0;
+                }
+                if (cur_slab < slabs.size()) {
+                    uint8_t* p = slabs[cur_slab].ptr + cur_off;
+                    cur_off += need;
+                    all_pinned = all_pinned && slabs[cur_slab].pinned;
+                    return p;
+                }
+                const size_t sz = std::max(kSlabBytes, need);
+                if (!add_slab(sz, 2560ull << 20, 2048ull << 20)) return nullptr;
+                cur_slab = slabs.size() - 1;
+                cur_off = need;
+                all_pinned = all_pinned && slabs.back().pinned;
+                return slabs.back().ptr;
+            }
+            bool add_slab(size_t sz, uint64_t phys_headroom, uint64_t commit_headroom) {
+                strata::core::detail::HostMemory hm;
+                if (!strata::core::detail::host_available_memory(hm)) return false;
+                if (hm.available < phys_headroom + sz) return false;
+                if (hm.commit != ~uint64_t{0} && hm.commit < commit_headroom + sz) return false;
+                static const bool try_pin = [] {
+                    const char* v = std::getenv("STRATA_LEND_BACKUP_PIN");
+                    const char* pg = std::getenv("STRATA_PAGEABLE_HOST");
+                    return !(v != nullptr && v[0] == '0') && !(pg != nullptr && pg[0] == '1');
+                }();
+                void* p = nullptr;
+                bool pin = false;
+                if (try_pin && cudaHostAlloc(&p, sz, cudaHostAllocDefault) == cudaSuccess) {
+                    pin = true;
+                } else {
+                    if (try_pin) (void) cudaGetLastError();
+                    p = std::malloc(sz);
+                }
+                if (p == nullptr) return false;
+                slabs.push_back({static_cast<uint8_t*>(p), sz, pin});
+                return true;
+            }
+        };
+        std::vector<std::unique_ptr<LendBackup>> lend_backups;
+        for (size_t i = 0; i < pf_parts.size(); ++i) lend_backups.push_back(std::make_unique<LendBackup>());
+#if defined(__linux__)
+        // On Linux/WSL2, allocating pinned backup slabs mid-request forces per-slab kernel reclaim / Hyper-V D3DKMT
+        // pinning stalls (~0.7-1.1 s on first long prompt). Pre-warm one contiguous slab up to an 8.5K loan while
+        // memory is freshly reclaimed after startup, keeping >= 3.5 GiB free for OS and decode page cache.
+        if (srcp == &src && pf_parts.size() == 1 && pf_parts[0].first >= 0) {
+            const char* lb_env = std::getenv("STRATA_LEND_BACKUP");
+            const char* pw_env = std::getenv("STRATA_LEND_BACKUP_PREWARM");
+            if (!(lb_env != nullptr && lb_env[0] == '0') && !(pw_env != nullptr && pw_env[0] == '0') &&
+                lend_backups[0]->is_discrete(pf_parts[0].dev)) {
+                const int64_t pre_chunk = std::min<int64_t>(o.prefill_chunk, 8448);
+                const int64_t pre_slots = part_slots(pf_parts[0], pre_chunk);
+                if (pre_slots > 0 && pre_slots < pf_parts[0].cache->slots()) {
+                    const uint64_t want_b = std::min<uint64_t>(
+                        part_bytes(pf_parts[0], (int32_t) (pf_parts[0].cache->slots() - pre_slots)),
+                        2816ull << 20);
+                    const strata::core::OnDevice on(pf_parts[0].dev);
+                    strata::core::detail::HostMemory hm;
+                    if (strata::core::detail::host_available_memory(hm) && hm.available > (3584ull << 20) + (256ull << 20)) {
+                        const uint64_t room = hm.available - (3584ull << 20);
+                        const size_t sz = (size_t) ((std::min(want_b, room) + (16ull << 20) - 1) & ~((16ull << 20) - 1));
+                        if (sz >= (256ull << 20)) {
+                            const auto tp = Clock::now();
+                            if (lend_backups[0]->add_slab(sz, 3584ull << 20, 2048ull << 20) && trace)
+                                std::fprintf(stderr, "strata trace: pre-warmed lend backup %.2f GiB (%s) in %.1f ms\n",
+                                             (double) sz / 1073741824.0,
+                                             lend_backups[0]->slabs.back().pinned ? "pinned" : "pageable",
+                                             std::chrono::duration<double, std::milli>(Clock::now() - tp).count());
+                        }
+                    }
+                }
+            }
+        }
+#endif
+        // Parallel batched disk refill staging ring for unbacked disk-tier lent slots (unified memory APUs, SATA SSD,
+        // tight-RAM hosts, or slots past the backup headroom cap). Reads sorted contiguous batches via copy_blobs().
+        struct RefillRing {
+            struct Item { int32_t l, e, idx, slot; int64_t nb; };
+            int dev = -1;
+            int depth = 0;
+            size_t blob_cap = 0;
+            std::vector<uint8_t*> buf;
+            std::vector<char> pinned;
+            std::vector<std::vector<uint8_t>> pageable;
+            std::vector<cudaEvent_t> ev;
+            void release() {
+                if (depth == 0) return;
+                const strata::core::OnDevice on(dev);
+                for (int i = 0; i < depth; ++i) {
+                    if (ev[(size_t) i]) (void) cudaEventDestroy(ev[(size_t) i]);
+                    if (buf[(size_t) i] && pinned[(size_t) i]) (void) cudaFreeHost(buf[(size_t) i]);
+                }
+                buf.clear(); pinned.clear(); pageable.clear(); ev.clear();
+                depth = 0; blob_cap = 0;
+            }
+            ~RefillRing() { release(); }
+            bool ensure(int d, size_t max_blob) {
+                if (depth > 0 && blob_cap >= max_blob && dev == d) return true;
+                release();
+                dev = d;
+                const strata::core::OnDevice on(dev);
+                cudaDeviceProp dp{};
+                const bool integ = cudaGetDeviceProperties(&dp, d < 0 ? 0 : d) == cudaSuccess && dp.integrated != 0;
+                (void) cudaGetLastError();
+                const int want = integ ? 32 : 64;
+                buf.assign((size_t) want, nullptr);
+                pinned.assign((size_t) want, 0);
+                pageable.resize((size_t) want);
+                ev.assign((size_t) want, nullptr);
+                const bool no_pin = [] {
+                    const char* pg = std::getenv("STRATA_PAGEABLE_HOST");
+                    return pg != nullptr && pg[0] == '1';
+                }();
+                for (int i = 0; i < want; ++i) {
+                    if (!no_pin && cudaHostAlloc((void**) &buf[(size_t) i], max_blob, cudaHostAllocDefault) == cudaSuccess) {
+                        pinned[(size_t) i] = 1;
+                    } else {
+                        if (!no_pin) (void) cudaGetLastError();
+                        try {
+                            pageable[(size_t) i].resize(max_blob);
+                        } catch (const std::bad_alloc&) {   // no RAM for the ring: the caller refills one by one
+                            depth = i;
+                            release();
+                            return false;
+                        }
+                        buf[(size_t) i] = pageable[(size_t) i].data();
+                    }
+                    if (cudaEventCreateWithFlags(&ev[(size_t) i], cudaEventDisableTiming) != cudaSuccess) {
+                        (void) cudaGetLastError();
+                        depth = i + 1;
+                        release();
+                        return false;
+                    }
+                }
+                depth = want;
+                blob_cap = max_blob;
+                return true;
+            }
+            // ensure() failed: no ring (the caller takes the one-by-one path, as before the ring)
+            bool ready_for(int d) {
+                return ensure(d, (size_t) strata::kernels::cpu::expert_layout().max_blob);
+            }
+            bool run(strata::core::ExpertSource* srcp, strata::core::ExpertCache* cache, int d,
+                     std::vector<Item>& items, std::vector<int32_t>& host_res, std::string& e) {
+                const size_t N = items.size();
+                if (N == 0) return true;
+                const size_t max_blob = (size_t) strata::kernels::cpu::expert_layout().max_blob;
+                if (!ensure(d, max_blob)) { e = "refill: staging ring unavailable"; return false; }
+                std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+                    return a.l != b.l ? a.l < b.l : a.e < b.e;
+                });
+                const int hw = (int) std::thread::hardware_concurrency();
+                const int nthreads = std::min<int>((int) N, std::clamp(hw / 2, 4, 8));
+#if defined(_WIN32)
+                const size_t batch_cap = (size_t) std::min(16, depth / 2);
+#else
+                const size_t batch_cap = (size_t) std::min(8, depth / 2);
+#endif
+                std::unique_ptr<std::atomic<int>[]> ready(new std::atomic<int>[N]);
+                for (size_t i = 0; i < N; ++i) ready[i].store(0, std::memory_order_relaxed);
+                std::atomic<size_t> next_claim{0}, dma_issued{0};
+                std::atomic<bool> failed{false};
+                std::vector<std::thread> workers;
+                workers.reserve((size_t) nthreads);
+                const int target_dev = d < 0 ? 0 : d;
+                for (int t = 0; t < nthreads; ++t) {
+                    workers.emplace_back([&] {
+                        strata::aux_cpus::pin_current_thread();
+                        cudaSetDevice(target_dev);
+                        int32_t rl[16], re[16];
+                        uint8_t* rd[16];
+                        for (;;) {
+                            if (failed.load(std::memory_order_acquire)) return;
+                            const size_t j = next_claim.fetch_add(batch_cap, std::memory_order_acq_rel);
+                            if (j >= N) return;
+                            const size_t k = std::min(batch_cap, N - j);
+                            for (size_t i = j; i < j + k; ++i) {
+                                if (i >= (size_t) depth) {
+                                    while (dma_issued.load(std::memory_order_acquire) <= i - (size_t) depth) {
+                                        if (failed.load(std::memory_order_acquire)) return;
+                                        std::this_thread::yield();
+                                    }
+                                    if (cudaEventSynchronize(ev[i % (size_t) depth]) != cudaSuccess) {
+                                        failed.store(true, std::memory_order_release);
+                                        return;
+                                    }
+                                }
+                                rl[i - j] = items[i].l;
+                                re[i - j] = items[i].e;
+                                rd[i - j] = buf[i % (size_t) depth];
+                            }
+                            if (!srcp->copy_blobs(rl, re, rd, k)) {
+                                failed.store(true, std::memory_order_release);
+                                return;
+                            }
+                            for (size_t i = j; i < j + k; ++i) ready[i].store(1, std::memory_order_release);
+                        }
+                    });
+                }
+                bool ok = true;
+                for (size_t i = 0; i < N; ++i) {
+                    while (!ready[i].load(std::memory_order_acquire)) {
+                        if (failed.load(std::memory_order_acquire)) { ok = false; break; }
+                        std::this_thread::yield();
+                    }
+                    if (!ok) break;
+                    if (!cache->fill_slot_queued(items[i].slot, buf[i % (size_t) depth], e, items[i].nb)) {
+                        ok = false;
+                        failed.store(true, std::memory_order_release);
+                        break;
+                    }
+                    (void) cudaEventRecord(ev[i % (size_t) depth], (cudaStream_t) 0);
+                    dma_issued.store(i + 1, std::memory_order_release);
+                    host_res[(size_t) items[i].idx] = items[i].slot;
+                }
+                if (!ok) {
+                    failed.store(true, std::memory_order_release);
+                    dma_issued.store(N + (size_t) depth, std::memory_order_release);
+                }
+                for (auto& w : workers) w.join();
+                // The last copies may still be reading the ring's buffers: the next run (another stage's refill, a
+                // device change in ensure()) must not overwrite or free them first.
+                {
+                    const strata::core::OnDevice on(dev);
+                    const size_t used = std::min(N, (size_t) depth);
+                    for (size_t i = 0; i < used; ++i)
+                        if (cudaEventSynchronize(ev[i]) != cudaSuccess) { (void) cudaGetLastError(); ok = false; }
+                }
+                if (!ok && e.empty()) e = "refill: parallel copy_blobs read failed";
+                return ok;
+            }
+        };
+        RefillRing refill_ring;
         int64_t rounds = 0;
         const int S = o.spec;
         const int S_mtp = o.mtp_max_t > 0 ? std::min(o.mtp_max_t, S) : S;   // the MTP's windows; suffixes go up to S
@@ -12770,24 +13068,43 @@ int main(int argc, char** argv) {
             // STRATA_REFILL_PARTS=1 (gfx1151's table): a lent slot of a GGUF read in place is refilled from the pieces in the mapping.
             // The default assembles the blob in a staging buffer first (a 4 MB copy on this thread), then copies that.
             static const bool refill_parts = [] { const char* v = std::getenv("STRATA_REFILL_PARTS"); return v != nullptr && std::atoi(v) != 0; }();
+            static const bool lend_backup_on = [] { const char* v = std::getenv("STRATA_LEND_BACKUP"); return v == nullptr || v[0] != '0'; }();
+            static const bool refill_batch_on = [] { const char* v = std::getenv("STRATA_REFILL_BATCH"); return v == nullptr || v[0] != '0'; }();
             auto refill_issue = [&](PfPart& p, std::string& e) -> bool {
                 tr("refill start", (long long) p.lent.size());
                 const strata::core::OnDevice on(p.dev);
+                std::vector<RefillRing::Item> disk_todo;
                 for (const auto& [i, slot] : p.lent) {   // D-4: queued, one wait (STRATA_REFILL_BLOCKING=1: each)
+                    const int32_t l = (int32_t) (i / g.n_expert);
+                    const int32_t ex = (int32_t) (i % g.n_expert);
+                    const int64_t nb = (int64_t) strata::kernels::cpu::expert_layout().blob_bytes(l);
+                    if (refill_batch_on && !refill_blocking() && !refill_parts && srcp->transient(l, ex)) {
+                        disk_todo.push_back({l, ex, i, slot, nb});
+                        continue;
+                    }
                     strata::core::BlobPart parts[3];
-                    const int np = refill_parts && !refill_blocking() ? srcp->blob_parts(i / g.n_expert, i % g.n_expert, parts) : 0;
+                    const int np = refill_parts && !refill_blocking() ? srcp->blob_parts(l, ex, parts) : 0;
                     if (np > 0) {   // the GGUF read in place: the tensors' pieces go from the mapping to the slot, no assembled copy
                         if (!p.cache->fill_slot_queued_parts(slot, parts, np, e)) return false;
                         host_res[(size_t) i] = slot;
                         continue;
                     }
-                    const uint8_t* b = srcp->blob_stable(i / g.n_expert, i % g.n_expert);
-                    const int64_t nb = (int64_t) strata::kernels::cpu::expert_layout().blob_bytes(i / g.n_expert);
+                    const uint8_t* b = srcp->blob_stable(l, ex);
                     if (b == nullptr || !(refill_blocking() ? p.cache->fill_slot_blocking(slot, b, e, nb)
                                                             : p.cache->fill_slot_queued(slot, b, e, nb)))
                         return false;
                     if (!refill_blocking()) srcp->note_async_read(b, nullptr);   // #1237
                     host_res[(size_t) i] = slot;
+                }
+                if (disk_todo.size() >= 4 && refill_ring.ready_for(p.dev)) {
+                    if (!refill_ring.run(srcp, p.cache, p.dev, disk_todo, host_res, e)) return false;
+                } else {
+                    for (const auto& it : disk_todo) {
+                        const uint8_t* b = srcp->blob_stable(it.l, it.e);
+                        if (b == nullptr || !p.cache->fill_slot_queued(it.slot, b, e, it.nb)) return false;
+                        srcp->note_async_read(b, nullptr);
+                        host_res[(size_t) it.idx] = it.slot;
+                    }
                 }
                 return true;
             };
@@ -12799,8 +13116,17 @@ int main(int argc, char** argv) {
                 for (const auto& [i, slot] : p.lent)
                     srcp->release(i / g.n_expert, i % g.n_expert);
 #endif
+                if (srcp == &src) {
+                    for (const auto& [i, slot] : p.lent)
+                        src.register_lend_backup(i / g.n_expert, i % g.n_expert, nullptr);
+                }
                 p.lent.clear();
                 p.lent_chunk = 0;
+                if (srcp == &src) {
+                    bool any_lent = false;
+                    for (const PfPart& q : pf_parts) if (!q.lent.empty()) { any_lent = true; break; }
+                    if (!any_lent) src.clear_lend_backup();
+                }
                 return true;
             };
             auto refill_one = [&](PfPart& p, std::string& e) -> bool {
@@ -12856,7 +13182,8 @@ int main(int argc, char** argv) {
                     return false;
                 }
                 bool any = false;
-                for (PfPart& p : pf_parts) {
+                for (size_t pi = 0; pi < pf_parts.size(); ++pi) {
+                    PfPart& p = pf_parts[pi];
                     if (p.first < 0) continue;
                     if (!p.lent.empty()) {
                         if (want <= p.lent_chunk) continue;            // its current loan already covers this
@@ -12908,6 +13235,48 @@ int main(int argc, char** argv) {
                             }
                         }
                     p.lent_chunk = want_p;
+                    // Back up lent disk-tier VRAM slots to host RAM before prefill overwrites them (discrete GPUs only).
+                    if (lend_backup_on && srcp == &src && !p.lent.empty() && pi < lend_backups.size() &&
+                        lend_backups[pi]->is_discrete(p.dev)) {
+                        LendBackup& lb = *lend_backups[pi];
+                        lb.reset_cursor();
+                        const auto t_bk = Clock::now();
+                        (void) cudaDeviceSynchronize();
+                        struct Backed { int32_t l, ex; uint8_t* ptr; };
+                        std::vector<Backed> backed;
+                        backed.reserve(p.lent.size());
+                        size_t backed_bytes = 0;
+                        bool d2h_ok = true;
+                        for (const auto& [i, slot] : p.lent) {
+                            const int32_t l = (int32_t) (i / g.n_expert);
+                            const int32_t ex = (int32_t) (i % g.n_expert);
+                            if (!src.transient(l, ex)) continue;
+                            const size_t nb = (size_t) strata::kernels::cpu::expert_layout().blob_bytes(l);
+                            uint8_t* dst = lb.alloc(nb);
+                            if (dst == nullptr) break;
+                            if (cudaMemcpyAsync(dst, p.cache->device_slot(slot), nb, cudaMemcpyDeviceToHost,
+                                                (cudaStream_t) 0) != cudaSuccess) {
+                                (void) cudaGetLastError();
+                                d2h_ok = false;
+                                break;
+                            }
+                            backed.push_back({l, ex, dst});
+                            backed_bytes += nb;
+                        }
+                        if (d2h_ok && !backed.empty()) {
+                            if (cudaStreamSynchronize((cudaStream_t) 0) == cudaSuccess) {
+                                src.begin_lend_backup(lb.all_pinned);
+                                for (const Backed& bk : backed) src.register_lend_backup(bk.l, bk.ex, bk.ptr);
+                                if (trace)
+                                    std::fprintf(stderr, "strata trace: backed up %zu/%zu lent slots (%.2f GiB, %s) in %.1f ms\n",
+                                                 backed.size(), p.lent.size(), (double) backed_bytes / 1073741824.0,
+                                                 lb.all_pinned ? "pinned" : "pageable",
+                                                 std::chrono::duration<double, std::milli>(Clock::now() - t_bk).count());
+                            } else {
+                                (void) cudaGetLastError();
+                            }
+                        }
+                    }
                 }
                 for (const PfPart& p : pf_parts)
                     if (p.first >= 0) seg_lend = std::max(seg_lend, p.lent_chunk);
@@ -13578,9 +13947,19 @@ int main(int argc, char** argv) {
                 // another, and the loan decides which experts are read in place: bits)
                 const int64_t plan_lend = resume_plan.chunk > 0 && at == resume_plan_at && to == resume_plan_end
                                               ? resume_plan.lend : 0;
-                if (!win && !lend(to - at, err, plan_lend)) {
-                    std::printf("ERR lending the prompt path its slots failed: %s\n", err.c_str());
-                    return 1;
+                if (!win) {
+                    if (ss.ple.ready() && sp.stage_count() == 1) {
+                        const int64_t want_full = equal_chunk(to - at, o.prefill_chunk);
+                        const int64_t want_seg = o.prefill_head_alias ? o.prefill_chunk
+                                               : split_small > 0 && (to - at) <= split_small_max ? std::min(want_full, split_small)
+                                                                                                  : want_full;
+                        const int64_t want_ple = plan_lend > 0 ? std::min(plan_lend, o.prefill_chunk) : want_seg;
+                        sp.prefetch_ple(ids.data() + at, to - at, want_ple);
+                    }
+                    if (!lend(to - at, err, plan_lend)) {
+                        std::printf("ERR lending the prompt path its slots failed: %s\n", err.c_str());
+                        return 1;
+                    }
                 }
                 if (win) merge_at = merge_from(at, to);   // (after the refill: the loans are back)
                 const int64_t read_to = merge_at >= 0 ? merge_at : to;   // (merge_at > at: the part's windows before it)

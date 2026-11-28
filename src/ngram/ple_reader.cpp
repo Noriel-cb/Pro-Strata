@@ -81,9 +81,25 @@ struct Job {
     uint64_t offset = 0;   // aligned file offset
     uint32_t length = 0;   // PAGE or 2 * PAGE (a row that straddles a page boundary)
     uint32_t ticket = 0;
-    std::vector<Use> uses;
+    Use first_use{};       // inline fast path: >99% of random PLE jobs have a single use (avoids per-job heap alloc)
+    bool has_first = false;
+    std::vector<Use> extra_uses;
     double issued_us = 0;
     bool keepalive = false;// no rows and no ticket: it only keeps the SSD awake (`set_keepalive`)
+
+    void add_use(const Use& u) {
+        if (!has_first) { first_use = u; has_first = true; }
+        else extra_uses.push_back(u);
+    }
+    void clear_uses() {
+        has_first = false;
+        extra_uses.clear();
+    }
+    template <typename Fn>
+    void for_each_use(Fn&& fn) const {
+        if (has_first) fn(first_use);
+        for (const Use& u : extra_uses) fn(u);
+    }
 };
 
 struct TicketState {
@@ -146,33 +162,57 @@ struct PleReader::Impl {
     }
 
     bool pump() {
+        constexpr size_t kMaxBatch = 128;
+        platform::DirectRead batch[kMaxBatch];
+        uint32_t slots[kMaxBatch];
         while (!queue.empty() && !free_slots.empty()) {
-            const uint32_t s = free_slots.back();
-            free_slots.pop_back();
-            inflight[s] = std::move(queue.front());
-            queue.pop_front();
-            Job& j = inflight[s];
-            j.issued_us = now_us();
-            std::string kerr;             // a keep-alive read that cannot go out must not fail the reader
-            if (!file.submit(j.offset, slot_buf(s), j.length, s, j.keepalive ? kerr : error)) {
-                if (j.keepalive) {                 // no more of them: the SSD may sleep as before
+            // Keep-alive jobs are rare and isolated: submit individually so failures only turn off keep-alive.
+            if (queue.front().keepalive) {
+                const uint32_t s = free_slots.back();
+                free_slots.pop_back();
+                inflight[s] = std::move(queue.front());
+                queue.pop_front();
+                Job& j = inflight[s];
+                j.issued_us = now_us();
+                std::string kerr;
+                if (!file.submit(j.offset, slot_buf(s), j.length, s, kerr)) {
                     keep_us = 0;
                     j.keepalive = false;
                     free_slots.push_back(s);
                     continue;
                 }
-                j.uses.clear();
-                auto it = tickets.find(j.ticket);
-                if (it != tickets.end() && it->second.pending > 0) --it->second.pending;
-                free_slots.push_back(s);
+                last_read_us = j.issued_us;
+                continue;
+            }
+            size_t cnt = 0;
+            const double t0 = now_us();
+            while (cnt < kMaxBatch && !queue.empty() && !free_slots.empty() && !queue.front().keepalive) {
+                const uint32_t s = free_slots.back();
+                free_slots.pop_back();
+                inflight[s] = std::move(queue.front());
+                queue.pop_front();
+                Job& j = inflight[s];
+                j.issued_us = t0;
+                batch[cnt] = platform::DirectRead{j.offset, slot_buf(s), j.length, s};
+                slots[cnt] = s;
+                ++cnt;
+            }
+            if (cnt == 0) continue;
+            if (!file.submit_batch(batch, cnt, error)) {
+                for (size_t i = 0; i < cnt; ++i) {
+                    const uint32_t s = slots[i];
+                    Job& j = inflight[s];
+                    j.clear_uses();
+                    auto it = tickets.find(j.ticket);
+                    if (it != tickets.end() && it->second.pending > 0) --it->second.pending;
+                    free_slots.push_back(s);
+                }
                 cancel_queued();
                 return false;
             }
-            last_read_us = j.issued_us;
-            if (!j.keepalive) {                    // a keep-alive read counts when it completes (`finish`)
-                stats.submit_us += now_us() - j.issued_us;
-                ++stats.reads;
-            }
+            last_read_us = t0;
+            stats.submit_us += now_us() - t0;
+            stats.reads += cnt;
         }
         return true;
     }
@@ -219,7 +259,7 @@ struct PleReader::Impl {
         if (!c.ok) {
             error = "PleReader: a table read failed";
             cancel_queued();
-            j.uses.clear();
+            j.clear_uses();
             auto it = tickets.find(j.ticket);
             if (it != tickets.end() && it->second.pending > 0) --it->second.pending;
             free_slots.push_back(s);
@@ -228,24 +268,26 @@ struct PleReader::Impl {
         record_latency(now_us() - j.issued_us);
         stats.bytes += c.bytes;
         const uint8_t* buf = slot_buf(s);
-        for (const Use& u : j.uses) {
-            if (u.in_page + row_bytes > c.bytes) {
-                error = "PleReader: short read inside the table";
-                cancel_queued();
-                j.uses.clear();
-                auto it = tickets.find(j.ticket);
-                if (it != tickets.end() && it->second.pending > 0) --it->second.pending;
-                free_slots.push_back(s);
-                return false;
-            }
+        bool short_read = false;
+        j.for_each_use([&](const Use& u) {
+            if (u.in_page + row_bytes > c.bytes) short_read = true;
+        });
+        if (short_read) {
+            error = "PleReader: short read inside the table";
+            cancel_queued();
+            j.clear_uses();
+            auto it = tickets.find(j.ticket);
+            if (it != tickets.end() && it->second.pending > 0) --it->second.pending;
+            free_slots.push_back(s);
+            return false;
         }
-        for (const Use& u : j.uses) {
+        j.for_each_use([&](const Use& u) {
             std::memcpy(u.dst, buf + u.in_page, row_bytes);
             cache.insert(u.row, buf + u.in_page);
-        }
+        });
         auto it = tickets.find(j.ticket);
         if (it != tickets.end() && it->second.pending > 0) --it->second.pending;
-        j.uses.clear();
+        j.clear_uses();
         free_slots.push_back(s);
         return error.empty() ? pump() : true;
     }
@@ -429,10 +471,15 @@ PleReader::Ticket PleReader::issue(const uint32_t* rows, size_t n, uint8_t* out_
     const bool rearm = m.keep_us > 0 && (m.last_issue_us <= 0 || now - m.last_issue_us > m.keep_window_us);
     m.last_issue_us = now;
     TicketState& ts = m.tickets[id];
-    std::unordered_map<uint64_t, size_t> by_page;     // aligned offset -> index in `jobs`
-    std::vector<Job> jobs;
+    struct FlatReq {
+        uint64_t first;
+        uint32_t length;
+        Use use;
+    };
+    std::vector<FlatReq> items;
+    items.reserve(n);
+    const uint32_t rb = m.row_bytes;
     for (size_t i = 0; i < n; ++i) {
-        const uint32_t rb = m.row_bytes;
         uint8_t* dst = out_raw + i * rb;
         ++m.stats.requests;
         if (rows[i] >= m.n_rows) {
@@ -447,27 +494,31 @@ PleReader::Ticket PleReader::issue(const uint32_t* rows, size_t n, uint8_t* out_
         const uint64_t at = m.table_offset + (uint64_t) rows[i] * rb;
         const uint64_t first = at / PAGE * PAGE;
         const uint32_t length = (uint32_t) ((at + rb - 1) / PAGE * PAGE - first + PAGE);
-        auto f = by_page.find(first);
-        if (f != by_page.end()) {
-            Job& j = jobs[f->second];
-            j.length = std::max(j.length, length);
-            j.uses.push_back(Use{rows[i], (uint32_t) (at - first), dst});
-            ++m.stats.dedup_rows;
-            continue;
-        }
-        by_page.emplace(first, jobs.size());
-        Job j;
-        j.offset = first;
-        j.length = length;
-        j.ticket = id;
-        j.uses.push_back(Use{rows[i], (uint32_t) (at - first), dst});
-        jobs.push_back(std::move(j));
+        items.push_back(FlatReq{first, length, Use{rows[i], (uint32_t) (at - first), dst}});
     }
-    // Sorted by offset: prefill chunks then read the SSD in near-sequential order.
-    std::sort(jobs.begin(), jobs.end(), [](const Job& a, const Job& b) { return a.offset < b.offset; });
-    ts.pending = (uint32_t) jobs.size();
+    // Sorted by offset: prefill chunks then read the SSD in near-sequential order, and same-page rows merge linearly
+    // without allocating an unordered_map node or std::vector per job.
+    std::sort(items.begin(), items.end(), [](const FlatReq& a, const FlatReq& b) { return a.first < b.first; });
+    uint32_t njobs = 0;
+    for (size_t i = 0; i < items.size();) {
+        Job j;
+        j.offset = items[i].first;
+        j.length = items[i].length;
+        j.ticket = id;
+        j.add_use(items[i].use);
+        size_t k = i + 1;
+        while (k < items.size() && items[k].first == j.offset) {
+            j.length = std::max(j.length, items[k].length);
+            j.add_use(items[k].use);
+            ++m.stats.dedup_rows;
+            ++k;
+        }
+        m.queue.push_back(std::move(j));
+        ++njobs;
+        i = k;
+    }
+    ts.pending = njobs;
     const bool has_jobs = ts.pending > 0;
-    for (Job& j : jobs) m.queue.push_back(std::move(j));
     if (m.threaded) {
         lk.unlock();
         if (has_jobs) {
