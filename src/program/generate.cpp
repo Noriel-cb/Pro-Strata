@@ -5845,6 +5845,24 @@ int main(int argc, char** argv) {
                                      "--vram-reserve-mib N sets it\n", kWddmAutoReserveMib, o.vram_reserve_mib);
                 o.vram_reserve_mib = kWddmAutoReserveMib;
             }
+#elif defined(_WIN32)
+            // Under WDDM CUDA on >= 15 GiB cards, Prefill + Verifier + Drafter bind + CUDA graphs allocate ~300-450 MiB
+            // after expert_cache auto sizing. The default 700 MiB reserve leaves only ~329-498 MiB free, triggering
+            // WDDM VRAM-to-RAM paging stalls whenever a desktop/browser/PROMPIT shares the GPU. Keeping 1024 MiB before
+            // post-cache allocations leaves ~750-850 MiB free (safely above the 512 MiB WDDM cliff) at <2.5% cache cost.
+            // STRATA_WDDM_CUDA_RESERVE_MIB or --vram-reserve-mib N overrides.
+            static const int kWddmCudaReserveMib = [] {
+                const char* v = std::getenv("STRATA_WDDM_CUDA_RESERVE_MIB");
+                return (v != nullptr && v[0] != '\0') ? std::atoi(v) : 1024;
+            }();
+            size_t fb_now = 0, tb_now = 0;
+            if (kWddmCudaReserveMib > o.vram_reserve_mib &&
+                cudaMemGetInfo(&fb_now, &tb_now) == cudaSuccess && tb_now >= (15ull << 30)) {
+                std::fprintf(stderr, "strata generate: expert cache auto: Windows WDDM keeps %d MiB reserve before post-cache "
+                                     "allocations on a >=15 GiB card (prevents <512 MiB WDDM paging; --vram-reserve-mib N sets it)\n",
+                             kWddmCudaReserveMib);
+                o.vram_reserve_mib = kWddmCudaReserveMib;
+            }
 #endif
         }
         const int64_t prefill_mib = owned_prefill_mib();
@@ -7860,7 +7878,49 @@ int main(int argc, char** argv) {
             src.stage_lend_regions(std::move(stage_lends));
         }
         const std::vector<std::pair<int32_t, int32_t>>& rank_all = profile_all.empty() ? profile : profile_all;
-        bool resident_ok = src.pin_cache_complement(xcache, err, o.resident_pin, stage_pairs, lend_from,
+        // On high-RAM machines launched with the frontend's default 2 GiB disk RAM budget
+        // (STRATA_PREFILL_STREAM_MIN_AUTO=1), expand up to 5 GiB while keeping >= 12 GiB physical RAM and >= 10 GiB
+        // Windows commit headroom so 100% of a 16K prompt's ~4.4 GiB LendBackup remains page-locked. Smaller hosts
+        // (Steam Deck, 16 GB PCs, small VMs) and explicit operator budgets stay unchanged. STRATA_AUTO_RAM_BUDGET=0 opts out.
+        if (o.resident_budget == (2ull << 30)) {
+            const char* sm_auto = std::getenv("STRATA_PREFILL_STREAM_MIN_AUTO");
+            const char* auto_ram = std::getenv("STRATA_AUTO_RAM_BUDGET");
+            if (sm_auto != nullptr && sm_auto[0] == '1' && (auto_ram == nullptr || auto_ram[0] != '0')) {
+                strata::core::detail::HostMemory hm;
+                if (strata::core::detail::host_available_memory(hm)) {
+                    constexpr uint64_t kPhysKeep = 12ull << 30;
+                    constexpr uint64_t kCommitKeep = 10ull << 30;
+                    constexpr uint64_t kMaxAuto = 5ull << 30;
+                    const uint64_t by_phys = hm.available > kPhysKeep ? hm.available - kPhysKeep : 0;
+                    const uint64_t by_commit = hm.commit == ~uint64_t{0} ? kMaxAuto
+                                             : (hm.commit > kCommitKeep ? hm.commit - kCommitKeep : 0);
+                    const uint64_t target = std::min({kMaxAuto, by_phys, by_commit}) & ~((512ull << 20) - 1);
+                    if (target > o.resident_budget) {
+                        std::fprintf(stderr, "strata auto: expanding default 2.00 GiB RAM budget to %.2f GiB "
+                                             "(%.1f GiB RAM%s free; STRATA_AUTO_RAM_BUDGET=0 keeps 2 GiB)\n",
+                                     (double) target / 1073741824.0, (double) hm.available / 1073741824.0,
+                                     hm.commit != ~uint64_t{0} ? ", commit checked" : "");
+                        o.resident_budget = target;
+                    }
+                }
+            }
+        }
+        // On unified-memory APUs (e.g., Steam Deck gfx1033), hipHostMalloc/cudaHostAlloc consumes GPU GTT space
+        // (capped at 8 GiB, watchdog stops at 7.4 GiB) without improving DMA bandwidth over shared LPDDR5.
+        // Keep the resident complement pageable on integrated GPUs unless STRATA_RESIDENT_PIN=1 is explicitly set.
+        bool pin_comp = o.resident_pin;
+        if (pin_comp) {
+            const char* pin_env = std::getenv("STRATA_RESIDENT_PIN");
+            if (pin_env == nullptr || std::string(pin_env) != "1") {
+                int pdev = 0;
+                cudaDeviceProp pdp{};
+                if (cudaGetDevice(&pdev) == cudaSuccess && cudaGetDeviceProperties(&pdp, pdev) == cudaSuccess &&
+                    pdp.integrated != 0)
+                    pin_comp = false;
+                (void) cudaGetLastError();
+            }
+        }
+        bool resident_ok = src.pin_cache_complement(xcache, err, pin_comp, stage_pairs, lend_from,
                                                     o.resident_headroom, o.resident_budget, &rank_all);
         std::string whole_err;
         if (!resident_ok && o.resident_soft) {
@@ -7868,7 +7928,7 @@ int main(int argc, char** argv) {
             // budget path (sized by available memory) instead of none: the misses outside it read the same file bytes
             // the mmap fallback reads, so the answers are unchanged.  Nothing pinned: the old fallback below.
             whole_err = err;
-            resident_ok = src.pin_cache_complement(xcache, err, o.resident_pin, stage_pairs, -1, o.resident_headroom,
+            resident_ok = src.pin_cache_complement(xcache, err, pin_comp, stage_pairs, -1, o.resident_headroom,
                                                    strata::core::FileExpertSource::kResidentWhatFits, &rank_all);
             if (resident_ok)
                 std::fprintf(stderr, "strata generate: WARNING: the whole resident RAM mode does not fit (%s); %.2f "
@@ -10719,15 +10779,19 @@ int main(int argc, char** argv) {
         std::printf("READY %lld stop\n", (long long) o.max_context);   // "stop": this engine honours STOP
         std::fflush(stdout);
         std::string line;
-        // Transient host backup of lent GPU-cache slots (discrete GPUs only, STRATA_LEND_BACKUP=0 disables):
+        // Persistent host backup of lent GPU-cache slots (discrete GPUs only, STRATA_LEND_BACKUP=0 disables):
         // copies lent disk-tier slots GPU->RAM over PCIe before lend() overwrites them so both prefill streaming
-        // and refill() avoid SSD reads. Slabs are allocated lazily and bounded strictly by physical RAM and Windows
-        // commit headroom, then reused across requests.
+        // and refill() avoid SSD reads. Keyed by immutable expert identity (l * n_expert + ex), so repeated prompts
+        // skip GPU->RAM copies and syncs entirely for already-backed-up experts. Slabs are allocated lazily and
+        // bounded strictly by physical RAM and Windows commit headroom, recycling unlent slots once full.
         struct LendBackup {
             struct Slab { uint8_t* ptr = nullptr; size_t cap = 0; bool pinned = false; };
+            struct Entry { uint8_t* ptr = nullptr; size_t cap = 0; bool pinned = false; int64_t key = -1; };
             std::vector<Slab> slabs;
+            std::vector<Entry> entries;
+            std::vector<int32_t> entry_of;   // [n_layers * n_expert] -> index into entries, or -1
             size_t cur_slab = 0, cur_off = 0;
-            bool all_pinned = true;
+            size_t evict_cursor = 0;
             int discrete = -1;   // -1: unknown, 0: integrated, 1: discrete
             void release() {
                 for (Slab& s : slabs) {
@@ -10736,10 +10800,21 @@ int main(int argc, char** argv) {
                     else std::free(s.ptr);
                 }
                 slabs.clear();
-                cur_slab = 0; cur_off = 0;
+                entries.clear();
+                entry_of.clear();
+                cur_slab = 0; cur_off = 0; evict_cursor = 0;
             }
             ~LendBackup() { release(); }
-            void reset_cursor() { cur_slab = 0; cur_off = 0; all_pinned = true; }
+            void ensure_table(size_t total_experts) {
+                if (entry_of.size() < total_experts) entry_of.assign(total_experts, -1);
+            }
+            const Entry* find(int64_t key, size_t need_bytes) const {
+                if (key < 0 || (size_t) key >= entry_of.size()) return nullptr;
+                const int32_t idx = entry_of[(size_t) key];
+                if (idx < 0 || (size_t) idx >= entries.size()) return nullptr;
+                const Entry& e = entries[(size_t) idx];
+                return (e.key == key && e.cap >= need_bytes) ? &e : nullptr;
+            }
             bool is_discrete(int dev) {
                 if (discrete >= 0) return discrete == 1;
                 cudaDeviceProp dp{};
@@ -10748,25 +10823,55 @@ int main(int argc, char** argv) {
                 if (discrete == 0) (void) cudaGetLastError();
                 return discrete == 1;
             }
-            uint8_t* alloc(size_t bytes) {
-                constexpr size_t kSlabBytes = 128ull << 20;
+            // Reserve a host buffer for an uncached expert: prefer free/bump slab space; once RAM headroom is
+            // reached, recycle an existing entry whose expert is not in `lent_sorted` (sorted keys of current loan).
+            // Marks the reserved entry with key = -2 (in-flight) so repeated calls within the same lend() never
+            // collide on the same slot before commit_slot() runs. Returns index into `entries`, or -1 if none fits.
+            int32_t reserve_slot(size_t bytes, const std::vector<int64_t>& lent_sorted) {
                 const size_t need = (bytes + 255ull) & ~255ull;
+                // 1. Reuse any previously-failed/free (key == -1) entry that fits (skip in-flight key == -2).
+                for (size_t i = 0; i < entries.size(); ++i) {
+                    if (entries[i].key == -1 && entries[i].cap >= need) {
+                        entries[i].key = -2;
+                        return (int32_t) i;
+                    }
+                }
+                // 2. Bump-allocate from slabs (adding a new 128 MiB slab if headroom allows).
+                constexpr size_t kSlabBytes = 128ull << 20;
                 while (cur_slab < slabs.size() && cur_off + need > slabs[cur_slab].cap) {
                     ++cur_slab;
                     cur_off = 0;
                 }
-                if (cur_slab < slabs.size()) {
+                if (cur_slab < slabs.size() || add_slab(std::max(kSlabBytes, need), 2560ull << 20, 2048ull << 20)) {
+                    if (cur_slab >= slabs.size()) { cur_slab = slabs.size() - 1; cur_off = 0; }
                     uint8_t* p = slabs[cur_slab].ptr + cur_off;
                     cur_off += need;
-                    all_pinned = all_pinned && slabs[cur_slab].pinned;
-                    return p;
+                    entries.push_back({p, need, slabs[cur_slab].pinned, -2});
+                    return (int32_t) (entries.size() - 1);
                 }
-                const size_t sz = std::max(kSlabBytes, need);
-                if (!add_slab(sz, 2560ull << 20, 2048ull << 20)) return nullptr;
-                cur_slab = slabs.size() - 1;
-                cur_off = need;
-                all_pinned = all_pinned && slabs.back().pinned;
-                return slabs.back().ptr;
+                // 3. Headroom reached: recycle a committed entry whose expert is not part of the current loan.
+                const size_t n = entries.size();
+                for (size_t step = 0; step < n; ++step) {
+                    const size_t idx = (evict_cursor + step) % n;
+                    Entry& e = entries[idx];
+                    if (e.key < 0 || e.cap < need) continue;   // skip free (-1) and in-flight (-2)
+                    if (std::binary_search(lent_sorted.begin(), lent_sorted.end(), e.key)) continue;
+                    if ((size_t) e.key < entry_of.size() && entry_of[(size_t) e.key] == (int32_t) idx)
+                        entry_of[(size_t) e.key] = -1;
+                    e.key = -2;
+                    evict_cursor = (idx + 1) % n;
+                    return (int32_t) idx;
+                }
+                return -1;
+            }
+            void release_reserved(int32_t idx) {
+                if (idx >= 0 && (size_t) idx < entries.size() && entries[(size_t) idx].key == -2)
+                    entries[(size_t) idx].key = -1;
+            }
+            void commit_slot(int32_t idx, int64_t key) {
+                if (idx < 0 || (size_t) idx >= entries.size() || key < 0 || (size_t) key >= entry_of.size()) return;
+                entries[(size_t) idx].key = key;
+                entry_of[(size_t) key] = idx;
             }
             bool add_slab(size_t sz, uint64_t phys_headroom, uint64_t commit_headroom) {
                 strata::core::detail::HostMemory hm;
@@ -10866,7 +10971,7 @@ int main(int argc, char** argv) {
                     return pg != nullptr && pg[0] == '1';
                 }();
                 for (int i = 0; i < want; ++i) {
-                    if (!no_pin && cudaHostAlloc((void**) &buf[(size_t) i], max_blob, cudaHostAllocDefault) == cudaSuccess) {
+                    if (!no_pin && !integ && cudaHostAlloc((void**) &buf[(size_t) i], max_blob, cudaHostAllocDefault) == cudaSuccess) {
                         pinned[(size_t) i] = 1;
                     } else {
                         if (!no_pin) (void) cudaGetLastError();
@@ -13236,45 +13341,81 @@ int main(int argc, char** argv) {
                         }
                     p.lent_chunk = want_p;
                     // Back up lent disk-tier VRAM slots to host RAM before prefill overwrites them (discrete GPUs only).
+                    // Persistent by expert identity (l * n_expert + ex): hits skip GPU->RAM copies and syncs entirely.
                     if (lend_backup_on && srcp == &src && !p.lent.empty() && pi < lend_backups.size() &&
                         lend_backups[pi]->is_discrete(p.dev)) {
                         LendBackup& lb = *lend_backups[pi];
-                        lb.reset_cursor();
+                        lb.ensure_table((size_t) g.n_layers * (size_t) g.n_expert);
                         const auto t_bk = Clock::now();
-                        (void) cudaDeviceSynchronize();
-                        struct Backed { int32_t l, ex; uint8_t* ptr; };
+                        struct Backed { int32_t l, ex; uint8_t* ptr; bool pinned; };
+                        struct Miss { int32_t l, ex, vram_slot, entry_idx; int64_t key; size_t nb; };
                         std::vector<Backed> backed;
+                        std::vector<Miss> misses;
+                        std::vector<int64_t> lent_sorted;
                         backed.reserve(p.lent.size());
-                        size_t backed_bytes = 0;
-                        bool d2h_ok = true;
+                        lent_sorted.reserve(p.lent.size());
+                        size_t backed_bytes = 0, copied_bytes = 0;
                         for (const auto& [i, slot] : p.lent) {
                             const int32_t l = (int32_t) (i / g.n_expert);
                             const int32_t ex = (int32_t) (i % g.n_expert);
                             if (!src.transient(l, ex)) continue;
+                            lent_sorted.push_back((int64_t) i);
                             const size_t nb = (size_t) strata::kernels::cpu::expert_layout().blob_bytes(l);
-                            uint8_t* dst = lb.alloc(nb);
-                            if (dst == nullptr) break;
-                            if (cudaMemcpyAsync(dst, p.cache->device_slot(slot), nb, cudaMemcpyDeviceToHost,
-                                                (cudaStream_t) 0) != cudaSuccess) {
-                                (void) cudaGetLastError();
-                                d2h_ok = false;
-                                break;
-                            }
-                            backed.push_back({l, ex, dst});
-                            backed_bytes += nb;
-                        }
-                        if (d2h_ok && !backed.empty()) {
-                            if (cudaStreamSynchronize((cudaStream_t) 0) == cudaSuccess) {
-                                src.begin_lend_backup(lb.all_pinned);
-                                for (const Backed& bk : backed) src.register_lend_backup(bk.l, bk.ex, bk.ptr);
-                                if (trace)
-                                    std::fprintf(stderr, "strata trace: backed up %zu/%zu lent slots (%.2f GiB, %s) in %.1f ms\n",
-                                                 backed.size(), p.lent.size(), (double) backed_bytes / 1073741824.0,
-                                                 lb.all_pinned ? "pinned" : "pageable",
-                                                 std::chrono::duration<double, std::milli>(Clock::now() - t_bk).count());
+                            if (const LendBackup::Entry* e = lb.find((int64_t) i, nb)) {
+                                backed.push_back({l, ex, e->ptr, e->pinned});
+                                backed_bytes += nb;
                             } else {
-                                (void) cudaGetLastError();
+                                misses.push_back({l, ex, slot, -1, (int64_t) i, nb});
                             }
+                        }
+                        if (!misses.empty()) {
+                            std::sort(lent_sorted.begin(), lent_sorted.end());
+                            // Reserve all host slots up front so cudaHostAlloc never interleaves with in-flight D2H DMAs.
+                            size_t n_reserved = 0;
+                            for (Miss& ms : misses) {
+                                ms.entry_idx = lb.reserve_slot(ms.nb, lent_sorted);
+                                if (ms.entry_idx < 0) break;
+                                ++n_reserved;
+                            }
+                            if (n_reserved > 0) {
+                                (void) cudaDeviceSynchronize();
+                                bool d2h_ok = true;
+                                for (size_t k = 0; k < n_reserved; ++k) {
+                                    const Miss& ms = misses[k];
+                                    uint8_t* dst = lb.entries[(size_t) ms.entry_idx].ptr;
+                                    if (cudaMemcpyAsync(dst, p.cache->device_slot(ms.vram_slot), ms.nb,
+                                                        cudaMemcpyDeviceToHost, (cudaStream_t) 0) != cudaSuccess) {
+                                        (void) cudaGetLastError();
+                                        d2h_ok = false;
+                                        break;
+                                    }
+                                }
+                                if (d2h_ok && cudaStreamSynchronize((cudaStream_t) 0) == cudaSuccess) {
+                                    for (size_t k = 0; k < n_reserved; ++k) {
+                                        const Miss& ms = misses[k];
+                                        lb.commit_slot(ms.entry_idx, ms.key);
+                                        const LendBackup::Entry& e = lb.entries[(size_t) ms.entry_idx];
+                                        backed.push_back({ms.l, ms.ex, e.ptr, e.pinned});
+                                        backed_bytes += ms.nb;
+                                        copied_bytes += ms.nb;
+                                    }
+                                } else {
+                                    if (d2h_ok) (void) cudaGetLastError();
+                                    for (size_t k = 0; k < n_reserved; ++k) lb.release_reserved(misses[k].entry_idx);
+                                }
+                            }
+                        }
+                        if (!backed.empty()) {
+                            bool all_pinned = true;
+                            for (const Backed& bk : backed) all_pinned = all_pinned && bk.pinned;
+                            src.begin_lend_backup(all_pinned);
+                            for (const Backed& bk : backed) src.register_lend_backup(bk.l, bk.ex, bk.ptr);
+                            if (trace)
+                                std::fprintf(stderr, "strata trace: backed up %zu/%zu lent slots (%.2f GiB, %.2f GiB new D2H, %s) in %.1f ms\n",
+                                             backed.size(), p.lent.size(), (double) backed_bytes / 1073741824.0,
+                                             (double) copied_bytes / 1073741824.0,
+                                             all_pinned ? "pinned" : "pageable",
+                                             std::chrono::duration<double, std::milli>(Clock::now() - t_bk).count());
                         }
                     }
                 }

@@ -283,6 +283,66 @@ __global__ void control_kernel(float* cur, int cs_, const float* msg, int ms, co
     c = c - f * c + g * msg[t * ms + i];
 }
 
+__global__ void norm_cat_pair_kernel(const float* __restrict__ x, int xs, const float* __restrict__ msg, int ms,
+                                     float* __restrict__ cat, int n, float eps) {
+    __shared__ float part[32];
+    const int t = (int) blockIdx.x, side = (int) blockIdx.y;
+    const float* xr = side == 0 ? (x + (size_t) t * xs) : (msg + (size_t) t * ms);
+    float* yr = cat + (size_t) t * (2 * n) + (size_t) side * n;
+    float ss = 0.f;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) ss += xr[i] * xr[i];
+    ss = block_sum(ss, part);
+    const float r = 1.0f / sqrtf(ss / float(n) + eps);
+    for (int i = threadIdx.x; i < n; i += blockDim.x) yr[i] = xr[i] * r;
+}
+
+__global__ void control_apply_norm_kernel(const float* __restrict__ cur, int cs_, const float* __restrict__ msg, int ms,
+                                          const float* __restrict__ gain, const float* __restrict__ forget,
+                                          const float* __restrict__ norm_w, float* __restrict__ out, int os, int n,
+                                          float eps) {
+    __shared__ float part[32];
+    const int t = (int) blockIdx.x;
+    const float* cr = cur + (size_t) t * cs_;
+    const float* mr = msg + (size_t) t * ms;
+    const float* gr = gain + (size_t) t * n;
+    const float* fr = forget + (size_t) t * n;
+    float* yr = out + (size_t) t * os;
+    if (n <= kMixNormHeld * (int) blockDim.x) {
+        float cv[kMixNormHeld];
+        float ss = 0.f;
+#pragma unroll
+        for (int h = 0; h < kMixNormHeld; ++h) {
+            const int i = threadIdx.x + h * (int) blockDim.x;
+            if (i < n) {
+                const float c0 = cr[i];
+                const float g = tanhf(gr[i]), f = tanhf(fr[i]);
+                const float c = c0 - f * c0 + g * mr[i];
+                cv[h] = c;
+                ss += c * c;
+            }
+        }
+        ss = block_sum(ss, part);
+        const float r = 1.0f / sqrtf(ss / float(n) + eps);
+#pragma unroll
+        for (int h = 0; h < kMixNormHeld; ++h) {
+            const int i = threadIdx.x + h * (int) blockDim.x;
+            if (i < n) yr[i] = norm_w ? cv[h] * r * norm_w[i] : cv[h] * r;
+        }
+    } else {
+        float ss = 0.f;
+        for (int i = threadIdx.x; i < n; i += blockDim.x) {
+            const float c0 = cr[i];
+            const float g = tanhf(gr[i]), f = tanhf(fr[i]);
+            const float c = c0 - f * c0 + g * mr[i];
+            yr[i] = c;
+            ss += c * c;
+        }
+        ss = block_sum(ss, part);
+        const float r = 1.0f / sqrtf(ss / float(n) + eps);
+        for (int i = threadIdx.x; i < n; i += blockDim.x) yr[i] = norm_w ? yr[i] * r * norm_w[i] : yr[i] * r;
+    }
+}
+
 // Fused norm(cur) | norm(msg) + BF16 ctrl_down matvec for up to 3 controllers and COLS (1..8) rows.
 // Reads each BF16 down weight ONCE across all COLS rows in registers.
 template <int COLS>
@@ -441,6 +501,67 @@ __global__ void conv_add_kernel(const float* __restrict__ x, int ch, const float
         if (save) save[c] = cur[c];
         cur[c] = y;
     }
+}
+
+constexpr int kConvTile = 16;
+
+// 2D-parallel multi-token post-attention / post-FFN conv + residual stream update (read-only x and hist; zero race).
+__global__ void conv_add_batch_kernel(const float* __restrict__ x, int ch, const float* __restrict__ w,
+                                      const float* __restrict__ hist, int hs, int nc, int rows, float sc,
+                                      float* __restrict__ cur, int cur_stride, float* __restrict__ save,
+                                      int save_stride, int mode) {
+    const int c = (int) blockIdx.x * (int) blockDim.x + (int) threadIdx.x;
+    if (c >= ch) return;
+    const int t0 = (int) blockIdx.y * kConvTile;
+    const int t1 = min(rows, t0 + kConvTile);
+    float win[kNcMax], wk[kNcMax];
+#pragma unroll
+    for (int k = 0; k < kNcMax; ++k) {
+        wk[k] = k < nc ? w[(size_t) c * nc + k] : 0.f;
+        if (k < nc - 1) {
+            const int st = t0 - (nc - 1) + k;
+            win[k] = st < 0 ? hist[(size_t) (nc - 1 + st) * hs + c] : x[(size_t) st * ch + c];
+        } else {
+            win[k] = 0.f;
+        }
+    }
+    for (int t = t0; t < t1; ++t) {
+        const float xv = x[(size_t) t * ch + c];
+        float o = 0.f;
+#pragma unroll
+        for (int k = 0; k < kNcMax; ++k)
+            if (k < nc - 1) o += win[k] * wk[k];
+        o += xv * wk[nc - 1];
+        const float y = (xv + o) * sc;
+#pragma unroll
+        for (int k = 0; k + 1 < kNcMax; ++k)
+            if (k < nc - 2) win[k] = win[k + 1];
+        if (nc >= 2) win[nc - 2] = xv;
+        const size_t cidx = (size_t) t * cur_stride + c;
+        if (mode == 0) {
+            cur[cidx] += y;
+        } else {
+            if (save) save[(size_t) t * save_stride + c] = cur[cidx];
+            cur[cidx] = y;
+        }
+    }
+}
+
+__global__ void conv_hist_update_kernel(const float* __restrict__ x, int ch, float* __restrict__ hist, int hs, int nc,
+                                        int rows) {
+    const int c = (int) blockIdx.x * (int) blockDim.x + (int) threadIdx.x;
+    if (c >= ch) return;
+    float nw[kNcMax];
+#pragma unroll
+    for (int k = 0; k < kNcMax; ++k) {
+        if (k < nc - 1) {
+            const int st = rows - (nc - 1) + k;
+            nw[k] = st < 0 ? hist[(size_t) (nc - 1 + st) * hs + c] : x[(size_t) st * ch + c];
+        }
+    }
+#pragma unroll
+    for (int k = 0; k < kNcMax; ++k)
+        if (k < nc - 1) hist[(size_t) k * hs + c] = nw[k];
 }
 
 // A warp a vector.
@@ -609,6 +730,109 @@ __global__ void qkv_post_kernel(QkvPost p, float ksc, float vsc) {
     const float ss = block_sum(a * a, part);
     const float f = fminf(fmaxf(p.rel_thr / (sqrtf(ss) + 1e-6f), 0.f), 1.f);
     if (i < p.n_rel) ptr[i] = (a * f) * tau;
+}
+
+// 2D-parallel batched QKV post-projection kernel (rows > 1, CUDA):
+// blockIdx.x = head slot (Q, K, V, R), blockIdx.y = token t in [0, rows).
+// Reads p.k, p.v, p.k_hist, p.v_hist strictly read-only (zero race); followed by qkv_hist_update_kernel.
+template <int KF, int VF>
+__global__ void qkv_post_batch_kernel(QkvPost p, float ksc, float vsc) {
+    __shared__ float part[32];
+    __shared__ float sh[128];
+    const int t = (int) blockIdx.y;
+    const long long pos = p.at ? p.at[2 * t] : (long long) p.pos0 + t;
+    const float tau = p.full ? (1.f + p.log_alpha * logf(fmaxf(1.f, (float) (pos + 1) / p.log_floor))) : 1.f;
+    const int i = (int) threadIdx.x;
+    int b = (int) blockIdx.x;
+    if (b < p.heads) {   // Q clip (+ optional tau)
+        float* ptr = p.q + ((size_t) t * p.heads + b) * p.dim;
+        const float* sc = p.q_clip ? p.q_clip + (size_t) b * p.dim : nullptr;
+        const float a = i < p.dim ? (sc ? ptr[i] * sc[i] : ptr[i]) : 0.f;
+        const float ss = block_sum(a * a, part);
+        const float f = fminf(fmaxf(p.qk_thr / (sqrtf(ss) + 1e-6f), 0.f), 1.f);
+        if (i < p.dim) ptr[i] = (a * f) * tau;
+        return;
+    }
+    b -= p.heads;
+    if (b < 2 * p.kv_heads) {   // K or V: conv -> clip/rms -> store (k/v buffers stay unmodified for neighbor taps)
+        const bool is_v = b >= p.kv_heads;
+        const int h = is_v ? b - p.kv_heads : b;
+        const int ch = p.kv_heads * p.dim;
+        const float* vec = is_v ? p.v : p.k;
+        const float* hist = is_v ? p.v_hist : p.k_hist;
+        const float* cw = is_v ? p.v_conv : p.k_conv;
+        const float* dyn = is_v ? p.dv : p.dk;
+        const float sc = is_v ? vsc : ksc;
+        float y = 0.f;
+        if (i < p.dim) {
+            const int c = h * p.dim + i;
+            const float cur = vec[(size_t) t * ch + c];
+            float win[kNcMax];
+#pragma unroll
+            for (int k = 0; k < kNcMax; ++k) {
+                if (k < p.nc - 1) {
+                    const int st = t - (p.nc - 1) + k;
+                    win[k] = st < 0 ? hist[(size_t) (p.nc - 1 + st) * p.hist_stride + c] : vec[(size_t) st * ch + c];
+                } else {
+                    win[k] = 0.f;
+                }
+            }
+            float o = 0.f;
+#pragma unroll
+            for (int k = 0; k < kNcMax; ++k)
+                if (k < p.nc - 1) o += win[k] * cw[(size_t) c * p.nc + k];
+            o += cur * cw[(size_t) c * p.nc + p.nc - 1];
+            if (dyn) {
+                const float* dt = dyn + ((size_t) t * p.kv_heads + h) * p.nc;
+                o += dt[0] * cur;
+#pragma unroll
+                for (int l = 1; l < kNcMax; ++l)
+                    if (l < p.nc) o += dt[l] * win[p.nc - 1 - l];
+            }
+            y = (cur + o) * sc;
+        }
+        const float ss = block_sum(y * y, part);
+        const float f = is_v ? (1.0f / sqrtf(ss / (float) p.dim + p.rms_eps))
+                             : fminf(fmaxf(p.qk_thr / (sqrtf(ss) + 1e-6f), 0.f), 1.f);
+        const float outv = y * f;
+        if (i < p.dim) sh[i] = outv;
+        __syncthreads();
+        if (p.ring > 0 && !p.at && t + p.ring < p.rows) return;
+        const long long row = p.ring > 0 ? pos % p.ring : pos;
+        const int nb = ch >> 5;
+        if (is_v) qkv_store_side<VF>(sh, i, p.dim, h, ch, nb, row, p.v_code, p.v_scale);
+        else qkv_store_side<KF>(sh, i, p.dim, h, ch, nb, row, p.k_code, p.k_scale);
+        return;
+    }
+    b -= 2 * p.kv_heads;   // R clip (+ optional tau)
+    float* ptr = p.rr + ((size_t) t * p.heads + b) * p.n_rel;
+    const float* sc = p.rel_clip ? p.rel_clip + (size_t) b * p.n_rel : nullptr;
+    const float a = i < p.n_rel ? (sc ? ptr[i] * sc[i] : ptr[i]) : 0.f;
+    const float ss = block_sum(a * a, part);
+    const float f = fminf(fmaxf(p.rel_thr / (sqrtf(ss) + 1e-6f), 0.f), 1.f);
+    if (i < p.n_rel) ptr[i] = (a * f) * tau;
+}
+
+__global__ void qkv_hist_update_kernel(const float* __restrict__ k, const float* __restrict__ v, int ch,
+                                       float* __restrict__ kh, float* __restrict__ vh, int hs, int nc, int rows) {
+    const int c = (int) blockIdx.x * (int) blockDim.x + (int) threadIdx.x;
+    if (c >= ch) return;
+    float nk[kNcMax], nv[kNcMax];
+#pragma unroll
+    for (int j = 0; j < kNcMax; ++j) {
+        if (j < nc - 1) {
+            const int st = rows - (nc - 1) + j;
+            nk[j] = st < 0 ? kh[(size_t) (nc - 1 + st) * hs + c] : k[(size_t) st * ch + c];
+            nv[j] = st < 0 ? vh[(size_t) (nc - 1 + st) * hs + c] : v[(size_t) st * ch + c];
+        }
+    }
+#pragma unroll
+    for (int j = 0; j < kNcMax; ++j) {
+        if (j < nc - 1) {
+            kh[(size_t) j * hs + c] = nk[j];
+            vh[(size_t) j * hs + c] = nv[j];
+        }
+    }
 }
 #endif
 
@@ -1338,6 +1562,22 @@ void control_apply(float* cur, int cur_stride, const float* msg, int msg_stride,
     check("control");
 }
 
+void norm_cat_pair(const float* x, int x_stride, const float* msg, int msg_stride, float* cat, int n, int rows,
+                   float eps, void* stream) {
+    if (rows <= 0) return;
+    norm_cat_pair_kernel<<<dim3((unsigned) rows, 2u), 256, 0, cs(stream)>>>(x, x_stride, msg, msg_stride, cat, n, eps);
+    check("norm_cat_pair");
+}
+
+void control_apply_norm(const float* cur, int cur_stride, const float* msg, int msg_stride, const float* gain,
+                        const float* forget, const float* norm_w, float* out, int out_stride, int n, int rows,
+                        float eps, void* stream) {
+    if (rows <= 0) return;
+    control_apply_norm_kernel<<<(unsigned) rows, 256, 0, cs(stream)>>>(cur, cur_stride, msg, msg_stride, gain, forget,
+                                                                       norm_w, out, out_stride, n, eps);
+    check("control_apply_norm");
+}
+
 void ctrl_down_bf16(const CtrlDownSet& d, int n_embd, int rank, int rows, void* stream) {
     if (rows <= 0 || d.count <= 0) return;
     if (d.count > 3) throw std::logic_error("inkling2 ctrl_down_bf16: count > 3");
@@ -1400,6 +1640,24 @@ void conv_add(const float* x, int ch, const float* w, float* hist, int hist_stri
     check("conv_add");
 }
 
+void conv_add_rows(const float* x, int ch, const float* w, float* hist, int hist_stride, int nc, float* cur,
+                   int cur_stride, float* save, int save_stride, int mode, int rows, void* stream) {
+    if (rows <= 0) return;
+    if (rows == 1) {
+        conv_add(x, ch, w, hist, hist_stride, nc, cur, cur_stride, save, save_stride, mode, stream);
+        return;
+    }
+    if (nc < 1 || nc > kNcMax) throw std::logic_error("inkling2 conv_add_rows: bad nc");
+    const float sc = 1.f / sqrtf((float) (nc + 1));
+    const dim3 grid(blocks_for((size_t) ch, 128), blocks_for((size_t) rows, kConvTile));
+    conv_add_batch_kernel<<<grid, 128, 0, cs(stream)>>>(x, ch, w, hist, hist_stride, nc, rows, sc, cur, cur_stride,
+                                                        save, save_stride, mode);
+    if (nc > 1)
+        conv_hist_update_kernel<<<blocks_for((size_t) ch, 256), 256, 0, cs(stream)>>>(x, ch, hist, hist_stride, nc,
+                                                                                      rows);
+    check("conv_add_rows");
+}
+
 void clip(float* x, int dim, int heads, int rows, const float* scale, float thr, void* stream) {
     if (rows <= 0) return;
     clip_kernel<<<(unsigned) rows * heads, 32, 0, cs(stream)>>>(x, dim, heads, scale, thr);
@@ -1436,28 +1694,37 @@ void copy_rows(const float* x, int x_stride, float* y, int y_stride, int n, int 
 
 void qkv_post(const QkvPost& p, void* stream) {
     const int kvd = p.kv_heads * p.dim;
+    const int rows = p.rows > 0 ? p.rows : 1;
     auto run_apart = [&] {
-        conv(p.k, kvd, p.k_conv, p.dk, p.kv_heads, p.k_hist, p.hist_stride, p.nc, 1, stream);
-        conv(p.v, kvd, p.v_conv, p.dv, p.kv_heads, p.v_hist, p.hist_stride, p.nc, 1, stream);
-        clip(p.q, p.dim, p.heads, 1, p.q_clip, p.qk_thr, stream);
-        clip(p.k, p.dim, p.kv_heads, 1, nullptr, p.qk_thr, stream);
-        norm_rows(p.v, p.dim, nullptr, p.v, p.dim, p.dim, p.kv_heads, p.rms_eps, stream);
-        clip(p.rr, p.n_rel, p.heads, 1, p.rel_clip, p.rel_thr, stream);
+        conv(p.k, kvd, p.k_conv, p.dk, p.kv_heads, p.k_hist, p.hist_stride, p.nc, rows, stream);
+        conv(p.v, kvd, p.v_conv, p.dv, p.kv_heads, p.v_hist, p.hist_stride, p.nc, rows, stream);
+        clip(p.q, p.dim, p.heads, rows, p.q_clip, p.qk_thr, stream);
+        clip(p.k, p.dim, p.kv_heads, rows, nullptr, p.qk_thr, stream);
+        norm_rows(p.v, p.dim, nullptr, p.v, p.dim, p.dim, rows * p.kv_heads, p.rms_eps, stream);
+        clip(p.rr, p.n_rel, p.heads, rows, p.rel_clip, p.rel_thr, stream);
         if (p.full) {
-            tau_scale(p.q, p.heads * p.dim, 1, p.pos0, p.log_floor, p.log_alpha, stream, p.at);
-            tau_scale(p.rr, p.heads * p.n_rel, 1, p.pos0, p.log_floor, p.log_alpha, stream, p.at);
+            tau_scale(p.q, p.heads * p.dim, rows, p.pos0, p.log_floor, p.log_alpha, stream, p.at);
+            tau_scale(p.rr, p.heads * p.n_rel, rows, p.pos0, p.log_floor, p.log_alpha, stream, p.at);
         }
         auto st = [&](const float* x, void* code, uint16_t* scale, int fmt) {
-            const int64_t dst_pos = p.ring > 0 ? p.pos0 % p.ring : p.pos0;
-            if (fmt == kQ8) {
-                if (p.at) strata::poly::store_q8_at(x, (int8_t*) code, scale, kvd, p.at, 1, p.ring, stream);
-                else strata::poly::store_q8(x, (int8_t*) code, scale, kvd, dst_pos, 1, stream);
-            } else if (fmt == kQ4) {
-                if (p.at) strata::poly::store_q4_at(x, (uint8_t*) code, scale, kvd, p.at, 1, p.ring, stream);
-                else strata::poly::store_q4(x, (uint8_t*) code, scale, kvd, dst_pos, 1, stream);
+            auto put = [&](const float* xp, int64_t dst_pos, int cnt) {
+                if (fmt == kQ8) {
+                    if (p.at) strata::poly::store_q8_at(xp, (int8_t*) code, scale, kvd, p.at, cnt, p.ring, stream);
+                    else strata::poly::store_q8(xp, (int8_t*) code, scale, kvd, dst_pos, cnt, stream);
+                } else if (fmt == kQ4) {
+                    if (p.at) strata::poly::store_q4_at(xp, (uint8_t*) code, scale, kvd, p.at, cnt, p.ring, stream);
+                    else strata::poly::store_q4(xp, (uint8_t*) code, scale, kvd, dst_pos, cnt, stream);
+                } else {
+                    if (p.at) strata::poly::store_f16_at(xp, (uint16_t*) code, kvd, p.at, cnt, p.ring, stream);
+                    else strata::poly::store_f16(xp, (uint16_t*) code, kvd, dst_pos, cnt, stream);
+                }
+            };
+            if (p.ring > 0 && !p.at) {
+                const int r0 = (int) (p.pos0 % p.ring), head = std::min(rows, p.ring - r0);
+                put(x, r0, head);
+                if (head < rows) put(x + (size_t) head * kvd, 0, rows - head);
             } else {
-                if (p.at) strata::poly::store_f16_at(x, (uint16_t*) code, kvd, p.at, 1, p.ring, stream);
-                else strata::poly::store_f16(x, (uint16_t*) code, kvd, dst_pos, 1, stream);
+                put(x, p.pos0, rows);
             }
         };
         st(p.k, p.k_code, p.k_scale, p.kfmt);
@@ -1466,20 +1733,34 @@ void qkv_post(const QkvPost& p, void* stream) {
 #if defined(__HIPCC__)
     run_apart();
 #else
-    if (p.dim > 128 || p.n_rel > 128 || p.nc < 1 || p.nc > kNcMax) {
+    if (p.dim > 128 || p.n_rel > 128 || p.nc < 1 || p.nc > kNcMax || rows > 65535) {
         run_apart();
         return;
     }
     const float ksc = 1.f / sqrtf((float) ((p.dk ? 2 : 1) * p.nc + 1));
     const float vsc = 1.f / sqrtf((float) ((p.dv ? 2 : 1) * p.nc + 1));
-    const unsigned grid = (unsigned) (2 * p.heads + 2 * p.kv_heads);
     const int key = p.kfmt * 3 + p.vfmt;
-    switch (key) {
-        case kF16 * 3 + kF16: qkv_post_kernel<kF16, kF16><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
-        case kQ8 * 3 + kQ8: qkv_post_kernel<kQ8, kQ8><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
-        case kQ4 * 3 + kQ4: qkv_post_kernel<kQ4, kQ4><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
-        case kQ8 * 3 + kQ4: qkv_post_kernel<kQ8, kQ4><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
-        default: run_apart(); return;
+    if (rows == 1) {
+        const unsigned grid = (unsigned) (2 * p.heads + 2 * p.kv_heads);
+        switch (key) {
+            case kF16 * 3 + kF16: qkv_post_kernel<kF16, kF16><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            case kQ8 * 3 + kQ8: qkv_post_kernel<kQ8, kQ8><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            case kQ4 * 3 + kQ4: qkv_post_kernel<kQ4, kQ4><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            case kQ8 * 3 + kQ4: qkv_post_kernel<kQ8, kQ4><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            default: run_apart(); return;
+        }
+    } else {
+        const dim3 grid((unsigned) (2 * p.heads + 2 * p.kv_heads), (unsigned) rows);
+        switch (key) {
+            case kF16 * 3 + kF16: qkv_post_batch_kernel<kF16, kF16><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            case kQ8 * 3 + kQ8: qkv_post_batch_kernel<kQ8, kQ8><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            case kQ4 * 3 + kQ4: qkv_post_batch_kernel<kQ4, kQ4><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            case kQ8 * 3 + kQ4: qkv_post_batch_kernel<kQ8, kQ4><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
+            default: run_apart(); return;
+        }
+        if (p.nc > 1)
+            qkv_hist_update_kernel<<<blocks_for((size_t) kvd, 256), 256, 0, cs(stream)>>>(
+                p.k, p.v, kvd, p.k_hist, p.v_hist, p.hist_stride, p.nc, rows);
     }
     check("qkv_post");
 #endif

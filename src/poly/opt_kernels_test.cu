@@ -11,8 +11,11 @@
 #include "inkling2_kernels.hpp"
 #include "cpu_experts.hpp"
 #include "strata/core/expert_source.hpp"
+#include "strata/kernels/iq_kernels.hpp"
 #include "strata/kernels/native_mmvq.hpp"
 #include "strata/poly/kernels.hpp"
+
+#include "ggml.h"
 
 #include <cuda_runtime.h>
 
@@ -629,6 +632,311 @@ void test_commit_clamp() {
     if (!ok) ++g_fail;
 }
 
+// 8. IQ1_S (ggml_type 19): native_mmvq, native_mmvq_slots (staged lanes vs plain), iq_dequant_f32 vs ggml CPU
+void test_iq1_s(cudaStream_t st, std::mt19937& rng) {
+    const int n_in = 2304, n_out = 256, ncols = 4;   // Inkling 2 Mini n_embd=2304 (9 superblocks of 256)
+    const size_t rb = kernels::iq_row_bytes(19, n_in);
+    const size_t expected_rb = (size_t) (n_in / 256) * 50;
+    bool ok_meta = kernels::native_mmvq_supported(19) && kernels::iq_supported(19) &&
+                   kernels::native_mmvq_ids_supported(19) && rb == expected_rb &&
+                   kernels::native_mmvq_weight_bytes(19, n_in, n_out) == rb * n_out;
+
+    std::uniform_int_distribution<int> ub(0, 255);
+    std::normal_distribution<float> nd(0.f, 0.5f);
+    std::vector<uint8_t> hw(rb * n_out);
+    for (auto& b : hw) b = (uint8_t) ub(rng);
+    for (size_t b = 0; b < hw.size() / 50; ++b) { hw[b * 50 + 0] = 0x00; hw[b * 50 + 1] = (uint8_t) (0x30 + (b & 7)); }
+    std::vector<float> hx((size_t) ncols * n_in);
+    for (float& v : hx) v = nd(rng);
+
+    // Host reference via ggml_get_type_traits(GGML_TYPE_IQ1_S)->to_float
+    const ggml_type_traits* tr = ggml_get_type_traits(GGML_TYPE_IQ1_S);
+    std::vector<float> wf((size_t) n_out * n_in);
+    for (int r = 0; r < n_out; ++r) tr->to_float(hw.data() + (size_t) r * rb, wf.data() + (size_t) r * n_in, n_in);
+    std::vector<float> xr(hx.size());
+    for (size_t b = 0; b < hx.size(); b += 32) {
+        float amax = 0.f;
+        for (size_t i = b; i < b + 32; ++i) amax = std::max(amax, std::fabs(hx[i]));
+        for (size_t i = b; i < b + 32; ++i) xr[i] = amax == 0.f ? 0.f : std::round(hx[i] * (127.f / amax)) * (amax / 127.f);
+    }
+    std::vector<float> ref((size_t) ncols * n_out, 0.f);
+    for (int c = 0; c < ncols; ++c)
+        for (int r = 0; r < n_out; ++r) {
+            double s = 0.0;
+            for (int k = 0; k < n_in; ++k) s += (double) wf[(size_t) r * n_in + k] * xr[(size_t) c * n_in + k];
+            const uint8_t* rowp = hw.data() + (size_t) r * rb;
+            for (int kb = 0; kb < n_in / 256; ++kb) {
+                const uint8_t* bp = rowp + (size_t) kb * 50;
+                const uint16_t dh = (uint16_t) bp[0] | ((uint16_t) bp[1] << 8);
+                const double d = (double) ggml_fp16_to_fp32(dh);
+                for (int sb = 0; sb < 8; ++sb) {
+                    const uint16_t qh = (uint16_t) bp[34 + 2 * sb] | ((uint16_t) bp[35 + 2 * sb] << 8);
+                    const double d1q = d * (double) (2 * ((qh >> 12) & 7) + 1);
+                    const double delta = (qh & 0x8000u) ? (-1.0 - 0.125) : (-1.0 + 0.125);
+                    double sx = 0.0, sxr = 0.0;
+                    for (int j = 0; j < 32; ++j) {
+                        const size_t idx = (size_t) c * n_in + (size_t) kb * 256 + (size_t) sb * 32 + j;
+                        sx += (double) hx[idx];
+                        sxr += (double) xr[idx];
+                    }
+                    s += d1q * delta * (sx - sxr);
+                }
+            }
+            ref[(size_t) c * n_out + r] = (float) s;
+        }
+
+    uint8_t* dw = d_upload(hw);
+    float* dx = d_upload(hx);
+    void* dq = nullptr;
+    float *y_old = nullptr, *y_new = nullptr, *y_s0 = nullptr, *y_s1 = nullptr, *dwf = nullptr;
+    cudaMalloc(&dq, kernels::native_q8_1_bytes(n_in, ncols));
+    cudaMalloc(&y_old, (size_t) ncols * n_out * 4);
+    cudaMalloc(&y_new, (size_t) ncols * n_out * 4);
+    cudaMalloc(&y_s0, (size_t) 2 * n_out * 4);
+    cudaMalloc(&y_s1, (size_t) 2 * n_out * 4);
+    cudaMalloc(&dwf, (size_t) n_out * n_in * 4);
+
+    kernels::iq_dequant_f32(19, dw, (int64_t) n_out * n_in, dwf, st);
+    kernels::native_quantize_q8_1(dx, dq, n_in, ncols, st);
+    const bool prev_old = kernels::iq_old_kernels();
+    kernels::iq_set_old_kernels(true);
+    kernels::native_mmvq(19, dw, dq, y_old, n_in, n_out, ncols, st);
+    kernels::iq_set_old_kernels(false);
+    kernels::native_mmvq(19, dw, dq, y_new, n_in, n_out, ncols, st);
+
+    const size_t qrow = kernels::native_q8_1_bytes(n_in);
+    kernels::MmvqSlots s0{}, s1{};
+    s0.lanes = false; s1.lanes = true;
+    for (int i = 0; i < 2; ++i) {
+        s0.w[i] = s1.w[i] = dw;
+        s0.x[i] = s1.x[i] = (uint8_t*) dq + (size_t) i * qrow;
+        s0.y[i] = y_s0 + (size_t) i * n_out;
+        s1.y[i] = y_s1 + (size_t) i * n_out;
+    }
+    const bool slots_ok = kernels::native_mmvq_slots(19, s0, 2, n_in, n_out, st) &&
+                          kernels::native_mmvq_slots(19, s1, 2, n_in, n_out, st);
+    kernels::iq_set_old_kernels(prev_old);
+    cudaStreamSynchronize(st);
+
+    const auto hwf = d_read(dwf, wf.size());
+    const float dq_diff = max_abs_diff(hwf, wf);
+    const auto ho = d_read(y_old, (size_t) ncols * n_out);
+    const auto hn = d_read(y_new, (size_t) ncols * n_out);
+    const auto hs0 = d_read(y_s0, (size_t) 2 * n_out);
+    const auto hs1 = d_read(y_s1, (size_t) 2 * n_out);
+
+    const bool ok_split = (ho == hn);
+    const bool ok_slots = slots_ok && (hs0 == hs1) &&
+                          std::equal(hs0.begin(), hs0.end(), ho.begin());
+    float big = 0.f, worst = 0.f;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        big = std::max(big, std::fabs(ref[i]));
+        worst = std::max(worst, std::fabs(hn[i] - ref[i]));
+    }
+    const float rel = big > 0.f ? worst / big : 1.f;
+    const bool ok = ok_meta && (dq_diff <= 1e-6f) && ok_split && ok_slots && (rel < 4e-3f);
+    std::printf("%s iq1_s: meta=%d dq_diff=%.2e split=%s slots=%s host_rel=%.2e\n",
+                ok ? "ok  " : "FAIL", (int) ok_meta, dq_diff,
+                ok_split ? "exact" : "DIFF", ok_slots ? "exact" : "DIFF", rel);
+    if (!ok) ++g_fail;
+
+    cudaFree(dw); cudaFree(dx); cudaFree(dq); cudaFree(y_old); cudaFree(y_new);
+    cudaFree(y_s0); cudaFree(y_s1); cudaFree(dwf);
+}
+
+// 9. Batched Inkling prefill fused kernels: conv_add_rows, qkv_post (rows > 1), norm_cat_pair,
+//    control_apply_norm, and gather_rows_bf16 vs unfused references.
+void test_ink_prefill_fused(cudaStream_t st, std::mt19937& rng) {
+    std::normal_distribution<float> nd(0.f, 0.5f);
+    bool ok_conv = true, ok_qkv = true, ok_ctrl = true, ok_gbf = true;
+
+    // 9a. conv_add_rows vs conv + add_rows / copy_rows across rows=1,2,3,7,65 and mode=0,1
+    const int ch = 384, cur_stride = 512, hs = 448, nc = 4;
+    std::vector<float> hw_c((size_t) ch * nc);
+    for (float& v : hw_c) v = nd(rng);
+    float* dw_c = d_upload(hw_c);
+    for (int mode : {0, 1}) {
+        for (int rows : {1, 2, 3, 7, 65}) {
+            std::vector<float> hx((size_t) rows * ch), hcur((size_t) rows * cur_stride);
+            std::vector<float> hsave((size_t) rows * cur_stride, 0.f), hhist((size_t) (nc - 1) * hs);
+            for (float& v : hx) v = nd(rng);
+            for (float& v : hcur) v = nd(rng);
+            for (float& v : hhist) v = nd(rng);
+            float *dx1 = d_upload(hx), *dx2 = d_upload(hx);
+            float *dc1 = d_upload(hcur), *dc2 = d_upload(hcur);
+            float *ds1 = d_upload(hsave), *ds2 = d_upload(hsave);
+            float *dh1 = d_upload(hhist), *dh2 = d_upload(hhist);
+
+            ink::conv(dx1, ch, dw_c, nullptr, 1, dh1, hs, nc, rows, st);
+            if (mode == 0) {
+                ink::add_rows(dc1, cur_stride, dx1, ch, rows, st);
+            } else {
+                ink::copy_rows(dc1, cur_stride, ds1, cur_stride, ch, rows, st);
+                ink::copy_rows(dx1, ch, dc1, cur_stride, ch, rows, st);
+            }
+            ink::conv_add_rows(dx2, ch, dw_c, dh2, hs, nc, dc2, cur_stride, mode ? ds2 : nullptr, cur_stride, mode,
+                               rows, st);
+            cudaStreamSynchronize(st);
+            const float dc = max_abs_diff(d_read(dc1, hcur.size()), d_read(dc2, hcur.size()));
+            const float ds = max_abs_diff(d_read(ds1, hsave.size()), d_read(ds2, hsave.size()));
+            const float dh = max_abs_diff(d_read(dh1, hhist.size()), d_read(dh2, hhist.size()));
+            if (dc > 1e-6f || ds > 1e-6f || dh > 0.f) {
+                std::printf("FAIL conv_add_rows mode=%d rows=%d dc=%.2e ds=%.2e dh=%.2e\n", mode, rows, dc, ds, dh);
+                ok_conv = false;
+            }
+            cudaFree(dx1); cudaFree(dx2); cudaFree(dc1); cudaFree(dc2);
+            cudaFree(ds1); cudaFree(ds2); cudaFree(dh1); cudaFree(dh2);
+        }
+    }
+    cudaFree(dw_c);
+
+    // 9b. qkv_post batched (rows=2,3,37) for SWA+ring (kQ8/kQ8) and Full+dyn (kF16/kF16, kQ8/kQ4)
+    const int H = 6, KV = 2, D = 128, NR = 16, kvd = KV * D, qd = H * D, qhs = 2 * kvd;
+    for (int cfg = 0; cfg < 2; ++cfg) {
+        const bool full = (cfg == 1);
+        const int ring = full ? 0 : 32;
+        const int kfmt = full ? ink::kQ8 : ink::kQ8;
+        const int vfmt = full ? ink::kQ4 : ink::kQ8;
+        const int64_t pos0 = full ? 9000 : 25;   // crosses ring=32 wrap for rows=37 and tests tau > 1 for full
+        const int cap = full ? 9100 : ring;
+        for (int rows : {2, 3, 37}) {
+            std::vector<float> hq((size_t) rows * qd), hk((size_t) rows * kvd), hv((size_t) rows * kvd),
+                hr((size_t) rows * H * NR), hkc((size_t) kvd * nc), hvc((size_t) kvd * nc),
+                hdk((size_t) rows * KV * nc), hdv((size_t) rows * KV * nc),
+                hqc((size_t) H * D), hrc((size_t) H * NR), hhi((size_t) (nc - 1) * qhs);
+            for (auto* v : {&hq, &hk, &hv, &hr, &hkc, &hvc, &hdk, &hdv, &hqc, &hrc, &hhi})
+                for (float& x : *v) x = nd(rng);
+            float *dq1 = d_upload(hq), *dq2 = d_upload(hq);
+            float *dk1 = d_upload(hk), *dk2 = d_upload(hk);
+            float *dv1 = d_upload(hv), *dv2 = d_upload(hv);
+            float *dr1 = d_upload(hr), *dr2 = d_upload(hr);
+            float *dkc = d_upload(hkc), *dvc = d_upload(hvc);
+            float *ddk = d_upload(hdk), *ddv = d_upload(hdv);
+            float *dqc = d_upload(hqc), *drc = d_upload(hrc);
+            float *dhi1 = d_upload(hhi), *dhi2 = d_upload(hhi);
+
+            const size_t kc_b = (size_t) cap * (size_t) kvd;
+            const size_t vc_b = (size_t) cap * (size_t) (vfmt == ink::kQ4 ? kvd / 2 : kvd);
+            const size_t sc_n = (size_t) cap * (size_t) (kvd / 32);
+            void *kc1 = nullptr, *kc2 = nullptr, *vc1 = nullptr, *vc2 = nullptr;
+            uint16_t *ks1 = nullptr, *ks2 = nullptr, *vs1 = nullptr, *vs2 = nullptr;
+            cudaMalloc(&kc1, kc_b); cudaMalloc(&kc2, kc_b);
+            cudaMalloc(&vc1, vc_b); cudaMalloc(&vc2, vc_b);
+            cudaMalloc(&ks1, sc_n * 2); cudaMalloc(&ks2, sc_n * 2);
+            cudaMalloc(&vs1, sc_n * 2); cudaMalloc(&vs2, sc_n * 2);
+            cudaMemset(kc1, 0, kc_b); cudaMemset(kc2, 0, kc_b);
+            cudaMemset(vc1, 0, vc_b); cudaMemset(vc2, 0, vc_b);
+            cudaMemset(ks1, 0, sc_n * 2); cudaMemset(ks2, 0, sc_n * 2);
+            cudaMemset(vs1, 0, sc_n * 2); cudaMemset(vs2, 0, sc_n * 2);
+
+            // Reference: separate launches
+            ink::conv(dk1, kvd, dkc, full ? ddk : nullptr, KV, dhi1, qhs, nc, rows, st);
+            ink::conv(dv1, kvd, dvc, full ? ddv : nullptr, KV, dhi1 + kvd, qhs, nc, rows, st);
+            ink::clip(dq1, D, H, rows, dqc, 22.6f, st);
+            ink::clip(dk1, D, KV, rows, nullptr, 22.6f, st);
+            ink::norm_rows(dv1, D, nullptr, dv1, D, D, rows * KV, 1e-6f, st);
+            ink::clip(dr1, NR, H, rows, drc, 8.0f, st);
+            if (full) {
+                ink::tau_scale(dq1, qd, rows, pos0, 8192.f, 0.1f, st);
+                ink::tau_scale(dr1, H * NR, rows, pos0, 8192.f, 0.1f, st);
+            }
+            auto put_ref = [&](const float* x, void* c, uint16_t* s, int fmt) {
+                if (ring > 0) {
+                    const int r0 = (int) (pos0 % ring), head = std::min(rows, ring - r0);
+                    if (fmt == ink::kQ8) { store_q8(x, (int8_t*) c, s, kvd, r0, head, st); if (head < rows) store_q8(x + (size_t) head * kvd, (int8_t*) c, s, kvd, 0, rows - head, st); }
+                    else { store_q4(x, (uint8_t*) c, s, kvd, r0, head, st); if (head < rows) store_q4(x + (size_t) head * kvd, (uint8_t*) c, s, kvd, 0, rows - head, st); }
+                } else {
+                    if (fmt == ink::kQ8) store_q8(x, (int8_t*) c, s, kvd, pos0, rows, st);
+                    else store_q4(x, (uint8_t*) c, s, kvd, pos0, rows, st);
+                }
+            };
+            put_ref(dk1, kc1, ks1, kfmt);
+            put_ref(dv1, vc1, vs1, vfmt);
+
+            ink::QkvPost qp{dq2, dk2, dv2, dr2, dkc, dvc, full ? ddk : nullptr, full ? ddv : nullptr,
+                            dhi2, dhi2 + kvd, qhs, nc, dqc, drc, 22.6f, 8.0f, 1e-6f, full, 8192.f, 0.1f,
+                            kc2, vc2, ks2, vs2, kfmt, vfmt, ring, pos0, nullptr, H, KV, D, NR, rows};
+            ink::qkv_post(qp, st);
+            cudaStreamSynchronize(st);
+
+            const float dq_d = max_abs_diff(d_read(dq1, hq.size()), d_read(dq2, hq.size()));
+            const float dr_d = max_abs_diff(d_read(dr1, hr.size()), d_read(dr2, hr.size()));
+            const float dh_d = max_abs_diff(d_read(dhi1, hhi.size()), d_read(dhi2, hhi.size()));
+            const auto hkc1 = d_read((const int8_t*) kc1, kc_b), hkc2 = d_read((const int8_t*) kc2, kc_b);
+            const auto hvc1 = d_read((const uint8_t*) vc1, vc_b), hvc2 = d_read((const uint8_t*) vc2, vc_b);
+            const auto hks1 = d_read(ks1, sc_n), hks2 = d_read(ks2, sc_n);
+            const auto hvs1 = d_read(vs1, sc_n), hvs2 = d_read(vs2, sc_n);
+            int k_bad = 0, v_bad = 0;
+            for (size_t i = 0; i < kc_b; ++i) if (std::abs((int) hkc1[i] - (int) hkc2[i]) > 1) ++k_bad;
+            if (vfmt == ink::kQ8) {
+                for (size_t i = 0; i < vc_b; ++i) if (std::abs((int) (int8_t) hvc1[i] - (int) (int8_t) hvc2[i]) > 1) ++v_bad;
+            } else {
+                for (size_t i = 0; i < vc_b; ++i) {
+                    const int lo1 = hvc1[i] & 15, lo2 = hvc2[i] & 15, hi1 = hvc1[i] >> 4, hi2 = hvc2[i] >> 4;
+                    if (std::abs(lo1 - lo2) > 1 || std::abs(hi1 - hi2) > 1) ++v_bad;
+                }
+            }
+            if (dq_d > 1e-5f || dr_d > 1e-5f || dh_d > 0.f || k_bad > 0 || v_bad > 0 || hks1 != hks2 || hvs1 != hvs2) {
+                std::printf("FAIL qkv_post cfg=%d rows=%d dq=%.2e dr=%.2e dh=%.2e k_bad=%d v_bad=%d\n",
+                            cfg, rows, dq_d, dr_d, dh_d, k_bad, v_bad);
+                ok_qkv = false;
+            }
+            for (void* p : {(void*) dq1, (void*) dq2, (void*) dk1, (void*) dk2, (void*) dv1, (void*) dv2,
+                            (void*) dr1, (void*) dr2, (void*) dkc, (void*) dvc, (void*) ddk, (void*) ddv,
+                            (void*) dqc, (void*) drc, (void*) dhi1, (void*) dhi2,
+                            kc1, kc2, vc1, vc2, (void*) ks1, (void*) ks2, (void*) vs1, (void*) vs2})
+                cudaFree(p);
+        }
+    }
+
+    // 9c. norm_cat_pair + control_apply_norm vs norm_rows + control_apply + norm_rows
+    const int n = 2304, crows = 17, cs_ = 2304 * 3, ms = 2304 * 4;
+    std::vector<float> hx((size_t) crows * cs_), hmsg((size_t) crows * ms), hg((size_t) crows * n),
+        hf((size_t) crows * n), hnw((size_t) n);
+    for (auto* v : {&hx, &hmsg, &hg, &hf, &hnw}) for (float& x : *v) x = nd(rng);
+    float *dx = d_upload(hx), *dmsg = d_upload(hmsg), *dg = d_upload(hg), *df = d_upload(hf), *dnw = d_upload(hnw);
+    float *cat1 = nullptr, *cat2 = nullptr, *o1 = nullptr, *o2 = nullptr;
+    cudaMalloc(&cat1, (size_t) crows * 2 * n * 4); cudaMalloc(&cat2, (size_t) crows * 2 * n * 4);
+    cudaMalloc(&o1, (size_t) crows * n * 4); cudaMalloc(&o2, (size_t) crows * n * 4);
+    ink::norm_rows(dx, cs_, nullptr, cat1, 2 * n, n, crows, 1e-6f, st);
+    ink::norm_rows(dmsg, ms, nullptr, cat1 + n, 2 * n, n, crows, 1e-6f, st);
+    ink::norm_cat_pair(dx, cs_, dmsg, ms, cat2, n, crows, 1e-6f, st);
+    ink::copy_rows(dx, cs_, o1, n, n, crows, st);
+    ink::control_apply(o1, n, dmsg, ms, dg, df, n, crows, st);
+    ink::norm_rows(o1, n, dnw, o1, n, n, crows, 1e-6f, st);
+    ink::control_apply_norm(dx, cs_, dmsg, ms, dg, df, dnw, o2, n, n, crows, 1e-6f, st);
+    cudaStreamSynchronize(st);
+    const float dcat = max_abs_diff(d_read(cat1, (size_t) crows * 2 * n), d_read(cat2, (size_t) crows * 2 * n));
+    const float do_ = max_abs_diff(d_read(o1, (size_t) crows * n), d_read(o2, (size_t) crows * n));
+    ok_ctrl = (dcat == 0.f) && (do_ <= 1e-6f);
+    cudaFree(dx); cudaFree(dmsg); cudaFree(dg); cudaFree(df); cudaFree(dnw);
+    cudaFree(cat1); cudaFree(cat2); cudaFree(o1); cudaFree(o2);
+
+    // 9d. gather_rows_bf16 vs gather_rows + f32_to_bf16 (bit-exact)
+    const int src_r = 25, out_r = 40;
+    std::vector<float> hgx((size_t) src_r * n);
+    for (float& v : hgx) v = nd(rng);
+    std::vector<int32_t> hidx(out_r);
+    for (int32_t& id : hidx) id = (int32_t) (rng() % src_r);
+    float *dgx = d_upload(hgx), *dgt = nullptr;
+    int32_t* didx = d_upload(hidx);
+    uint16_t *db1 = nullptr, *db2 = nullptr;
+    cudaMalloc(&dgt, (size_t) out_r * n * 4);
+    cudaMalloc(&db1, (size_t) out_r * n * 2); cudaMalloc(&db2, (size_t) out_r * n * 2);
+    gather_rows(dgx, didx, dgt, n, out_r, st);
+    f32_to_bf16(dgt, db1, (size_t) out_r * n, st);
+    gather_rows_bf16(dgx, didx, db2, n, out_r, st);
+    cudaStreamSynchronize(st);
+    ok_gbf = (d_read(db1, (size_t) out_r * n) == d_read(db2, (size_t) out_r * n));
+    cudaFree(dgx); cudaFree(dgt); cudaFree(didx); cudaFree(db1); cudaFree(db2);
+
+    const bool ok = ok_conv && ok_qkv && ok_ctrl && ok_gbf;
+    std::printf("%s ink_prefill_fused: conv_add=%s qkv_post=%s ctrl=%s gather_bf16=%s\n",
+                ok ? "ok  " : "FAIL", ok_conv ? "exact" : "DIFF", ok_qkv ? "ok" : "DIFF",
+                ok_ctrl ? "exact" : "DIFF", ok_gbf ? "exact" : "DIFF");
+    if (!ok) ++g_fail;
+}
+
 }  // namespace
 
 int main() {
@@ -642,6 +950,8 @@ int main() {
     test_inkling_attn(st, rng);
     test_cpu_bf16_experts(rng);
     test_commit_clamp();
+    test_iq1_s(st, rng);
+    test_ink_prefill_fused(st, rng);
     cudaStreamDestroy(st);
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) {
         std::printf("CUDA ERROR: %s\n", cudaGetErrorString(e));

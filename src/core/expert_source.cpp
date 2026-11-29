@@ -1991,8 +1991,12 @@ bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
         const uint64_t run_pos = total;
         const size_t rbase = sc.req.size();
         const HANDLE h = (HANDLE) direct_[(size_t) file];
-        for (uint64_t p = run_a0; p < run_end; p += kMaxReq) {
-            const uint64_t sz = std::min(kMaxReq, run_end - p);
+        // Split only merged multi-window contiguous runs (n > 1 and > 1 window merged) into kMaxReq chunks to avoid
+        // Windows stornvme serialization on multi-MB sequential IRPs; keep single-expert decode misses (n == 1) and
+        // isolated sparse windows (ok_end == oi + 1, e.g. fused_small) as single unsplit ReadFile IRPs.
+        const uint64_t step = (n > 1 && ok_end > oi + 1) ? kMaxReq : kMerge;
+        for (uint64_t p = run_a0; p < run_end; p += step) {
+            const uint64_t sz = std::min(step, run_end - p);
             sc.req.push_back({h, p, sz, total});
             total += sz;
         }
@@ -2000,10 +2004,10 @@ bool FileExpertSource::read_direct(const Fill* fills, size_t n) const {
         for (size_t oj = oi; oj < ok_end; ++oj) {
             Window& x = sc.win[sc.order[oj]];
             x.buf_off = run_pos + (x.a0 - run_a0) + x.skip;
-            x.req0 = rbase + (size_t) ((x.a0 - run_a0) / kMaxReq);
+            x.req0 = rbase + (size_t) ((x.a0 - run_a0) / step);
             const uint64_t need_end = x.a0 + x.skip + x.n;
             const uint64_t last_off = need_end > run_a0 ? (need_end - 1 - run_a0) : 0;
-            x.req1 = std::min(rtop, rbase + (size_t) (last_off / kMaxReq) + 1);
+            x.req1 = std::min(rtop, rbase + (size_t) (last_off / step) + 1);
         }
         oi = ok_end;
     }

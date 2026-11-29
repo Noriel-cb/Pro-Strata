@@ -545,6 +545,8 @@ protected:
     size_t card_state_bytes() const { return state_n_ * sizeof(float) + extra_bytes(); }
     /// Every physical expert of this engine's layers is in its cache.
     bool all_cached() const { return cached_ == n_owned_moe_ * n_expert_; }
+    /// Whether layer il_at has no uncached routed experts (either non-MoE or all experts of expert_layer(il_at) in VRAM).
+    bool layer_all_cached(int il_at) const;
     /// The rows a call of n tokens leaves in r_, to h (pinned) for the next card's engine, which goes on from them.
     void hand_on(int64_t pos, int n, float* h);
     float* pass_rows(int n);
@@ -571,6 +573,8 @@ protected:
     bool input(int32_t token, int64_t row, float* dst) const;
     void lin(const Dev& w, const float* x, float* y, int n, const void* xq = nullptr, int rows_per_x = 0);
     void lin_pair(const Dev& w1, const Dev& w2, const float* x, float* y1, float* y2, int n, const void* xq = nullptr);
+    /// Multiple projections sharing the same input x (at n >= kStageRows converts x to BF16 / MMQ q8_1 once per type).
+    void lin_group(const Dev* const* ws, float* const* ys, int count, const float* x, int n);
     void fill_expert_cache();
     void settle_tight();
     void ensure_stage();
@@ -1107,6 +1111,22 @@ protected:
     DirectReader direct_reader_;
     Stats stats_;
     bool stream_stage_ = false;         ///< opt-in streaming CPU stores into the existing expert upload buffers
+
+    // Opt-in per-phase prefill profiler (STRATA_POLY_PROFILE=1); zero cost when off.
+    struct Prof {
+        bool on = false;
+        double embed = 0, ctrl = 0, proj = 0, conv = 0, attn = 0, out = 0, ffn_in = 0;
+        double route = 0, moe_cached = 0, moe_stage = 0, moe_staged = 0, moe_sum = 0;
+        double tail = 0, res_copy = 0, primo_s1 = 0, primo_s2 = 0, primo_s3 = 0, draft = 0;
+        int primo_layers = 0, read_calls = 0;
+        void reset() {
+            embed = ctrl = proj = conv = attn = out = ffn_in = 0;
+            route = moe_cached = moe_stage = moe_staged = moe_sum = 0;
+            tail = res_copy = primo_s1 = primo_s2 = primo_s3 = draft = 0;
+            primo_layers = read_calls = 0;
+        }
+    } prof_;
+    double prof_sync(void* stream);
 };
 
 }  // namespace strata::poly

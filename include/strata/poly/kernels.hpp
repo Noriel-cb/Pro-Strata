@@ -250,6 +250,8 @@ void moe_sum(const float* x, const float* w, float* acc, int n, int n_used, int 
 void round_bf16(float* x, size_t n, void* stream);
 /// y[r] = x[idx[r]] for rows of n values.
 void gather_rows(const float* x, const int32_t* idx, float* y, int n, int rows, void* stream);
+/// y[r] = bf16(x[idx[r]]) (round-to-nearest-even matching f32_to_bf16) for rows of n values.
+void gather_rows_bf16(const float* x, const int32_t* idx, uint16_t* y, int n, int rows, void* stream);
 /// moe_sum() with each place's row looked up: acc[t] += sum over k < n_used of w[t * n_used + k] *
 /// x[row[t * n_used + k]], a place whose row is negative adding nothing; k in the same order as moe_sum().
 void moe_sum_idx(const float* x, const int32_t* row, const float* w, float* acc, int n, int n_used, int rows,

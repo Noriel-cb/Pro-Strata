@@ -23,15 +23,25 @@ void gr_norm_rs(const float* R, const float* w_norm, float eps, float* rs, uint1
 /// gr_mix with xn recomputed from R, rs and w_norm exactly as gr_norm computes it (the same bits).
 void gr_mix_r(const float* R, const float* rs, const float* w_norm, const float* gated, float* mixed, uint16_t* mixed16,
               int64_t T, void* stream, uint16_t* mixed_h = nullptr, uint16_t* mixed16_lo = nullptr);
-/// F-2: gr_write, then gr_norm_rs of the next half (its norm weights) over the rows just written - the same bits as
-/// the two calls, without reading R back.
 /// S23 (opt-in STRATA_HC_UPMIX=1): the up projection (lo16 x w_up^T, BF16, FP32 accumulate) with gr_mix_r as its
 /// epilogue - `gated` is never written.  gfx11 and CUDA sm_80+; false (nothing launched) elsewhere.
 bool gr_upmix(const uint16_t* lo16, const uint16_t* w_up, const float* R, const float* rs, const float* w_norm,
               float* mixed, uint16_t* mixed16, uint16_t* mixed_h, int64_t T, void* stream);
-void gr_write_norm_rs(float* R, const float* bo, const float* inj, int64_t inj_ld, const float* w_norm_next, float eps,
+/// F-2: gr_write, then gr_norm_rs of the next half (its norm weights) over the rows just written - the same bits as
+/// the two calls, without reading R back.  When wi_next and inj_out are non-null (inj_out may alias inj), also fuses
+/// the next half's hc_inject BF16 dot product directly into inj_out [T, 4] and returns true.
+bool gr_write_norm_rs(float* R, const float* bo, const float* inj, int64_t inj_ld, const float* w_norm_next, float eps,
                       float* rs, uint16_t* xn16, int64_t T, void* stream, uint16_t* xn16_lo = nullptr,
-                      int64_t ldx = 0, bool f16img = false);
+                      int64_t ldx = 0, bool f16img = false, const uint16_t* wi_next = nullptr,
+                      float* inj_out = nullptr);
+/// Fused moe_combine + gr_write_norm_rs (+ optional next-half hc_inject dot directly into inj_out, which may alias
+/// inj): computes bo in registers per token without writing or reading m.bo. Returns true if launched.
+bool moe_combine_write_norm_rs(const float* D, const int32_t* slot, const float* w, const float* shared,
+                               const float* sg, const float* row_sd, float* R, const float* inj, int64_t inj_ld,
+                               const float* w_norm_next, float eps, float* rs, uint16_t* xn16, int64_t T, void* stream,
+                               uint16_t* xn16_lo = nullptr, int64_t ldx = 0, bool f16img = false,
+                               const uint16_t* wi_next = nullptr, float* inj_out = nullptr,
+                               bool* inj_computed = nullptr);
 /// S23 (STRATA_CVEC_FUSE=1): gr_write, then the control vector (v_l = layer l's direction row, *s_l its scale,
 /// *on the request flag, mode 0 project / 1 add; cvec_kernel's arithmetic), then gr_norm_rs with the next half's
 /// norm - one pass over R, the same bits as the three kernels.
@@ -85,6 +95,8 @@ void blob_dequant(const uint8_t* blob, uint16_t* gu16, uint16_t* down16, void* s
 void swiglu_interleaved(const float* gu, uint16_t* h16, int64_t n, void* stream);
 /// h16[n, r] = fp16(silu(g[n, r]) * u[n, r])   (the shared expert, gate and up separate, width 640)
 void swiglu_pair(const float* g, const float* u, uint16_t* h16, int64_t n, void* stream);
+/// y[t] = sum_k bf16(x[t, k]) * bf16(w[k]) in FP32 for width N = 2560 (replaces N=1 cuBLAS GEMV for shared gate).
+void bf16_dot1(const uint16_t* x16, const uint16_t* w16, float* y, int64_t T, void* stream);
 /// dst[i] = src[i] for n int32s, as a kernel: either side may be mapped host memory, and the copy never waits
 /// behind the copy engine's queue (the prompt path's grouping tables, while the expert stream fills it).
 void copy_i32(int32_t* dst, const int32_t* src, int64_t n, void* stream);

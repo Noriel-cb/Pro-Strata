@@ -108,7 +108,8 @@ private:
     int row() const { return kStreams * n_embd_; }
     /// The states the depth mix reads at layer ip: the blocks pushed before it (and by it, `with`), then the residual.
     ink::MixStates states(int ip, bool with, int first = 0) const;
-    void control(float* x, const float* msg, const Block& B, int c, int n);
+    void control(const float* src, int src_stride, const float* msg, const Block& B, int c, const float* norm_w,
+                 float* dst, int n);
     void dump(const char* name, int il, const float* dev, int width, int stride, int n);
 
     std::vector<Block> blocks_;

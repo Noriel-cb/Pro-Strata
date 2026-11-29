@@ -32,7 +32,7 @@ struct Quant { const char* name; int type; size_t block; };   // ggml_type, byte
 // Q2_0 (PrismML): four blocks of 64 values in 256, 18 bytes each; NVFP4 (Inkling 2's experts): four blocks of 64,
 // 36 bytes each (four UE4M3 scales, one a 16 values, then 32 bytes of E2M1 pairs)
 constexpr Quant kQuants[] = {{"Q4_K", 12, 144}, {"Q5_K", 13, 176}, {"Q6_K", 14, 210}, {"Q2_0", 42, 72},
-                             {"NVFP4", 40, 144}};
+                             {"IQ1_S", 19, 50}, {"NVFP4", 40, 144}};
 constexpr int kRows = 256, kCols = 512;   // a matrix of the shapes the experts have, 256 rows a multiple of 128
 
 bool ok(cudaError_t e, const char* what) {
@@ -64,6 +64,7 @@ void fix_scales(const Quant& q, uint8_t* w, size_t bytes) {
     for (size_t b = 0; b < bytes / q.block; ++b) {
         uint8_t* p = &w[b * q.block];
         if (q.type == 14) { p[q.block - 2] = 0; p[q.block - 1] = 0x30; }
+        else if (q.type == 19) { p[0] = 0; p[1] = 0x30; }
         else { p[0] = 0; p[1] = 0x30; p[2] = 0; p[3] = 0x30; }
     }
 }
@@ -191,6 +192,28 @@ int run_reference(const Quant& q, std::mt19937& rng) {
             for (int r = 0; r < kRows; ++r) {
                 double s = 0.0;
                 for (int c = 0; c < kCols; ++c) s += (double) wf[(size_t) r * kCols + c] * xr[(size_t) t * kCols + c];
+                if (q.type == 19) {
+                    // IQ1_S keeps the exact unquantized 32-element sum in ds.y for its delta term (-1 +/- IQ1S_DELTA)
+                    // rather than sum(xr); add the exact difference d1q * delta * (sum(x) - sum(xr)) per 32-value subblock.
+                    const uint8_t* rowp = &w[(size_t) e * per + (size_t) r * row_bytes];
+                    for (int kb = 0; kb < kCols / 256; ++kb) {
+                        const uint8_t* bp = rowp + (size_t) kb * 50;
+                        uint16_t dh = (uint16_t) bp[0] | ((uint16_t) bp[1] << 8);
+                        const double d = (double) ggml_fp16_to_fp32(dh);
+                        for (int sb = 0; sb < 8; ++sb) {
+                            const uint16_t qh = (uint16_t) bp[34 + 2 * sb] | ((uint16_t) bp[35 + 2 * sb] << 8);
+                            const double d1q = d * (double) (2 * ((qh >> 12) & 7) + 1);
+                            const double delta = (qh & 0x8000u) ? (-1.0 - 0.125) : (-1.0 + 0.125);
+                            double sx = 0.0, sxr = 0.0;
+                            for (int j = 0; j < 32; ++j) {
+                                const size_t idx = (size_t) t * kCols + (size_t) kb * 256 + (size_t) sb * 32 + j;
+                                sx += (double) x[idx];
+                                sxr += (double) xr[idx];
+                            }
+                            s += d1q * delta * (sx - sxr);
+                        }
+                    }
+                }
                 ref[(size_t) t * kRows + r] = s;
             }
     }

@@ -31,6 +31,13 @@ void mix_norm(const MixStates& s, const float* query, const float* norm_w, float
 /// The loop controller's last step: cur = cur - tanh(forget) * cur + tanh(gain) * msg.
 void control_apply(float* cur, int cur_stride, const float* msg, int msg_stride, const float* gain,
                    const float* forget, int n, int rows, void* stream);
+/// Fused pair RMS norm without weights: cat[t][0..n) = rms_norm(x[t]), cat[t][n..2n) = rms_norm(msg[t]).
+void norm_cat_pair(const float* x, int x_stride, const float* msg, int msg_stride, float* cat, int n, int rows,
+                   float eps, void* stream);
+/// Fused control_apply + RMS norm: y = rms_norm(cur - tanh(forget)*cur + tanh(gain)*msg, norm_w, eps) -> out.
+void control_apply_norm(const float* cur, int cur_stride, const float* msg, int msg_stride, const float* gain,
+                        const float* forget, const float* norm_w, float* out, int out_stride, int n, int rows,
+                        float eps, void* stream);
 /// Fused norm(cur) | norm(msg) + ctrl_down (BF16) matvec into ch [rows][rank], for up to 3 controllers in one launch.
 struct CtrlDownSet {
     const float* cur[3];
@@ -66,6 +73,10 @@ void conv(float* x, int ch, const float* w, const float* dyn, int heads, float* 
 /// cur = y).  x is read (not overwritten), history updated in place.
 void conv_add(const float* x, int ch, const float* w, float* hist, int hist_stride, int nc, float* cur, int cur_stride,
               float* save, int save_stride, int mode, void* stream);
+/// 2D-parallel multi-token fused post-attention / post-FFN conv + residual update (mode 0: cur += y; mode 1: save = cur,
+/// cur = y).  x is read-only; hist is updated after the parallel pass with zero data races.
+void conv_add_rows(const float* x, int ch, const float* w, float* hist, int hist_stride, int nc, float* cur,
+                   int cur_stride, float* save, int save_stride, int mode, int rows, void* stream);
 
 /// Each of rows * heads vectors of dim scaled by `scale` (a vector of dim for each head, when given) and then down
 /// to an L2 norm of at most thr (llama.cpp's clip(): the norm plus 1e-6).
@@ -111,6 +122,7 @@ struct QkvPost {
     int64_t pos0;
     const long long* at;
     int heads, kv_heads, dim, n_rel;
+    int rows = 1;
 };
 void qkv_post(const QkvPost& p, void* stream);
 

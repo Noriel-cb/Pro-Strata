@@ -1378,6 +1378,16 @@ __global__ void gather_rows_kernel(const float* __restrict__ x, const int32_t* _
     if (i < n) y[size_t(blockIdx.y) * n + i] = x[size_t(idx[blockIdx.y]) * n + i];
 }
 
+__global__ void gather_rows_bf16_kernel(const float* __restrict__ x, const int32_t* __restrict__ idx,
+                                        uint16_t* __restrict__ y, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    uint32_t u = __float_as_uint(x[size_t(idx[blockIdx.y]) * n + i]);
+    if ((u & 0x7fffffffu) > 0x7f800000u) u = (u >> 16) | 64u;
+    else u = (u + (0x7fffu + ((u >> 16) & 1u))) >> 16;
+    y[size_t(blockIdx.y) * n + i] = (uint16_t) u;
+}
+
 __global__ void moe_sum_idx_kernel(const float* __restrict__ x, const int32_t* __restrict__ row,
                                    const float* __restrict__ w, float* __restrict__ acc, int n, int n_used) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -3159,10 +3169,11 @@ void gemm_f32(void* blas, const float* w, const float* x, float* y, int n_in, in
     const cublasHandle_t h = (cublasHandle_t) blas;
     const float one = 1.0f, zero = 0.0f;
     const int groups = n_out / rows_per_x;
+#if defined(__HIPCC__)
     if (groups == 1 && n_out <= 8 * SMALL_OUT) {
         cudaStream_t stream = nullptr;
         blas_ck(cublasGetStream(h, &stream), "cublasGetStream");
-        if (n_out > 2 * SMALL_OUT)
+        if (n_out >= 2 * SMALL_OUT)
             gemm_tile_kernel<<<dim3((rows + TILE_TOK - 1) / TILE_TOK, (n_out + TILE_OUT - 1) / TILE_OUT),
                                TILE_TOK * TILE_OUT / 16, 0, stream>>>(w, x, y, n_in, n_out, rows);
         else
@@ -3170,6 +3181,15 @@ void gemm_f32(void* blas, const float* w, const float* x, float* y, int n_in, in
                                 SMALL_TOK * WARP, 0, stream>>>(w, x, y, n_in, n_out, rows);
         return;
     }
+#else
+    if (groups == 1 && n_out < 2 * SMALL_OUT) {
+        cudaStream_t stream = nullptr;
+        blas_ck(cublasGetStream(h, &stream), "cublasGetStream");
+        gemm_small_kernel<<<dim3((rows + SMALL_TOK - 1) / SMALL_TOK, (n_out + SMALL_OUT - 1) / SMALL_OUT),
+                            SMALL_TOK * WARP, 0, stream>>>(w, x, y, n_in, n_out, rows);
+        return;
+    }
+#endif
     if (groups == 1) {
         blas_ck(cublasSgemm(h, CUBLAS_OP_T, CUBLAS_OP_N, n_out, rows, n_in, &one, w, n_in, x, n_in, &zero, y, n_out),
                 "a batch's projection");
@@ -3553,6 +3573,12 @@ void round_bf16(float* x, size_t n, void* stream) {
 void gather_rows(const float* x, const int32_t* idx, float* y, int n, int rows, void* stream) {
     for (int r = 0; r < rows; r += 65535)
         gather_rows_kernel<<<dim3(grid(n, 256), std::min(65535, rows - r)), 256, 0, cs(stream)>>>(
+            x, idx + r, y + size_t(r) * n, n);
+}
+
+void gather_rows_bf16(const float* x, const int32_t* idx, uint16_t* y, int n, int rows, void* stream) {
+    for (int r = 0; r < rows; r += 65535)
+        gather_rows_bf16_kernel<<<dim3(grid(n, 256), std::min(65535, rows - r)), 256, 0, cs(stream)>>>(
             x, idx + r, y + size_t(r) * n, n);
 }
 
