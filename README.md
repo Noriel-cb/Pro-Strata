@@ -3,12 +3,17 @@
 </p>
 
 <p align="center">
+  <a href="#expected-speeds-across-gpus">Benchmarks</a> ·
+  <a href="#long-context-scaling-up-to-256k">256K scaling</a> ·
+  <a href="#steam-deck-amd-rdna2-gfx1033-rocm-102-hip">Steam Deck</a> ·
   <a href="#cache-bias-speed-vs-accuracy">Cache bias</a> ·
+  <a href="#prefill--inkling-2-highlights">Prefill &amp; Inkling 2</a> ·
   <a href="#build">Build</a> ·
   <a href="#automatic-engine-selection">Engine</a> ·
   <a href="https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/MODELS.md">Models</a> ·
   <a href="https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/HOW_IT_WORKS.md">How it works</a> ·
   <a href="https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a> ·
+  <a href="https://github.com/Noriel-cb/Pro-Strata/blob/main/SECURITY.md">Security</a> ·
   <a href="https://github.com/Noriel-cb/Pro-Strata/blob/main/UPSTREAM.md">Changes from upstream</a>
 </p>
 
@@ -18,9 +23,60 @@
 
 This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata), built on [PolyStrata](https://github.com/simplexai-labs/PolyStrata) and [Strata](https://github.com/Niko1221/Strata). The core engines are their work; full credits live in [ACKNOWLEDGEMENTS.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/ACKNOWLEDGEMENTS.md). Hardware support reflects what is on hand to test, with more coming soon.
 
+**Recommended quantizations:** For the best quality-to-speed ratio and native GPU kernel support on Pro-Strata, we recommend GGUF quantizations from **[Unsloth](https://huggingface.co/unsloth)** (Dynamic GGUFs such as `UD-IQ3_XXS` and `UD-Q4_K_XL`, along with their MTP draft layers) or **[ISTA-DASLab](https://huggingface.co/ISTA-DASLab)** (`GSQ-RCO` quantizations such as `IQ3_S`, along with matching DSpark drafters).
+
+## Expected speeds across GPUs
+
+Prefill and decode throughput across **20, 16, 12, and 8 GB** VRAM configs and **32K–256K** full-allocated context windows, set at `--cache-bias 1`, uniform **8-bit KV cache** (`q8_0` / `int8`), and native speculative decoding (MTP / DSpark). Measured on Windows 11 with an RTX 3080 20 GB (`sm_86`, CUDA 12.9), Ryzen 7 7800X3D (12 threads), 32 GB DDR5-4800 (`KF560C30-16`), and a Samsung 990 PRO NVMe SSD.
+
+<p align="center">
+  <img src="proofs-and-benchmarks/graphs/17_release_vram_scaling.svg" alt="Pro-Strata VRAM tier scaling across 20, 16, 12, and 8 GB at 32K and 256K context windows for Qwen 3.6 UD-IQ3_XXS, Gemma 4 Q4_K_XL, Inkling GSQ-RCO IQ3_S, Inkling UD-Q4_K_XL, and QFN 80B UD-IQ3_XXS" width="100%">
+</p>
+
+| Model | 20 GB VRAM (Prefill / Decode) | 16 GB VRAM (Prefill / Decode) | 12 GB VRAM (Prefill / Decode) | 8 GB VRAM (Prefill / Decode) |
+| --- | --- | --- | --- | --- |
+| **Qwen3.6-35B-A3B UD-IQ3_XXS** *(+ MTP)* | **2,571–2,859** / **178–187 tok/s** | **2,163–2,716** / **90–119 tok/s** | **2,275–2,562** / **103–115 tok/s** | **1,861–2,132** / **53–90 tok/s** |
+| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** *(+ MTP)* | **3,134–3,329** / **138–155 tok/s** | **2,568–3,161** / **85–113 tok/s** | **2,462–2,759** / **98–120 tok/s** | **2,098–2,345** / **54–96 tok/s** |
+| **Inkling-2-Mini GSQ-RCO IQ3_S** *(+ DSpark)* | **1,711–2,010** / **56–70 tok/s** | **1,300–1,930** / **49–67 tok/s** | **939–1,523** / **27–44 tok/s** | **837–940** / **15–34 tok/s** *(up to 128K)* |
+| **Inkling-2-Mini UD-Q4_K_XL** *(+ DSpark)* | **950–1,564** / **35–54 tok/s** | **837–1,119** / **31–38 tok/s** | **721–869** / **20–42 tok/s** | **696–750** / **15–22 tok/s** *(up to 128K)* |
+| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(+ MTP)*\* | **608–661** *(15K: **1,410–1,561**)* / **33–63 tok/s** | **585–624** *(15K: **1,410–1,685**)* / **23–42 tok/s** | **136–588** *(15K: **141–854**)* / **9–26 tok/s** | **134–143** / **6.7–10.5 tok/s** *(32–64K, no MTP)* |
+
+*\*QFN 80B streams cold experts from NVMe in up to 16K-token chunks, so longer prompts amortize fixed read overhead strongly (`~5K` interactive vs `~15K` single-chunk peak shown above). Full 80-cell VRAM/context matrix, minimum VRAM fit table, TTFT, TPOT, RAM footprint, and raw JSON logs: [proofs-and-benchmarks/release-metrics.md](proofs-and-benchmarks/release-metrics.md).*
+
+## Long-context scaling up to 256K
+
+Real filled-context prefill and decode performance as active KV occupancy grows from **5K → 32K → 64K → 128K → 256K** tokens (`241K–255K` live tokens in KV cache) on RTX 3080 20 GB (`--max-context 262144`, uniform 8-bit KV, `--cache-bias 1`).
+
+<p align="center">
+  <img src="proofs-and-benchmarks/graphs/19_release_filled_depth_256k.svg" alt="Real filled-context depth scaling from 5K to 256K active tokens in KV cache on RTX 3080 20 GB across Qwen 3.6 UD-IQ3_XXS, Gemma 4 Q4_K_XL, Inkling GSQ-RCO IQ3_S, Inkling UD-Q4_K_XL, and QFN 80B UD-IQ3_XXS" width="100%">
+</p>
+
+- **QFN 80B (`UD-IQ3_XXS`) leads all models in 256K prefill:** `1,347.0 tok/s` prefill and `40.6 tok/s` decode (`86.5%` MTP acceptance) at `241,066` active tokens, driven by 36/48 constant-state Gated Delta Net (GDN) layers + INT8 Tensor-Core QSA prompt attention.
+- **Qwen 3.6 (`UD-IQ3_XXS`) leads 256K decode:** `86.4 tok/s` decode and `1,110.5 tok/s` prefill at `241,066` active tokens (`155–179 tok/s` through 128K).
+- **Gemma 4 (`QAT-UD-Q4_K_XL`) & Inkling 2 Mini (`GSQ-RCO IQ3_S` / `UD-Q4_K_XL`):** all stay responsive past `246K–255K` active tokens (`534–661 tok/s` prefill, `18.3–24.4 tok/s` decode) using SWA ring buffers on sliding-window layers.
+
+Full depth tables and 32K–256K context-window allocation curves are in [proofs-and-benchmarks/release-metrics.md](proofs-and-benchmarks/release-metrics.md).
+
+## Steam Deck (AMD RDNA2 `gfx1033`, ROCm 10.2 HIP)
+
+Native `gfx1033` HIP builds verified across all four model families on the Steam Deck APU using PROMPIT's `systemd`-capped harness (`MemoryMax=12G`, `MemorySwapMax=3G`, `7,400 MiB` GTT freeze guard, 8K context, 128 output tokens, `temperature=0.0`).
+
+<p align="center">
+  <img src="proofs-and-benchmarks/graphs/15_steam_deck_pf2k_verification.png" alt="Steam Deck AMD RDNA2 gfx1033 ROCm 10.2 HIP 4-model prefill and decode throughput verification across Qwen 3.6, Gemma 4, Inkling 2 Mini Q3_K_XL, and QFN 80B" width="100%">
+</p>
+
+| Model (`gfx1033` HIP, 8K ctx, 128 gen) | Prompt Tokens | Prefill (tok/s) | Decode (tok/s) | Peak GTT / VRAM Slots |
+| --- | ---: | ---: | ---: | --- |
+| **Qwen3.6-35B-A3B UD-IQ3_XXS** (`cb=1`) | `891` / `2,803` | **`84.2` / `144.8`** | **`12.0` / `18.3`** | `6,736 MiB` / `3,070/10,496` |
+| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** (`+ MTP`, `cb=1`) | `945` / `2,967` | **`105.0` / `162.9`** | **`10.5` / `13.0`** | `6,676 MiB` / `1,054/3,840` |
+| **Inkling-2-Mini UD-Q3_K_XL** (`+ DSpark`, `cb=1`) | `1,034` / `3,257` | **`50.1` / `75.7`** | **`5.9` / `6.4`** | `6,805 MiB` / `637/3,072` |
+| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** (`+ MTP`, `cb=1`) | `933` / `2,845` | **`25.3` / `27.8`** | **`2.2` / `2.2`** | `7,194 MiB` / `469/24,576` |
+
+See also [Steam Deck HIP details](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD_HIP.md#steam-deck-gfx1033-van-gogh-apu-pro-strata) and [Prefill & Inkling 2 highlights](#prefill--inkling-2-highlights).
+
 ## Cache bias: speed vs. accuracy
 
-`--cache-bias F` (off by default) adds `F` to the router score of experts already cached in VRAM, nudging tokens toward experts that don't need an SSD or RAM fetch. Generation gets several times faster, at the risk of choosing a different expert than the model originally wanted. The flag originates in PolyStrata (`--cache-bias` in `strata-poly` for Qwen3.5/3.6 MoE; `STRATA_ROUTE_PRIOR` in `strata`), and Pro-Strata's front end forwards it to `strata` for Qwen3.8-Flash-Next.
+`--cache-bias F` (off by default) adds `F` to the router score of experts already cached in VRAM, nudging tokens toward experts that don't need an SSD or RAM fetch. Generation gets several times faster, at the risk of choosing a different expert than the model originally wanted. The flag originates in PolyStrata (`--cache-bias` in `strata-poly`, extended across MoE families including Qwen3.5/3.6, Gemma 4, and Inkling 2; `STRATA_ROUTE_PRIOR` in `strata`), and Pro-Strata's front end forwards it to `strata` for Qwen3.8-Flash-Next.
 
 **Test setup:** Unsloth's Qwen3.8-Flash-Next `UD-IQ3_XXS` (83.6 GB, mostly streamed from SSD), 5 runs per level on an RTX 3080 20 GB, Ryzen 7 7800X3D, 14 GB RAM (WSL2 limit on a 32 GB DDR5 PC), Samsung 990 PRO 1 TB NVMe SSD, Windows 11 + WSL2 Ubuntu 26.04.
 
@@ -284,6 +340,28 @@ Unsloth Qwen3.6-35B-A3B `UD-IQ3_XXS` (all 10,496 routed experts in VRAM). Pro-St
 
 </details>
 
+## Prefill & Inkling 2 highlights
+
+Recent optimization passes (`opt/speed-campaign` and `opt/prefill-1k`, merged into `main`) bring native Windows & Linux/HIP prefill, kernel-fusion, and memory-management gains across both `strata` and `strata-poly`, verified with lossless greedy (`--cache-bias 0`) parity and GPU kernel test suites.
+
+**Desktop highlights (RTX 3080 20 GB, Native Windows, 32K context, `--kv q8_0`, `--cache-bias 1`):**
+
+| Model | Prefill throughput | Decode throughput | Key optimizations |
+| --- | --- | --- | --- |
+| **Qwen3.8-Flash-Next 80B** (`UD-IQ3_XXS + MTP`) | Up to **`2,018.6 tok/s`** (15.4K single chunk, 4.5× vs. prior); `790 tok/s` @ 5K; `-45% to -52%` latency @ 76–88 tok | **`75–84 tok/s`** | Routed-only fused int8 small-prompt path (`< 2K`), hybrid `moe_fused_iq` tiles, INT8 Tensor Core QSA prompt attn (`sm_80+`), Wave 3b GDN/HC fusion, persistent `LendBackup`, selective Windows `read_direct`, `1,024 MiB` WDDM CUDA auto-reserve |
+| **Inkling 2 Mini `GSQ-RCO`** (`IQ3_S + DSpark`) | **`2,288.6 tok/s`** @ 5.2K (**11.5×**) · `2,269.4` @ 10.6K | **`56–115 tok/s`** | Native GPU `IQ1_S`/`IQ3_S` MMQ & decode kernels (eliminating CPU fallback), fused Inkling prefill kernels, SWA KV ring buffers, full CUDA Graph capture with DSpark |
+| **Inkling 2 Mini `Q4_K_XL`** (`+ DSpark`) | **`1,811.9 tok/s`** @ 5.2K (**+86%**) · `1,726.4` @ 10.6K | **`58–93 tok/s`** | Physical expert accounting (`3,072` vs. `6,144` looped), whole-layer loop-weighted caching, shared Q8_1/BF16 activation quant (`lin_group`), native `sm_80+` BF16 Tensor Core GEMM |
+| **Inkling 2 Mini `Q8_K_XL`** (`+ DSpark`) | **`1,256–1,337 tok/s`** @ 5.2K–10.6K (**+59–69%**) | **`43–61 tok/s`** | Working-set `drop_pages()` after expert cache upload (fixing false Windows RAM cap) + fused Inkling prefill kernels |
+| **Qwen3.6-35B-A3B** (`UD-IQ3_XXS + MTP`) | **`2,997–3,567 tok/s`** @ 1.5K–5K (**+12–20%**) | **`174–183 tok/s`** | Fused `add_rms_norm_q8_1`, `swiglu_quantize_q8_1`, multi-projection `native_mmvq` |
+
+> **Note on QFN 80B short/medium prompts:** Because ~35–42 GB of QFN's 80B experts stream from NVMe on a 20 GB card, prompts in the 1K–5K range hit a ~5–7 s SSD read floor (~280–790 tok/s) before scaling linearly to **1,600–2,019 tok/s** on 13K–15.4K single chunks (where QFN overtakes VRAM-resident Inkling 2 Mini in wall-clock prefill time).
+
+**Handheld / APU highlights (Steam Deck `gfx1033`, ROCm 10.2 HIP, 8K context):**
+- **Inkling 2 Mini `Q3_K_XL + DSpark`**: **`75.7 tok/s`** 3.3K prefill (**2.47×** vs. baseline), **`5.9–6.4 tok/s`** decode.
+- **Gemma 4 26B-A4B (`Q4_K_XL + MTP`)**: universal `--cache-bias 1` boosts decode **+46% to +66%** (`10.5–14.8 tok/s`) with zero accuracy loss.
+- **Qwen3.6-35B-A3B**: **`18.3 tok/s`** decode (new Deck record).
+- **APU memory fixes**: whole-layer packing gated to `≥ 60%` VRAM coverage (preventing cache-bias starvation on partial-VRAM GPUs) and pageable cache complement / `RefillRing` on unified-memory APUs (**~228 MiB** lower GTT pressure on QFN).
+
 ## Build
 
 ```bash
@@ -307,7 +385,7 @@ cmake -S . -B build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_HIP_COMPILER_ROCM_ROOT=$R -DCMAKE_PREFIX_PATH=$R -Dhip_DIR=$R/lib/cmake/hip -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
   -DSTRATA_NATIVE_EXPERTS=ON -DSTRATA_MMQ_KQUANTS=ON -DSTRATA_Q6K_EXPERTS=ON -DSTRATA_PREFILL_MMQ=ON \
   -DSTRATA_BUILD_DSV41=OFF -DSTRATA_BUILD_TESTS=OFF
-cmake --build build-hip --target strata-poly unbiased-strata
+cmake --build build-hip --target strata strata-poly unbiased-strata
 ```
 
 On the Steam Deck, launch with `AMD_OPT_FLUSH=0 HSA_ENABLE_SDMA=0` ([details](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD_HIP.md)).
@@ -328,9 +406,9 @@ Point the front end at `strata-poly` and any GGUF; it inspects the file and pick
 | --- | --- |
 | **Pack** | Runs `strata-pack` on first use into `~/.cache/pro-strata/packs/` and only rebuilds if the model file changes (~9 s, 1.4 GB on Steam Deck). |
 | **Expert profile** | Loads the matching shape profile from `data/`. |
-| **Flag translation** | Translates `strata-poly` flags and logs any dropped ones (`--kv q8_0` → `int8`, `--lookup 0` disables repeat guesses, `--cache-bias F` → `STRATA_ROUTE_PRIOR=F`; `--tail-skip` and `--vram-reserve-mib` pass through). |
+| **Flag translation** | Translates `strata-poly` flags and logs any dropped ones (`--kv q8_0` → `int8`, `--lookup 0` disables repeat guesses, `--cache-bias F` → `STRATA_ROUTE_PRIOR=F`; `--tail-skip`, `--vram-reserve-mib`, and `--resident-budget-gib` pass through). |
 | **Vision** | Passes `--vision` automatically when `--mmproj` is provided. |
-| **Memory sizing** | Maps experts from the GGUF when RAM is tight and sizes the cache to free VRAM (leaving 1,200 MiB free on shared-memory GPUs). Prints each choice as `strata auto:`, respects explicit overrides, and can be disabled with `--no-auto-setup`. |
+| **Memory sizing** | Maps experts from the GGUF when RAM is tight and sizes the cache to free VRAM (leaving `1,200 MiB` free on shared-memory GPUs and `1,024 MiB` on ≥15 GiB Windows WDDM CUDA GPUs). On high-RAM hosts, the default `2 GiB` disk RAM budget auto-expands up to `5 GiB` when ≥12 GiB RAM and ≥10 GiB commit stay free (`STRATA_AUTO_RAM_BUDGET=0` opts out); integrated APUs keep the complement and refill ring pageable to save GTT. Prints each choice as `strata auto:`, respects explicit overrides, and can be disabled with `--no-auto-setup`. |
 | **MTP draft layer** | With `--draft-model` (Unsloth's `mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf`), runs `strata-mtp` on first use (~26 s on Deck) and passes `--mtp --spec 3 --spec-min-p 0.5`. Uses ~840 MiB from the expert cache; disable with `--no-draft`. |
 
 </details>
@@ -347,6 +425,7 @@ Point the front end at `strata-poly` and any GGUF; it inspects the file and pick
 | Item | Link |
 | --- | --- |
 | **Licence** | MIT ([LICENSE](https://github.com/Noriel-cb/Pro-Strata/blob/main/LICENSE)) |
+| **Security & responsible use** | [SECURITY.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/SECURITY.md) (48-hour minimum private disclosure) |
 | **Credits & third-party notices** | [ACKNOWLEDGEMENTS.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/ACKNOWLEDGEMENTS.md) |
 | **Upstream contributors** | [CONTRIBUTORS.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/CONTRIBUTORS.md) |
 | **Model weights** | Not included in this repo; each retains its own licence. |
