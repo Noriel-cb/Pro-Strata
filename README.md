@@ -19,7 +19,7 @@
 
 # Pro-Strata
 
-**Pro-Strata** (PROMPIT + Strata) runs large Mixture-of-Experts (MoE) models on everyday hardware: gaming PCs, laptops, and handhelds. It keeps the most-used experts in VRAM and streams the rest from RAM or SSD.
+**Pro-Strata** ([PROMPIT](https://github.com/Noriel-cb/prompit) + Strata) runs large Mixture-of-Experts (MoE) models on everyday hardware: gaming PCs, laptops, and handhelds. It keeps the most-used experts in VRAM and streams the rest from RAM or SSD.
 
 This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata), built on [PolyStrata](https://github.com/simplexai-labs/PolyStrata) and [Strata](https://github.com/Niko1221/Strata). The core engines are their work; full credits live in [ACKNOWLEDGEMENTS.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/ACKNOWLEDGEMENTS.md). Hardware support reflects what is on hand to test, with more coming soon.
 
