@@ -347,6 +347,12 @@ if(STRATA_BUILD_TESTS)
   add_executable(host_limits_test tests/platform/host_limits_test.cpp)
   target_include_directories(host_limits_test PRIVATE include)
   add_test(NAME host_limits_test COMMAND host_limits_test)
+
+  # a GPU step's status in a log line: "ok" on success (never the runtime's "no error"), "failed: <text>" otherwise:
+  # header-only, no GPU
+  add_executable(step_status_test tests/core/step_status_test.cpp)
+  target_include_directories(step_status_test PRIVATE include)
+  add_test(NAME step_status_test COMMAND step_status_test)
 endif()
 
 # ---- strata_plan ----------------------------------------------------------
