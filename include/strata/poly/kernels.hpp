@@ -234,6 +234,14 @@ void geglu_q8(const float* gate, const float* up, void* q8, int n, void* stream)
 void geglu_rows(const float* gate_up, float* out, int n, int rows, void* stream);
 /// geglu_rows fused with Q8_1 quantization (writes q8 directly; n must be a multiple of 32).
 void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, void* stream);
+/// Gemma 4 fused layer tail: r = (r + rms_norm(rms_norm(fo, post_moe) + mlp, post_ffn)) * out_scale.
+/// Replaces 5 sequential elementwise/norm launches with 1 kernel per layer.
+void gemma4_tail(const float* fo, const float* post_moe, const float* mlp, const float* post_ffn, float* r,
+                 float out_scale, int n, int rows, float eps, void* stream);
+/// Gemma 4 fused post-attn norm + residual add + dual pre-MoE norms (rscale -> rin, pre_moe -> xn, optional Q8_1 xq).
+/// Replaces 4 sequential launches (rms_norm + axpy + rms_norm + add_rms_norm_q8_1) with 1 kernel per layer.
+void gemma4_post_attn_pre_moe(const float* ao, const float* post_attn, float* r, const float* rscale, float* rin,
+                              const float* pre_moe, float* xn, void* xq, int n, int rows, float eps, void* stream);
 /// The routing of `rows` tokens from their router scores (n_expert a token, times in_scale), as an architecture's
 /// route() does it on the host: probabilities by `gate` (0 softmax, 1 sigmoid, 2 sqrt(softplus), 3 sigmoid with the
 /// pick on the bare scores), the n_used largest of the probabilities plus `bias` (null: none), the lower expert

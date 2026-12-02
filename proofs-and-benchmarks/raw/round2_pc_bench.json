@@ -1,0 +1,244 @@
+{
+  "timestamp": "2026-12-01T15:18:52.054Z",
+  "gpu": "NVIDIA GeForce RTX 3080 20GB (sm_86)",
+  "parity": {
+    "qwen36_cb0": {
+      "engine": "strata-poly",
+      "ok": true,
+      "exact": true,
+      "char_prefix": 142,
+      "base_len": 142,
+      "opt_len": 142,
+      "base_text": "Thinking Process:\n\n1.  **Deconstruct and Analyze the Input:**\n    *   I see 7 sections, labeled [Section 0001] through [Section 0007].\n    *  ",
+      "opt_text": "Thinking Process:\n\n1.  **Deconstruct and Analyze the Input:**\n    *   I see 7 sections, labeled [Section 0001] through [Section 0007].\n    *  "
+    },
+    "gemma4_cb0": {
+      "engine": "strata-poly",
+      "ok": true,
+      "exact": true,
+      "char_prefix": 143,
+      "base_len": 143,
+      "opt_len": 143,
+      "base_text": "*   Document ID: PARITY1K.\n*   Input Content: Seven sections ([0001] to [0007]).\n*   Observation: All seven sections are identical in text. The",
+      "opt_text": "*   Document ID: PARITY1K.\n*   Input Content: Seven sections ([0001] to [0007]).\n*   Observation: All seven sections are identical in text. The"
+    },
+    "inkling_gsq_cb0": {
+      "engine": "strata-poly",
+      "ok": true,
+      "exact": true,
+      "char_prefix": 252,
+      "base_len": 252,
+      "opt_len": 252,
+      "base_text": "The user asks to summarize key systems insights from document ID PARITY1K. The provided sections are all identical text about sparse MoE language models. They ask for structured technical summary covering memory hierarchy, attention kernels, and specul",
+      "opt_text": "The user asks to summarize key systems insights from document ID PARITY1K. The provided sections are all identical text about sparse MoE language models. They ask for structured technical summary covering memory hierarchy, attention kernels, and specul"
+    },
+    "qfn80b_cb0": {
+      "engine": "strata",
+      "ok": true,
+      "exact": true,
+      "char_prefix": 224,
+      "base_len": 224,
+      "opt_len": 224,
+      "base_text": "We need answer user's request. Need summarize key systems insights in clear technical prose. Document ID PARITY1K. Sections 0001-0007 identical text except checksums. Need provide structured technical summary covering memory",
+      "opt_text": "We need answer user's request. Need summarize key systems insights in clear technical prose. Document ID PARITY1K. Sections 0001-0007 identical text except checksums. Need provide structured technical summary covering memory"
+    }
+  },
+  "benchmarks": {
+    "qwen36_20gb": {
+      "engine": "strata-poly",
+      "base_ok": true,
+      "opt_ok": true,
+      "cases": [
+        {
+          "label": "4k",
+          "prompt_n": 3011,
+          "gen_n": 128,
+          "base_prefill_tps": 2093.82,
+          "opt_prefill_tps": 3025.61,
+          "prefill_delta_pct": 44.5,
+          "base_decode_tps": 210.42,
+          "opt_decode_tps": 211.82,
+          "decode_delta_pct": 0.67,
+          "base_drafts": "91/107",
+          "opt_drafts": "92/104"
+        }
+      ]
+    },
+    "qwen36_16gb": {
+      "engine": "strata-poly",
+      "base_ok": true,
+      "opt_ok": true,
+      "cases": [
+        {
+          "label": "4k",
+          "prompt_n": 3011,
+          "gen_n": 128,
+          "base_prefill_tps": 2953.56,
+          "opt_prefill_tps": 3579.71,
+          "prefill_delta_pct": 21.2,
+          "base_decode_tps": 167.47,
+          "opt_decode_tps": 170.79,
+          "decode_delta_pct": 1.98,
+          "base_drafts": "91/101",
+          "opt_drafts": "92/103"
+        }
+      ]
+    },
+    "gemma4_20gb_depth": {
+      "engine": "strata-poly",
+      "base_ok": true,
+      "opt_ok": true,
+      "cases": [
+        {
+          "label": "4k",
+          "prompt_n": 3184,
+          "gen_n": 128,
+          "base_prefill_tps": 2709.48,
+          "opt_prefill_tps": 3467.71,
+          "prefill_delta_pct": 27.98,
+          "base_decode_tps": 154.95,
+          "opt_decode_tps": 161.41,
+          "decode_delta_pct": 4.17,
+          "base_drafts": "81/113",
+          "opt_drafts": "79/107"
+        },
+        {
+          "label": "32k",
+          "prompt_n": 25452,
+          "gen_n": 64,
+          "base_prefill_tps": 3416.67,
+          "opt_prefill_tps": 3710.43,
+          "prefill_delta_pct": 8.6,
+          "base_decode_tps": 123.77,
+          "opt_decode_tps": 166.97,
+          "decode_delta_pct": 34.9,
+          "base_drafts": "42/52",
+          "opt_drafts": "45/59"
+        },
+        {
+          "label": "64k",
+          "prompt_n": 50962,
+          "gen_n": 64,
+          "base_prefill_tps": 2802.47,
+          "opt_prefill_tps": 2856.57,
+          "prefill_delta_pct": 1.93,
+          "base_decode_tps": 94.03,
+          "opt_decode_tps": 167.66,
+          "decode_delta_pct": 78.3,
+          "base_drafts": "39/44",
+          "opt_drafts": "44/48"
+        }
+      ]
+    },
+    "gemma4_16gb": {
+      "engine": "strata-poly",
+      "base_ok": true,
+      "opt_ok": true,
+      "cases": [
+        {
+          "label": "4k",
+          "prompt_n": 3184,
+          "gen_n": 128,
+          "base_prefill_tps": 2602.84,
+          "opt_prefill_tps": 2798.21,
+          "prefill_delta_pct": 7.51,
+          "base_decode_tps": 131.62,
+          "opt_decode_tps": 132.83,
+          "decode_delta_pct": 0.92,
+          "base_drafts": "78/100",
+          "opt_drafts": "81/116"
+        }
+      ]
+    },
+    "inkling_gsq_20gb": {
+      "engine": "strata-poly",
+      "base_ok": true,
+      "opt_ok": true,
+      "cases": [
+        {
+          "label": "4k",
+          "prompt_n": 3499,
+          "gen_n": 128,
+          "base_prefill_tps": 1526.65,
+          "opt_prefill_tps": 1841.37,
+          "prefill_delta_pct": 20.62,
+          "base_decode_tps": 70.07,
+          "opt_decode_tps": 75.57,
+          "decode_delta_pct": 7.85,
+          "base_drafts": "54/100",
+          "opt_drafts": "75/115"
+        }
+      ]
+    },
+    "inkling_q4_20gb": {
+      "engine": "strata-poly",
+      "base_ok": true,
+      "opt_ok": true,
+      "cases": [
+        {
+          "label": "4k",
+          "prompt_n": 3499,
+          "gen_n": 128,
+          "base_prefill_tps": 1370.29,
+          "opt_prefill_tps": 1416.43,
+          "prefill_delta_pct": 3.37,
+          "base_decode_tps": 58.73,
+          "opt_decode_tps": 58.68,
+          "decode_delta_pct": -0.09,
+          "base_drafts": "76/116",
+          "opt_drafts": "74/112"
+        }
+      ]
+    },
+    "inkling_q8_20gb": {
+      "engine": "strata-poly",
+      "base_ok": true,
+      "opt_ok": true,
+      "cases": [
+        {
+          "label": "4k",
+          "prompt_n": 3499,
+          "gen_n": 128,
+          "base_prefill_tps": 703.52,
+          "opt_prefill_tps": 724.98,
+          "prefill_delta_pct": 3.05,
+          "base_decode_tps": 51.62,
+          "opt_decode_tps": 54.35,
+          "decode_delta_pct": 5.29,
+          "base_drafts": "77/126",
+          "opt_drafts": "77/119"
+        }
+      ]
+    },
+    "qfn80b_20gb": {
+      "engine": "strata",
+      "base_ok": true,
+      "opt_ok": true,
+      "note": "Fixed --expert-cache 5600, identical data/expert-profile.bin (96.0%/97.5% hit rate), 32K ctx, q8_0 KV, cb=1, MTP, 3 winning Ampere switches (GDN_SPLIT+QIL+FUSE_HITS)",
+      "cases": [
+        {
+          "label": "6k_t1",
+          "prompt_n": 6043,
+          "gen_n": 128,
+          "base_prefill_tps": 796.1,
+          "opt_prefill_tps": 785.6,
+          "prefill_delta_pct": -1.32,
+          "base_decode_tps": 45.35,
+          "opt_decode_tps": 51.36,
+          "decode_delta_pct": 13.25
+        },
+        {
+          "label": "6k_t2_warm",
+          "prompt_n": 7,
+          "gen_n": 128,
+          "base_prefill_tps": 51,
+          "opt_prefill_tps": 58.6,
+          "prefill_delta_pct": 14.9,
+          "base_decode_tps": 56.87,
+          "opt_decode_tps": 60.68,
+          "decode_delta_pct": 6.7
+        }
+      ]
+    }
+  }
+}

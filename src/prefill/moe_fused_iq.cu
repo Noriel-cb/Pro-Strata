@@ -110,16 +110,14 @@ __host__ __device__ constexpr int grid_bytes(int t) {
     return t == T_IQ2_XXS ? 256 * 8 : t == T_IQ2_XS ? 512 * 8 : t == T_IQ2_S ? 1024 * 8 : t == T_IQ3_XXS ? 256 * 4
          : t == T_IQ3_S ? 512 * 4 : 0;
 }
-#if defined(__HIPCC__)
 __host__ __device__ constexpr int sign_entries(int t) {
     return (t == T_IQ2_XXS || t == T_IQ2_XS || t == T_IQ3_XXS) ? 128 : (t == T_IQ2_S || t == T_IQ3_S) ? 256 : 0;
 }
-#endif
 __host__ __device__ constexpr int ws_floats_per_row(int t) { return per16(t) ? 4 : 2; }
 __host__ __device__ constexpr size_t smem_bytes(int t, int ww, int astages = ASTAGES) {
     return (size_t) 2 * weight_rows(ww) * (WLD + ws_floats_per_row(t) * 4) +
            (size_t) kernel_astages(ww, astages) * tile_rows(ww) * AB +
-           (size_t) tile_rows(ww) * 4 + grid_bytes(t);
+           (size_t) tile_rows(ww) * 4 + grid_bytes(t) + (size_t) sign_entries(t) * sizeof(uint2);
 }
 
 // moe_fused.cu's grouping tables (the same layout: fused::group writes them)
@@ -249,6 +247,7 @@ __device__ __forceinline__ void signed8(uint32_t gx, uint32_t gy, uint32_t s, ui
 // parity bit folded in) is {m0, c0, m1, c1}: m = 0xFF in bytes whose sign bit is set (bits 0-3 for .x, 4-7 for .y),
 // c = m & 0x01010101.  q = (g ^ m) + c is -g where the sign is set and g elsewhere; no byte carries into the next
 // because no codebook entry has a zero byte (grids' bytes are 1..62), so it is bit-exact with signed8.
+using SignEntry = uint4;
 __device__ __forceinline__ void signed8t(uint32_t gx, uint32_t gy, const uint4 sg, uint32_t& qx, uint32_t& qy) {
     qx = (gx ^ sg.x) + sg.y;
     qy = (gy ^ sg.z) + sg.w;
@@ -259,6 +258,22 @@ __device__ __forceinline__ uint4 sign_entry(int i, bool parity) {
     const uint32_t m0 = __vcmpne4(((b & 15) * 0x01010101u) & 0x08040201u, 0),
                    m1 = __vcmpne4(((b >> 4) * 0x01010101u) & 0x08040201u, 0);
     return make_uint4(m0, m0 & 0x01010101u, m1, m1 & 0x01010101u);
+}
+#else
+// Compact shared-memory sign lookup table (CUDA): uint2 {m0, m1} (8 bytes/entry: 1 KiB for 7-bit sign formats,
+// 2 KiB for 8-bit) so all WW=1 small formats stay <= 48 KiB SMEM (2 blocks/SM on sm_86).  Bit-exact with signed8
+// because all IQ codebook bytes are in 1..62 (no byte carries).
+using SignEntry = uint2;
+__device__ __forceinline__ void signed8t(uint32_t gx, uint32_t gy, const uint2 sg, uint32_t& qx, uint32_t& qy) {
+    qx = (gx ^ sg.x) + (sg.x & 0x01010101u);
+    qy = (gy ^ sg.y) + (sg.y & 0x01010101u);
+}
+__device__ __forceinline__ uint2 sign_entry(int i, bool parity) {
+    uint32_t b = (uint32_t) i;
+    if (parity) b ^= (__popc(b) & 1) << 7;
+    const uint32_t m0 = __vcmpne4(((b & 15) * 0x01010101u) & 0x08040201u, 0),
+                   m1 = __vcmpne4(((b >> 4) * 0x01010101u) & 0x08040201u, 0);
+    return make_uint2(m0, m1);
 }
 #endif
 // 8 nibbles of q4 through a 16-entry int8 table (4 words): the low nibbles' values in .x, the high ones' in .y
@@ -351,7 +366,7 @@ template <int T, int NW> __device__ __forceinline__ void load_unit(const uint8_t
 // The sub-block as 32 int8 (q[0..7], natural order) and its scales (s0: values 0-15, s1: 16-31).
 template <int T, int NW>
 __device__ __forceinline__ void convert(const uint32_t (&w)[NW], const uint8_t* grid, const uint32_t (&kv)[4],
-                                        uint32_t (&q)[8], float& s0, float& s1, const uint4* sgn = nullptr) {
+                                        uint32_t (&q)[8], float& s0, float& s1, const SignEntry* sgn = nullptr) {
     if constexpr (T == T_Q4_K || T == T_Q5_K) {
         const int ib = (int) (w[9] >> 24), sh = 4 * (ib & 1);
         uint32_t sc, mn;
@@ -385,11 +400,7 @@ __device__ __forceinline__ void convert(const uint32_t (&w)[NW], const uint8_t* 
 #pragma unroll
         for (int l = 0; l < 4; ++l) {
             const uint2 e = g[(w[0] >> (8 * l)) & 255];
-#if defined(__HIPCC__)
             signed8t(e.x, e.y, sgn[(w[1] >> (7 * l)) & 127], q[2 * l], q[2 * l + 1]);
-#else
-            signed8(e.x, e.y, unpack_ksigns(w[1] >> (7 * l)), q[2 * l], q[2 * l + 1]);
-#endif
         }
         s0 = s1 = half_at(w[2]) * (float) ((w[1] >> 27) | 1) * 0.125f;
     } else if constexpr (T == T_IQ2_XS) {
@@ -398,11 +409,7 @@ __device__ __forceinline__ void convert(const uint32_t (&w)[NW], const uint8_t* 
         for (int l = 0; l < 4; ++l) {
             const uint32_t c = (w[l >> 1] >> (16 * (l & 1))) & 0xFFFF;
             const uint2 e = g[c & 511];
-#if defined(__HIPCC__)
             signed8t(e.x, e.y, sgn[(c >> 9) & 127], q[2 * l], q[2 * l + 1]);
-#else
-            signed8(e.x, e.y, unpack_ksigns(c >> 9), q[2 * l], q[2 * l + 1]);
-#endif
         }
         const float d = half_at(w[2]);
         const uint32_t sc = w[2] >> 16;
@@ -414,11 +421,7 @@ __device__ __forceinline__ void convert(const uint32_t (&w)[NW], const uint8_t* 
 #pragma unroll
         for (int l = 0; l < 4; ++l) {
             const uint2 e = g[((w[0] >> (8 * l)) & 255) | ((qh << (8 - 2 * l)) & 0x300)];
-#if defined(__HIPCC__)
             signed8t(e.x, e.y, sgn[(w[1] >> (8 * l)) & 255], q[2 * l], q[2 * l + 1]);
-#else
-            signed8(e.x, e.y, ((w[1] >> (8 * l)) & 255) * 0x01010101u, q[2 * l], q[2 * l + 1]);
-#endif
         }
         const float d = half_at(w[2]);
         const uint32_t sc = w[2] >> 24;
@@ -429,11 +432,7 @@ __device__ __forceinline__ void convert(const uint32_t (&w)[NW], const uint8_t* 
 #pragma unroll
         for (int l = 0; l < 4; ++l) {
             const uint32_t i0 = (w[l >> 1] >> (16 * (l & 1))) & 255, i1 = (w[l >> 1] >> (16 * (l & 1) + 8)) & 255;
-#if defined(__HIPCC__)
             signed8t(g[i0], g[i1], sgn[(w[2] >> (7 * l)) & 127], q[2 * l], q[2 * l + 1]);
-#else
-            signed8(g[i0], g[i1], unpack_ksigns(w[2] >> (7 * l)), q[2 * l], q[2 * l + 1]);
-#endif
         }
         s0 = s1 = half_at(w[3]) * (float) (2 * (w[2] >> 28) + 1) * 0.25f;
     } else if constexpr (T == T_IQ3_S) {
@@ -442,13 +441,8 @@ __device__ __forceinline__ void convert(const uint32_t (&w)[NW], const uint8_t* 
 #pragma unroll
         for (int l = 0; l < 4; ++l) {
             const uint32_t i0 = (w[l >> 1] >> (16 * (l & 1))) & 255, i1 = (w[l >> 1] >> (16 * (l & 1) + 8)) & 255;
-#if defined(__HIPCC__)
             signed8t(g[i0 | ((qh << (8 - 2 * l)) & 256)], g[i1 | ((qh << (7 - 2 * l)) & 256)],
                      sgn[(w[2] >> (8 * l)) & 255], q[2 * l], q[2 * l + 1]);
-#else
-            signed8(g[i0 | ((qh << (8 - 2 * l)) & 256)], g[i1 | ((qh << (7 - 2 * l)) & 256)],
-                    ((w[2] >> (8 * l)) & 255) * 0x01010101u, q[2 * l], q[2 * l + 1]);
-#endif
         }
         s0 = s1 = half_at(w[3]) * (float) (1 + 2 * (w[3] >> 24));
     } else if constexpr (T == T_IQ4_XS || T == T_IQ4_NL) {
@@ -505,12 +499,17 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
     uint8_t* stages = (uint8_t*) (ws + 2 * WS_FLOATS);                // [AS][TR][AB] activations
     int* srow = (int*) (stages + AS * ACT_STAGE);                     // [TR] the activation row of each tile row
     uint8_t* sgrid = (uint8_t*) (srow + TR);                          // the codebook
+    SignEntry* ssign = (SignEntry*) (sgrid + grid_bytes(WT));         // the sign masks
 
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, tig = lane & 3;
     const int wf = warp % WW, nb0 = 16 * (warp / WW);
     if constexpr (grid_bytes(WT) > 0) {
         const uint32_t* gs = (const uint32_t*) grid_src<WT>();
         for (int i = tid; i < grid_bytes(WT) / 4; i += TH) ((uint32_t*) sgrid)[i] = gs[i];
+    }
+    if constexpr (sign_entries(WT) > 0) {
+        constexpr bool PAR = sign_entries(WT) == 128;
+        for (int i = tid; i < sign_entries(WT); i += TH) ssign[i] = sign_entry(i, PAR);
     }
     uint32_t kv[4] = {0, 0, 0, 0};
     if constexpr (WT == T_IQ4_XS || WT == T_IQ4_NL) {
@@ -584,7 +583,7 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
             if (!dec) return;
             uint32_t q[8];
             float s0, s1;
-            convert<WT>(raw, sgrid, kv, q, s0, s1);
+            convert<WT>(raw, sgrid, kv, q, s0, s1, sign_entries(WT) > 0 ? ssign : nullptr);
             uint4* d = (uint4*) (wt + buf * WT_BYTES + ur * WLD + 32 * uj);
             d[0] = make_uint4(q[0], q[1], q[2], q[3]);
             d[1] = make_uint4(q[4], q[5], q[6], q[7]);

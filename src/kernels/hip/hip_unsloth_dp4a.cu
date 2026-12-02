@@ -41,10 +41,206 @@ __device__ __forceinline__ void hip_k_scale_min(const uint8_t* scales8, int bq8_
 template <int TY>
 struct HipSplit;
 
+// Q4_0 (2): QK=32, 2 items per block (step=2)
+template <>
+struct HipSplit<2> {
+    static constexpr int qk = 32, ipb = 2, step = 2, grid_words = 0;
+    static constexpr bool has_grid = false;
+    struct W {
+        int vi0[2], vi1[2];
+        float d;
+    };
+    __device__ static __forceinline__ W load(const uint8_t* row, int kbx, int iqs, const uint32_t*) {
+        const auto* b = reinterpret_cast<const block_q4_0*>(row) + kbx;
+        W r;
+#pragma unroll
+        for (int i = 0; i < 2; ++i) {
+            const int v = hip_ld_b2(b->qs, iqs + i);
+            r.vi0[i] = (v >> 0) & 0x0F0F0F0F;
+            r.vi1[i] = (v >> 4) & 0x0F0F0F0F;
+        }
+        r.d = __half2float(b->d);
+        return r;
+    }
+    __device__ static __forceinline__ float apply(const W& r, const block_q8_1* bq8, int iqs) {
+        int sumi = 0;
+#pragma unroll
+        for (int i = 0; i < 2; ++i) {
+            sumi = hip_dp4a(r.vi0[i], hip_ld_b4(bq8->qs, iqs + i), sumi);
+            sumi = hip_dp4a(r.vi1[i], hip_ld_b4(bq8->qs, iqs + i + 4), sumi);
+        }
+        const float2 ds = __half22float2(bq8->ds);
+        return r.d * (static_cast<float>(sumi) * ds.x - 4.0f * ds.y);
+    }
+};
+
+// IQ4_NL (20): QK=32, 2 items per block (step=2). 6-op v_perm_b32 LUT16!
+template <>
+struct HipSplit<20> {
+    static constexpr int qk = 32, ipb = 2, step = 2, grid_words = 0;
+    static constexpr bool has_grid = false;
+    struct W {
+        int2 v[2];
+        float d;
+    };
+    __device__ static __forceinline__ W load(const uint8_t* row, int kbx, int iqs, const uint32_t*) {
+        const auto* b = reinterpret_cast<const block_iq4_nl*>(row) + kbx;
+        W r;
+#pragma unroll
+        for (int i = 0; i < 2; ++i) {
+            r.v[i] = hip_iq4_lut16(static_cast<uint32_t>(hip_ld_b2(b->qs, iqs + i)));
+        }
+        r.d = __half2float(b->d);
+        return r;
+    }
+    __device__ static __forceinline__ float apply(const W& r, const block_q8_1* bq8, int iqs) {
+        int sumi = 0;
+#pragma unroll
+        for (int i = 0; i < 2; ++i) {
+            sumi = hip_dp4a(r.v[i].x, hip_ld_b4(bq8->qs, iqs + i), sumi);
+            sumi = hip_dp4a(r.v[i].y, hip_ld_b4(bq8->qs, iqs + i + 4), sumi);
+        }
+        return r.d * __low2float(bq8->ds) * static_cast<float>(sumi);
+    }
+};
+
+// Q2_K (10): QK=256, 16 items per block (step=1)
+template <>
+struct HipSplit<10> {
+    static constexpr int qk = 256, ipb = 16, step = 1, grid_words = 0;
+    static constexpr bool has_grid = false;
+    struct W {
+        int vi[4], sc[4], m[4];
+        float2 dm;
+    };
+    __device__ static __forceinline__ W load(const uint8_t* row, int kbx, int iqs, const uint32_t*) {
+        const auto* b = reinterpret_cast<const block_q2_K*>(row) + kbx;
+        const uint8_t* scales = b->scales + (iqs - (iqs & 7) + ((iqs & 7) >> 2));
+        const int v = hip_ld_b4(b->qs, iqs);
+        W r;
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const int s = scales[2 * i];
+            r.vi[i] = (v >> (2 * i)) & 0x03030303;
+            r.sc[i] = s & 0xF;
+            const int mv = s >> 4;
+            r.m[i] = mv * 0x01010101;
+        }
+        r.dm = __half22float2(b->dm);
+        return r;
+    }
+    __device__ static __forceinline__ float apply(const W& r, const block_q8_1* bq8, int iqs) {
+        const int bq8_off = 4 * (iqs >> 3);
+        const int q8_idx = iqs & 7;
+        float sumf_d = 0.0f, sumf_m = 0.0f;
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const block_q8_1* bi = bq8 + bq8_off + i;
+            const int u = hip_ld_b4(bi->qs, q8_idx);
+            const float d8 = __low2float(bi->ds);
+            sumf_d += d8 * static_cast<float>(hip_dp4a(r.vi[i], u, 0) * r.sc[i]);
+            sumf_m += d8 * static_cast<float>(hip_dp4a(r.m[i], u, 0));
+        }
+        return r.dm.x * sumf_d - r.dm.y * sumf_m;
+    }
+};
+
+// Q3_K (11): QK=256, 16 items per block (step=1)
+template <>
+struct HipSplit<11> {
+    static constexpr int qk = 256, ipb = 16, step = 1, grid_words = 0;
+    static constexpr bool has_grid = false;
+    struct W {
+        int vi[4], sc[4];
+        float d;
+    };
+    __device__ static __forceinline__ W load(const uint8_t* row, int kbx, int iqs, const uint32_t*) {
+        const auto* b = reinterpret_cast<const block_q3_K*>(row) + kbx;
+        const int bq8_off = 4 * (iqs >> 3);
+        const int sc_off = iqs - (iqs & 7) + ((iqs & 7) >> 2);
+        const int vl = hip_ld_b2(b->qs, iqs);
+        const int vh = ~hip_ld_b2(b->hmask, iqs & 7) >> bq8_off;
+        W r;
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const int isc = sc_off + 2 * i;
+            const int sc_low = (b->scales[isc & 7] >> (4 * (isc >> 3))) & 0xF;
+            const int sc_high = ((b->scales[8 + (isc & 3)] >> (2 * (isc >> 2))) & 3) << 4;
+            r.sc[i] = (sc_low | sc_high) - 32;
+            r.vi[i] = ((vl >> (2 * i)) & 0x03030303) | (((vh >> i) & 0x01010101) * 252);
+        }
+        r.d = __half2float(b->d);
+        return r;
+    }
+    __device__ static __forceinline__ float apply(const W& r, const block_q8_1* bq8, int iqs) {
+        const int bq8_off = 4 * (iqs >> 3);
+        const int q8_idx = iqs & 7;
+        float sumf = 0.0f;
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {
+            const block_q8_1* bi = bq8 + bq8_off + i;
+            const int u = hip_ld_b4(bi->qs, q8_idx);
+            sumf += __low2float(bi->ds) * static_cast<float>(hip_dp4a(r.vi[i], u, 0) * r.sc[i]);
+        }
+        return r.d * sumf;
+    }
+};
+
+// IQ3_S (21): QK=256, 8 items per block (step=2). 512-word LDS grid + 3-op sign negate!
+template <>
+struct HipSplit<21> {
+    static constexpr int qk = 256, ipb = 8, step = 2, grid_words = 512;
+    static constexpr bool has_grid = true;
+    struct W {
+        int g[8];
+        int ls;
+        float d;
+    };
+    __device__ static __forceinline__ W load(const uint8_t* row, int kbx, int iqs, const uint32_t* sgrid) {
+        const auto* b = reinterpret_cast<const block_iq3_s*>(row) + kbx;
+        const int2 q3p = make_int2(hip_ld_b2(b->qs, iqs), hip_ld_b2(b->qs, iqs + 1));
+        const auto* q3 = reinterpret_cast<const uint8_t*>(&q3p);
+        const int qh = b->qh[iqs >> 1];
+        const uint32_t sg32 = static_cast<uint32_t>(hip_ld_b2(b->signs, iqs >> 1));
+        const uint32_t* gl = sgrid ? sgrid : iq3s_grid;
+        W r;
+#pragma unroll
+        for (int l0 = 0; l0 < 8; l0 += 2) {
+            const uint32_t g0 = gl[q3[l0 + 0] | ((qh << (8 - l0)) & 0x100)];
+            const uint32_t g1 = gl[q3[l0 + 1] | ((qh << (7 - l0)) & 0x100)];
+            const uint32_t sb = (sg32 >> (4 * l0)) & 0xFFu;
+            r.g[l0 + 0] = hip_iq_sign_negate(g0, sb & 0xFu);
+            r.g[l0 + 1] = hip_iq_sign_negate(g1, sb >> 4);
+        }
+        r.ls = 1 + 2 * ((b->scales[iqs >> 2] >> ((iqs << 1) & 4)) & 0xF);
+        r.d = __half2float(b->d);
+        return r;
+    }
+    __device__ static __forceinline__ float apply(const W& r, const block_q8_1* bq8, int iqs) {
+        const block_q8_1* bi = bq8 + (iqs >> 1);
+        int sumi = 0;
+#pragma unroll
+        for (int l0 = 0; l0 < 8; ++l0) {
+            sumi = hip_dp4a(r.g[l0], hip_ld_b4(bi->qs, l0), sumi);
+        }
+        return r.d * __low2float(bi->ds) * static_cast<float>(sumi * r.ls);
+    }
+};
+
+template <int TY>
+__device__ __forceinline__ void hip_stage_grid(uint32_t* sgrid, int tid) {
+    if constexpr (TY == 18) {
+        sgrid[tid] = iq3xxs_grid[tid];
+    } else if constexpr (TY == 21) {
+        sgrid[tid] = iq3s_grid[tid];
+        sgrid[tid + 256] = iq3s_grid[tid + 256];
+    }
+}
+
 // Q4_K (12): QK=256, 16 items per block (step=2)
 template <>
 struct HipSplit<12> {
-    static constexpr int qk = 256, ipb = 16, step = 2;
+    static constexpr int qk = 256, ipb = 16, step = 2, grid_words = 0;
     static constexpr bool has_grid = false;
     struct W {
         int v0[2], v1[2];
@@ -92,7 +288,7 @@ struct HipSplit<12> {
 // Q5_K (13): QK=256, 16 items per block (step=2)
 template <>
 struct HipSplit<13> {
-    static constexpr int qk = 256, ipb = 16, step = 2;
+    static constexpr int qk = 256, ipb = 16, step = 2, grid_words = 0;
     static constexpr bool has_grid = false;
     struct W {
         int v0[2], v1[2];
@@ -144,7 +340,7 @@ struct HipSplit<13> {
 // Q6_K (14): QK=256, 32 items per block (step=1)
 template <>
 struct HipSplit<14> {
-    static constexpr int qk = 256, ipb = 32, step = 1;
+    static constexpr int qk = 256, ipb = 32, step = 1, grid_words = 0;
     static constexpr bool has_grid = false;
     struct W {
         int vi[2];
@@ -185,7 +381,7 @@ struct HipSplit<14> {
 // Q8_0 (8): QK=32, 4 items per block (step=2)
 template <>
 struct HipSplit<8> {
-    static constexpr int qk = 32, ipb = 4, step = 2;
+    static constexpr int qk = 32, ipb = 4, step = 2, grid_words = 0;
     static constexpr bool has_grid = false;
     struct W {
         int q[2];
@@ -209,7 +405,7 @@ struct HipSplit<8> {
 // IQ4_XS (23): QK=256, 8 items per block (step=4). 6-op v_perm_b32 LUT16!
 template <>
 struct HipSplit<23> {
-    static constexpr int qk = 256, ipb = 8, step = 4;
+    static constexpr int qk = 256, ipb = 8, step = 4, grid_words = 0;
     static constexpr bool has_grid = false;
     struct W {
         int2 v[4];
@@ -242,7 +438,7 @@ struct HipSplit<23> {
 // IQ3_XXS (18): QK=256, 8 items per block (step=2). LDS grid + 3-op sign negate!
 template <>
 struct HipSplit<18> {
-    static constexpr int qk = 256, ipb = 8, step = 2;
+    static constexpr int qk = 256, ipb = 8, step = 2, grid_words = 256;
     static constexpr bool has_grid = true;
     struct W {
         int g[8];
@@ -283,7 +479,7 @@ struct HipSplit<18> {
 // NVFP4 (40): QK=64, 2 items per block (step=4). 6-op v_perm_b32 LUT16!
 template <>
 struct HipSplit<40> {
-    static constexpr int qk = 64, ipb = 2, step = 4;
+    static constexpr int qk = 64, ipb = 2, step = 4, grid_words = 0;
     static constexpr bool has_grid = false;
     struct W {
         int2 v0[2], v1[2];
@@ -327,20 +523,46 @@ __global__ void __launch_bounds__(256) hip_dp4a_mmvq_kernel(
     const block_q8_1* __restrict__ X, float* __restrict__ Y,
     int n_in, int n_out, float global_scale) {
     using S = HipSplit<TY>;
-    __shared__ uint32_t sgrid[S::has_grid ? 256 : 1];
+    __shared__ uint32_t sgrid[S::grid_words > 0 ? S::grid_words : 1];
     if constexpr (S::has_grid) {
-        sgrid[threadIdx.x] = iq3xxs_grid[threadIdx.x];
+        hip_stage_grid<TY>(sgrid, threadIdx.x);
         hip_lds_barrier();
     }
     const int tid = threadIdx.x;
+    const int nb = n_in / S::qk;
+    const int n_items = nb * S::ipb;
+    const int xb = n_in / 32;
+    if (n_items <= 16) {
+        const int sub = tid >> 4;
+        const int slane = tid & 15;
+        const int row = static_cast<int>(blockIdx.x) * 16 + sub;
+        if (row >= n_out) return;
+        const uint8_t* wr = W + static_cast<std::size_t>(row) * row_bytes;
+        float acc[NC];
+#pragma unroll
+        for (int c = 0; c < NC; ++c) acc[c] = 0.0f;
+        for (int k = slane; k < n_items; k += 16) {
+            const int kbx = k / S::ipb;
+            const int iqs = S::step * (k % S::ipb);
+            const typename S::W rw = S::load(wr, kbx, iqs, S::has_grid ? sgrid : nullptr);
+#pragma unroll
+            for (int c = 0; c < NC; ++c) {
+                acc[c] += S::apply(rw, X + static_cast<std::size_t>(c) * xb + kbx * (S::qk / 32), iqs);
+            }
+        }
+#pragma unroll
+        for (int c = 0; c < NC; ++c) {
+#pragma unroll
+            for (int o = 8; o > 0; o >>= 1) acc[c] += __shfl_xor(acc[c], o, 16);
+            if (slane == 0) Y[static_cast<std::size_t>(c) * n_out + row] = acc[c] * global_scale;
+        }
+        return;
+    }
     const int wave = tid >> 5;
     const int lane = tid & 31;
     const int row = static_cast<int>(blockIdx.x) * 8 + wave;
     if (row >= n_out) return;
 
-    const int nb = n_in / S::qk;
-    const int n_items = nb * S::ipb;
-    const int xb = n_in / 32;
     const uint8_t* wr = W + static_cast<std::size_t>(row) * row_bytes;
 
     float acc[NC];
@@ -367,7 +589,10 @@ __global__ void __launch_bounds__(256) hip_dp4a_mmvq_kernel(
 template <int TY>
 void launch_dp4a_mmvq_ty(const uint8_t* W, std::size_t rb, const block_q8_1* X, float* Y,
                          int n_in, int n_out, int ncols, float gscale, hipStream_t s) {
-    const unsigned blocks = static_cast<unsigned>((n_out + 7) / 8);
+    using S = HipSplit<TY>;
+    const int n_items = (n_in / S::qk) * S::ipb;
+    const int rpb = n_items <= 16 ? 16 : 8;
+    const unsigned blocks = static_cast<unsigned>((n_out + rpb - 1) / rpb);
     const int xs = n_in / 32;
     for (int c0 = 0; c0 < ncols; c0 += 8) {
         const int nc = (ncols - c0) < 8 ? (ncols - c0) : 8;
@@ -406,9 +631,9 @@ template <int TY, typename SlotT>
 __global__ void __launch_bounds__(256) hip_dp4a_slots_kernel(
     SlotT slots, std::size_t row_bytes, int n_in, int n_out) {
     using S = HipSplit<TY>;
-    __shared__ uint32_t sgrid[S::has_grid ? 256 : 1];
+    __shared__ uint32_t sgrid[S::grid_words > 0 ? S::grid_words : 1];
     if constexpr (S::has_grid) {
-        sgrid[threadIdx.x] = iq3xxs_grid[threadIdx.x];
+        hip_stage_grid<TY>(sgrid, threadIdx.x);
         hip_lds_barrier();
     }
     const HipSlotPtr at = hip_slot_ptr(slots, static_cast<int>(blockIdx.y));
@@ -459,6 +684,141 @@ void launch_dp4a_slots_ty(const SlotT& slots, int count, std::size_t rb, int n_i
     hip_dp4a_slots_kernel<TY, SlotT><<<grid, 256, 0, s>>>(slots, rb, n_in, n_out);
 }
 
+// 1c. Wave32 DP4A grouped slots / indirect-ids kernel (loads each unique expert weight ONCE across m=1..8 tokens)
+template <int TY, int MC, bool SUB16, typename IdxT>
+__device__ __forceinline__ void hip_dp4a_grp_chunk(
+    const uint8_t* __restrict__ wr, const uint8_t* __restrict__ x_base, std::size_t x_stride,
+    float* __restrict__ y_base, std::size_t y_stride, const IdxT* __restrict__ x_idx,
+    const IdxT* __restrict__ y_idx, int m, int row, int n_items, int lane, const uint32_t* sgrid) {
+    using S = HipSplit<TY>;
+    const block_q8_1* xp[MC];
+    int yr[MC];
+#pragma unroll
+    for (int c = 0; c < MC; ++c) {
+        const int ci = c < m ? c : 0;
+        xp[c] = reinterpret_cast<const block_q8_1*>(x_base + static_cast<std::size_t>(x_idx[ci]) * x_stride);
+        yr[c] = static_cast<int>(y_idx[ci]);
+    }
+    float acc[MC];
+#pragma unroll
+    for (int c = 0; c < MC; ++c) acc[c] = 0.0f;
+    constexpr int kStep = SUB16 ? 16 : 32;
+    for (int k = lane; k < n_items; k += kStep) {
+        const int kbx = k / S::ipb;
+        const int iqs = S::step * (k % S::ipb);
+        const typename S::W rw = S::load(wr, kbx, iqs, S::has_grid ? sgrid : nullptr);
+#pragma unroll
+        for (int c = 0; c < MC; ++c) {
+            if (c < m) acc[c] += S::apply(rw, xp[c] + kbx * (S::qk / 32), iqs);
+        }
+    }
+#pragma unroll
+    for (int c = 0; c < MC; ++c) {
+        if (c < m) {
+            float v = acc[c];
+            if constexpr (SUB16) {
+#pragma unroll
+                for (int o = 8; o > 0; o >>= 1) v += __shfl_xor(v, o, 16);
+            } else {
+                v = hip_wsum32(v);
+            }
+            if (lane == 0) y_base[static_cast<std::size_t>(yr[c]) * y_stride + row] = v;
+        }
+    }
+}
+
+template <int TY, bool SUB16, typename IdxT>
+__device__ __forceinline__ void hip_dp4a_grp_body(
+    const uint8_t* w, const uint8_t* x_base, std::size_t x_stride, float* y_base, std::size_t y_stride,
+    const IdxT* x_idx, const IdxT* y_idx, int cnt, std::size_t row_bytes, int n_in, int n_out, const uint32_t* sgrid) {
+    using S = HipSplit<TY>;
+    const int tid = threadIdx.x;
+    const int row = SUB16 ? (static_cast<int>(blockIdx.x) * 16 + (tid >> 4))
+                          : (static_cast<int>(blockIdx.x) * 8 + (tid >> 5));
+    if (row >= n_out) return;
+    const int lane = SUB16 ? (tid & 15) : (tid & 31);
+    const int n_items = (n_in / S::qk) * S::ipb;
+    const uint8_t* wr = w + static_cast<std::size_t>(row) * row_bytes;
+    for (int b0 = 0; b0 < cnt; b0 += 8) {
+        const int m = (cnt - b0) < 8 ? (cnt - b0) : 8;
+        const IdxT* xi = x_idx + b0;
+        const IdxT* yi = y_idx + b0;
+        if (m == 1)
+            hip_dp4a_grp_chunk<TY, 1, SUB16>(wr, x_base, x_stride, y_base, y_stride, xi, yi, 1, row, n_items, lane, sgrid);
+        else if (m == 2)
+            hip_dp4a_grp_chunk<TY, 2, SUB16>(wr, x_base, x_stride, y_base, y_stride, xi, yi, 2, row, n_items, lane, sgrid);
+        else if (m <= 4)
+            hip_dp4a_grp_chunk<TY, 4, SUB16>(wr, x_base, x_stride, y_base, y_stride, xi, yi, m, row, n_items, lane, sgrid);
+        else
+            hip_dp4a_grp_chunk<TY, 8, SUB16>(wr, x_base, x_stride, y_base, y_stride, xi, yi, m, row, n_items, lane, sgrid);
+    }
+}
+
+template <int TY, bool SUB16>
+__global__ void __launch_bounds__(256) hip_dp4a_slots_grouped_kernel(
+    MmvqSlotsGrouped grp, std::size_t row_bytes, int n_in, int n_out) {
+    using S = HipSplit<TY>;
+    __shared__ uint32_t sgrid[S::grid_words > 0 ? S::grid_words : 1];
+    if constexpr (S::has_grid) {
+        hip_stage_grid<TY>(sgrid, threadIdx.x);
+        hip_lds_barrier();
+    }
+    const int u = static_cast<int>(blockIdx.y);
+    if (u >= grp.n_groups) return;
+    const int off0 = static_cast<int>(grp.off[u]);
+    const int cnt = static_cast<int>(grp.off[u + 1]) - off0;
+    if (cnt <= 0) return;
+    hip_dp4a_grp_body<TY, SUB16>(static_cast<const uint8_t*>(grp.w[u]), static_cast<const uint8_t*>(grp.x_base),
+                                 grp.x_stride, grp.y_base, grp.y_stride, grp.x_idx + off0, grp.y_idx + off0, cnt,
+                                 row_bytes, n_in, n_out, S::has_grid ? sgrid : nullptr);
+}
+
+template <int TY, bool SUB16>
+__global__ void __launch_bounds__(256) hip_dp4a_ids_grouped_kernel(
+    MmvqIdsGrouped grp, std::size_t row_bytes, int n_in, int n_out) {
+    using S = HipSplit<TY>;
+    __shared__ uint32_t sgrid[S::grid_words > 0 ? S::grid_words : 1];
+    if constexpr (S::has_grid) {
+        hip_stage_grid<TY>(sgrid, threadIdx.x);
+        hip_lds_barrier();
+    }
+    const int u = static_cast<int>(blockIdx.y);
+    if (u >= *grp.g_n_uniq) return;
+    const int off0 = grp.g_off[u];
+    const int cnt = grp.g_off[u + 1] - off0;
+    if (cnt <= 0) return;
+    const uint8_t* w = static_cast<const uint8_t*>(grp.table[grp.g_exp[u]]) + grp.w_offset;
+    hip_dp4a_grp_body<TY, SUB16>(w, static_cast<const uint8_t*>(grp.x), grp.x_stride, grp.y, grp.y_stride,
+                                 grp.g_x_idx + off0, grp.g_y_idx + off0, cnt, row_bytes, n_in, n_out,
+                                 S::has_grid ? sgrid : nullptr);
+}
+
+template <int TY>
+void launch_dp4a_slots_grouped_ty(const MmvqSlotsGrouped& grp, std::size_t rb, int n_in, int n_out, hipStream_t s) {
+    using S = HipSplit<TY>;
+    const int n_items = (n_in / S::qk) * S::ipb;
+    if (n_items <= 16) {
+        const dim3 grid(static_cast<unsigned>((n_out + 15) / 16), static_cast<unsigned>(grp.n_groups));
+        hip_dp4a_slots_grouped_kernel<TY, true><<<grid, 256, 0, s>>>(grp, rb, n_in, n_out);
+    } else {
+        const dim3 grid(static_cast<unsigned>((n_out + 7) / 8), static_cast<unsigned>(grp.n_groups));
+        hip_dp4a_slots_grouped_kernel<TY, false><<<grid, 256, 0, s>>>(grp, rb, n_in, n_out);
+    }
+}
+
+template <int TY>
+void launch_dp4a_ids_grouped_ty(const MmvqIdsGrouped& grp, int max_groups, std::size_t rb, int n_in, int n_out, hipStream_t s) {
+    using S = HipSplit<TY>;
+    const int n_items = (n_in / S::qk) * S::ipb;
+    if (n_items <= 16) {
+        const dim3 grid(static_cast<unsigned>((n_out + 15) / 16), static_cast<unsigned>(max_groups));
+        hip_dp4a_ids_grouped_kernel<TY, true><<<grid, 256, 0, s>>>(grp, rb, n_in, n_out);
+    } else {
+        const dim3 grid(static_cast<unsigned>((n_out + 7) / 8), static_cast<unsigned>(max_groups));
+        hip_dp4a_ids_grouped_kernel<TY, false><<<grid, 256, 0, s>>>(grp, rb, n_in, n_out);
+    }
+}
+
 // 2. Fused EXP_MODE=8 gate + up + SwiGLU + q8_1
 template <int TG>
 __global__ void __launch_bounds__(256) hip_exp8_gu_fused_kernel(
@@ -470,7 +830,7 @@ __global__ void __launch_bounds__(256) hip_exp8_gu_fused_kernel(
     HipExpertLayout L,
     block_q8_1* __restrict__ hq) {
     using S = HipSplit<TG>;
-    __shared__ uint32_t sgrid[S::has_grid ? 256 : 1];
+    __shared__ uint32_t sgrid[S::grid_words > 0 ? S::grid_words : 1];
     __shared__ float res[kLdsNt][64];
     extern __shared__ int sx_raw[];
 
@@ -478,7 +838,7 @@ __global__ void __launch_bounds__(256) hip_exp8_gu_fused_kernel(
     const int lane = tid & 31;
     const int warp = tid >> 5;
     if constexpr (S::has_grid) {
-        sgrid[tid] = iq3xxs_grid[tid];
+        hip_stage_grid<TG>(sgrid, tid);
     }
 
     const int ng = *n_groups;
@@ -577,14 +937,14 @@ __global__ void __launch_bounds__(256) hip_down_lds_kernel(
     HipExpertLayout L,
     float* __restrict__ out) {
     using S = HipSplit<TD>;
-    __shared__ uint32_t sgrid[S::has_grid ? 256 : 1];
+    __shared__ uint32_t sgrid[S::grid_words > 0 ? S::grid_words : 1];
     extern __shared__ int sh_raw[];
 
     const int tid = threadIdx.x;
     const int lane = tid & 31;
     const int warp = tid >> 5;
     if constexpr (S::has_grid) {
-        sgrid[tid] = iq3xxs_grid[tid];
+        hip_stage_grid<TD>(sgrid, tid);
     }
 
     const int ng = *n_groups;
@@ -730,11 +1090,16 @@ bool hip_unsloth_dp4a_mmvq(int ggml_type, const void* W_quant, const void* X_q8_
     hipStream_t s = static_cast<hipStream_t>(stream);
 
     switch (ggml_type) {
+        case 2:  launch_dp4a_mmvq_ty<2>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         case 8:  launch_dp4a_mmvq_ty<8>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
+        case 10: launch_dp4a_mmvq_ty<10>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
+        case 11: launch_dp4a_mmvq_ty<11>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         case 12: launch_dp4a_mmvq_ty<12>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         case 13: launch_dp4a_mmvq_ty<13>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         case 14: launch_dp4a_mmvq_ty<14>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         case 18: launch_dp4a_mmvq_ty<18>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
+        case 20: launch_dp4a_mmvq_ty<20>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
+        case 21: launch_dp4a_mmvq_ty<21>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         case 23: launch_dp4a_mmvq_ty<23>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         case 40: launch_dp4a_mmvq_ty<40>(wb, rb, xq, Y, n_in, n_out, ncols, global_scale, s); break;
         default: return false;
@@ -750,11 +1115,16 @@ static bool hip_unsloth_dp4a_slots_impl(int ggml_type, const SlotT& slots, int c
     if (rb == 0u) return false;
     hipStream_t s = static_cast<hipStream_t>(stream);
     switch (ggml_type) {
+        case 2:  launch_dp4a_slots_ty<2>(slots, count, rb, n_in, n_out, s); break;
         case 8:  launch_dp4a_slots_ty<8>(slots, count, rb, n_in, n_out, s); break;
+        case 10: launch_dp4a_slots_ty<10>(slots, count, rb, n_in, n_out, s); break;
+        case 11: launch_dp4a_slots_ty<11>(slots, count, rb, n_in, n_out, s); break;
         case 12: launch_dp4a_slots_ty<12>(slots, count, rb, n_in, n_out, s); break;
         case 13: launch_dp4a_slots_ty<13>(slots, count, rb, n_in, n_out, s); break;
         case 14: launch_dp4a_slots_ty<14>(slots, count, rb, n_in, n_out, s); break;
         case 18: launch_dp4a_slots_ty<18>(slots, count, rb, n_in, n_out, s); break;
+        case 20: launch_dp4a_slots_ty<20>(slots, count, rb, n_in, n_out, s); break;
+        case 21: launch_dp4a_slots_ty<21>(slots, count, rb, n_in, n_out, s); break;
         case 23: launch_dp4a_slots_ty<23>(slots, count, rb, n_in, n_out, s); break;
         case 40: launch_dp4a_slots_ty<40>(slots, count, rb, n_in, n_out, s); break;
         default: return false;
@@ -768,6 +1138,52 @@ bool hip_unsloth_dp4a_slots(int ggml_type, const MmvqSlots& slots, int count, in
 
 bool hip_unsloth_dp4a_ids(int ggml_type, const MmvqIds& ids, int count, int n_in, int n_out, void* stream) {
     return hip_unsloth_dp4a_slots_impl(ggml_type, ids, count, n_in, n_out, stream);
+}
+
+bool hip_unsloth_dp4a_slots_grouped(int ggml_type, const MmvqSlotsGrouped& grp, int n_in, int n_out, void* stream) {
+    if (!hip_dp4a_enabled() || grp.n_groups < 1 || grp.n_groups > MmvqSlotsGrouped::kMaxGroups || n_out <= 0) return false;
+    const std::size_t rb = hip_quant_row_bytes(ggml_type, n_in);
+    if (rb == 0u) return false;
+    hipStream_t s = static_cast<hipStream_t>(stream);
+    switch (ggml_type) {
+        case 2:  launch_dp4a_slots_grouped_ty<2>(grp, rb, n_in, n_out, s); break;
+        case 8:  launch_dp4a_slots_grouped_ty<8>(grp, rb, n_in, n_out, s); break;
+        case 10: launch_dp4a_slots_grouped_ty<10>(grp, rb, n_in, n_out, s); break;
+        case 11: launch_dp4a_slots_grouped_ty<11>(grp, rb, n_in, n_out, s); break;
+        case 12: launch_dp4a_slots_grouped_ty<12>(grp, rb, n_in, n_out, s); break;
+        case 13: launch_dp4a_slots_grouped_ty<13>(grp, rb, n_in, n_out, s); break;
+        case 14: launch_dp4a_slots_grouped_ty<14>(grp, rb, n_in, n_out, s); break;
+        case 18: launch_dp4a_slots_grouped_ty<18>(grp, rb, n_in, n_out, s); break;
+        case 20: launch_dp4a_slots_grouped_ty<20>(grp, rb, n_in, n_out, s); break;
+        case 21: launch_dp4a_slots_grouped_ty<21>(grp, rb, n_in, n_out, s); break;
+        case 23: launch_dp4a_slots_grouped_ty<23>(grp, rb, n_in, n_out, s); break;
+        case 40: launch_dp4a_slots_grouped_ty<40>(grp, rb, n_in, n_out, s); break;
+        default: return false;
+    }
+    return hipGetLastError() == hipSuccess;
+}
+
+bool hip_unsloth_dp4a_ids_grouped(int ggml_type, const MmvqIdsGrouped& grp, int max_groups, int n_in, int n_out, void* stream) {
+    if (!hip_dp4a_enabled() || max_groups < 1 || max_groups > 65535 || n_out <= 0) return false;
+    const std::size_t rb = hip_quant_row_bytes(ggml_type, n_in);
+    if (rb == 0u) return false;
+    hipStream_t s = static_cast<hipStream_t>(stream);
+    switch (ggml_type) {
+        case 2:  launch_dp4a_ids_grouped_ty<2>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 8:  launch_dp4a_ids_grouped_ty<8>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 10: launch_dp4a_ids_grouped_ty<10>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 11: launch_dp4a_ids_grouped_ty<11>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 12: launch_dp4a_ids_grouped_ty<12>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 13: launch_dp4a_ids_grouped_ty<13>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 14: launch_dp4a_ids_grouped_ty<14>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 18: launch_dp4a_ids_grouped_ty<18>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 20: launch_dp4a_ids_grouped_ty<20>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 21: launch_dp4a_ids_grouped_ty<21>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 23: launch_dp4a_ids_grouped_ty<23>(grp, max_groups, rb, n_in, n_out, s); break;
+        case 40: launch_dp4a_ids_grouped_ty<40>(grp, max_groups, rb, n_in, n_out, s); break;
+        default: return false;
+    }
+    return hipGetLastError() == hipSuccess;
 }
 
 bool hip_unsloth_exp8_gu_fused(const HipExpertLayout& L, const unsigned long long* grp_ptr,
@@ -789,11 +1205,16 @@ bool hip_unsloth_exp8_gu_fused(const HipExpertLayout& L, const unsigned long lon
     auto* hq = static_cast<block_q8_1*>(h_q8_1);
 
     switch (L.gu_type) {
+        case 2:  hip_exp8_gu_fused_kernel<2><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         case 8:  hip_exp8_gu_fused_kernel<8><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
+        case 10: hip_exp8_gu_fused_kernel<10><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
+        case 11: hip_exp8_gu_fused_kernel<11><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         case 12: hip_exp8_gu_fused_kernel<12><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         case 13: hip_exp8_gu_fused_kernel<13><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         case 14: hip_exp8_gu_fused_kernel<14><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         case 18: hip_exp8_gu_fused_kernel<18><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
+        case 20: hip_exp8_gu_fused_kernel<20><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
+        case 21: hip_exp8_gu_fused_kernel<21><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         case 23: hip_exp8_gu_fused_kernel<23><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         case 40: hip_exp8_gu_fused_kernel<40><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_tok, xq, L, hq); break;
         default: return false;
@@ -818,11 +1239,16 @@ bool hip_unsloth_down_lds(const HipExpertLayout& L, const unsigned long long* gr
     const auto* hq = static_cast<const block_q8_1*>(h_q8_1);
 
     switch (L.d_type) {
+        case 2:  hip_down_lds_kernel<2><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         case 8:  hip_down_lds_kernel<8><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
+        case 10: hip_down_lds_kernel<10><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
+        case 11: hip_down_lds_kernel<11><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         case 12: hip_down_lds_kernel<12><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         case 13: hip_down_lds_kernel<13><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         case 14: hip_down_lds_kernel<14><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         case 18: hip_down_lds_kernel<18><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
+        case 20: hip_down_lds_kernel<20><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
+        case 21: hip_down_lds_kernel<21><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         case 23: hip_down_lds_kernel<23><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         case 40: hip_down_lds_kernel<40><<<grid, 256, sh, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out); break;
         default: return false;

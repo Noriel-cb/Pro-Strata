@@ -588,9 +588,10 @@ protected:
     void moe_router(const Layer& L, int n);
     bool moe(Layer& L, int il, int n, const std::function<void()>* first = nullptr);
     bool card_moe(int n);
-    /// Whether moe_card() may be tried: all_cached(), or with card_partial_ every expert of each layer that keeps
-    /// its own in the cache (cpu_only layers route on the host as before).
+    /// Whether moe_card() may be tried for the whole model (all_cached(), or with card_partial_ every non-cpu_only layer).
     bool card_ready() const;
+    /// Whether layer il_at alone has all of its routed experts in VRAM and can run moe_card() on the card.
+    bool layer_card_ready(int il_at) const;
     bool moe_card(Layer& L, int il, int n);
     /// Whether n tokens take layer L's routed experts as a prompt batch, through MMQ (moe_rows()), and not a few at
     /// a time (moe()).
@@ -919,6 +920,7 @@ protected:
     int32_t *tab_ = nullptr, *h_tab_ = nullptr;   ///< a layer's row tables, in VRAM and pinned
     int32_t* iota_ = nullptr;                     ///< 0, 1, 2, ...
     int32_t* d_ids_ = nullptr;                    ///< a batch's experts and weights when it routes on the card
+    int32_t* d_grp_ = nullptr;                    ///< device grouping scratch for deduplicated verify moe_card()
     float* d_wts_ = nullptr;
     int32_t* h_ids_ = nullptr;                    ///< pinned: the experts, back from the card
     void** d_slots_ = nullptr;                    ///< every layer's L.slot on the card, n_expert_ a layer (moe_card())

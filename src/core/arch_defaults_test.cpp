@@ -66,6 +66,26 @@ int main() {
     CHECK(std::getenv("STRATA_TSUM") != nullptr && std::string(std::getenv("STRATA_TSUM")) == "0");
     CHECK(std::getenv("STRATA_QFUSE") != nullptr && std::string(std::getenv("STRATA_QFUSE")) == "1");
     for (const auto& n : set) CHECK(n != "STRATA_TSUM");
+    // gfx1033 (Steam Deck Van Gogh RDNA2): prompt & decode exact switches + opt-out
+    unset("STRATA_GFX1033_DEFAULTS");
+    for (const char* a : {"gfx1033", "gfx1033:sramecc-:xnack-"}) {
+        const auto t = arch_default_env(a);
+        CHECK(t.size() >= 15);
+        bool has_f16 = false, has_mmq = false, has_gdn_split = false, has_wait = false;
+        for (const auto& kv : t) {
+            CHECK(kv.first.rfind("STRATA_", 0) == 0);
+            CHECK(kv.first != "STRATA_QFUSE");
+            if (kv.first == "STRATA_HIP_PROMPT_F16") has_f16 = true;
+            if (kv.first == "STRATA_DENSE_MMQ") has_mmq = true;
+            if (kv.first == "STRATA_GDN_SPLIT") has_gdn_split = true;
+            if (kv.first == "STRATA_FUSE_WAIT") has_wait = true;
+        }
+        CHECK(has_f16 && has_mmq && has_gdn_split && has_wait);
+    }
+    CHECK(arch_default_env("gfx10330").empty());
+    put("STRATA_GFX1033_DEFAULTS", "0");
+    CHECK(arch_default_env("gfx1033").empty());
+    unset("STRATA_GFX1033_DEFAULTS");
     // the opt-out
     put("STRATA_GFX1151_DEFAULTS", "0");
     CHECK(arch_default_env("gfx1151").empty());

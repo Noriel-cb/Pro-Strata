@@ -55,11 +55,16 @@ struct HipExpertLayout {
 /// Bytes of one row of `n` elements for supported Unsloth quant types (0 if unsupported/misaligned).
 inline std::size_t hip_quant_row_bytes(int ggml_type, int64_t n) noexcept {
     switch (ggml_type) {
+        case 2:  return (n % 32 == 0)  ? std::size_t(n / 32)  * 18u  : 0u;  // Q4_0
         case 8:  return (n % 32 == 0)  ? std::size_t(n / 32)  * 34u  : 0u;  // Q8_0
+        case 10: return (n % 256 == 0) ? std::size_t(n / 256) * 84u  : 0u;  // Q2_K
+        case 11: return (n % 256 == 0) ? std::size_t(n / 256) * 110u : 0u;  // Q3_K
         case 12: return (n % 256 == 0) ? std::size_t(n / 256) * 144u : 0u;  // Q4_K
         case 13: return (n % 256 == 0) ? std::size_t(n / 256) * 176u : 0u;  // Q5_K
         case 14: return (n % 256 == 0) ? std::size_t(n / 256) * 210u : 0u;  // Q6_K
         case 18: return (n % 256 == 0) ? std::size_t(n / 256) * 98u  : 0u;  // IQ3_XXS
+        case 20: return (n % 32 == 0)  ? std::size_t(n / 32)  * 18u  : 0u;  // IQ4_NL
+        case 21: return (n % 256 == 0) ? std::size_t(n / 256) * 110u : 0u;  // IQ3_S
         case 23: return (n % 256 == 0) ? std::size_t(n / 256) * 136u : 0u;  // IQ4_XS
         case 40: return (n % 64 == 0)  ? std::size_t(n / 64)  * 36u  : 0u;  // NVFP4
         default: return 0u;
@@ -231,9 +236,11 @@ bool hip_dp4a_enabled();
 bool hip_unsloth_dp4a_mmvq(int ggml_type, const void* W_quant, const void* X_q8_1, float* Y,
                            int n_in, int n_out, int ncols, float global_scale, void* stream);
 
-/// Wave32 DP4A batched slots / indirect-ids decode GEMV for strata-poly cached experts.
+/// Wave32 DP4A batched slots / indirect-ids / grouped decode GEMV for strata-poly cached experts.
 bool hip_unsloth_dp4a_slots(int ggml_type, const MmvqSlots& slots, int count, int n_in, int n_out, void* stream);
 bool hip_unsloth_dp4a_ids(int ggml_type, const MmvqIds& ids, int count, int n_in, int n_out, void* stream);
+bool hip_unsloth_dp4a_slots_grouped(int ggml_type, const MmvqSlotsGrouped& grp, int n_in, int n_out, void* stream);
+bool hip_unsloth_dp4a_ids_grouped(int ggml_type, const MmvqIdsGrouped& grp, int max_groups, int n_in, int n_out, void* stream);
 
 /// Fused EXP_MODE=8 gate + up + SwiGLU + q8_1 quantization in one launch (strata QFN on RDNA2/3/4).
 bool hip_unsloth_exp8_gu_fused(const HipExpertLayout& L, const unsigned long long* grp_ptr,

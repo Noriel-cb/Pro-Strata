@@ -1987,6 +1987,185 @@ void launch_slots(const S& slots, int count, int n_in, int n_out, cudaStream_t s
     }
 }
 
+__global__ void native_group_ids_kernel(const int32_t* __restrict__ ids, int rr, int n_used,
+                                        int32_t* __restrict__ g_exp, int32_t* __restrict__ g_off,
+                                        int32_t* __restrict__ g_tok, int32_t* __restrict__ g_row,
+                                        int32_t* __restrict__ g_n_uniq) {
+    if (threadIdx.x != 0) return;
+    int uniq = 0;
+    int32_t u_exp[64];
+    int32_t u_cnt[64];
+    int32_t local_ids[64];
+    for (int i = 0; i < rr; ++i) {
+        const int32_t e = ids[i];
+        local_ids[i] = e;
+        int found = -1;
+        for (int u = 0; u < uniq; ++u) {
+            if (u_exp[u] == e) { found = u; break; }
+        }
+        if (found >= 0) {
+            ++u_cnt[found];
+        } else {
+            u_exp[uniq] = e;
+            u_cnt[uniq] = 1;
+            ++uniq;
+        }
+    }
+    int cur = 0;
+    int32_t u_pos[64];
+    for (int u = 0; u < uniq; ++u) {
+        g_exp[u] = u_exp[u];
+        g_off[u] = cur;
+        u_pos[u] = cur;
+        cur += u_cnt[u];
+    }
+    g_off[uniq] = cur;
+    *g_n_uniq = uniq;
+    for (int i = 0; i < rr; ++i) {
+        const int32_t e = local_ids[i];
+        for (int u = 0; u < uniq; ++u) {
+            if (u_exp[u] == e) {
+                const int p = u_pos[u]++;
+                g_row[p] = i;
+                g_tok[p] = i / n_used;
+                break;
+            }
+        }
+    }
+}
+
+template<typename F, int ROWS, int MC, typename IdxT>
+__device__ __forceinline__ void grouped_mmvq_chunk(const typename F::Block* __restrict__ w,
+                                                   const uint8_t* __restrict__ x_base, std::size_t x_stride,
+                                                   float* __restrict__ y_base, std::size_t y_stride,
+                                                   const IdxT* __restrict__ x_idx, const IdxT* __restrict__ y_idx,
+                                                   int m, int row0, int blocks_per_row, int n_out, int lane) {
+    constexpr int BPI_W = WARP / F::T;
+    const int kqs = F::kqs(lane);
+    const Q81Block* xp[MC];
+    int yr[MC];
+#pragma unroll
+    for (int c = 0; c < MC; ++c) {
+        const int ci = c < m ? c : 0;
+        xp[c] = reinterpret_cast<const Q81Block*>(x_base + std::size_t(x_idx[ci]) * x_stride);
+        yr[c] = y_idx[ci];
+    }
+    float tmp[ROWS][MC];
+#pragma unroll
+    for (int i = 0; i < ROWS; ++i)
+#pragma unroll
+        for (int c = 0; c < MC; ++c) tmp[i][c] = 0.0f;
+    for (int kbx = lane / F::T; kbx < blocks_per_row; kbx += BPI_W) {
+#pragma unroll
+        for (int i = 0; i < ROWS; ++i) {
+            if (row0 + i < n_out) {
+                const std::size_t block = std::size_t(row0 + i) * blocks_per_row + kbx;
+                const auto wb = F::load(w + block, kqs);
+#pragma unroll
+                for (int c = 0; c < MC; ++c) {
+                    if (c < m) tmp[i][c] += F::apply(wb, xp[c] + kbx * F::KBY, kqs);
+                }
+            }
+        }
+    }
+#pragma unroll
+    for (int i = 0; i < ROWS; ++i) {
+        if (row0 + i < n_out) {
+#pragma unroll
+            for (int c = 0; c < MC; ++c) {
+                if (c < m) {
+                    const float sum = warp_sum(tmp[i][c]);
+                    if (lane == 0) y_base[std::size_t(yr[c]) * y_stride + (row0 + i)] = sum;
+                }
+            }
+        }
+    }
+}
+
+template<typename F, int ROWS>
+__launch_bounds__(WARPS * WARP)
+__global__ void native_mmvq_ids_grouped_kernel(MmvqIdsGrouped grp, int n_in, int n_out) {
+    const int u = int(blockIdx.y);
+    if (u >= *grp.g_n_uniq) return;
+    const int row0 = ROWS * (int(blockIdx.x) * WARPS + int(threadIdx.y));
+    if (row0 >= n_out) return;
+    const int off0 = grp.g_off[u];
+    const int cnt = grp.g_off[u + 1] - off0;
+    if (cnt <= 0) return;
+    const int eid = grp.g_exp[u];
+    const auto* w = reinterpret_cast<const typename F::Block*>(
+        static_cast<const uint8_t*>(grp.table[eid]) + grp.w_offset);
+    const auto* x_base = static_cast<const uint8_t*>(grp.x);
+    const int blocks_per_row = n_in / F::DIV;
+    const int lane = int(threadIdx.x);
+    for (int b0 = 0; b0 < cnt; b0 += 8) {
+        const int m = min(8, cnt - b0);
+        const int32_t* xi = grp.g_x_idx + off0 + b0;
+        const int32_t* yi = grp.g_y_idx + off0 + b0;
+        if (m == 1)
+            grouped_mmvq_chunk<F, ROWS, 1>(w, x_base, grp.x_stride, grp.y, grp.y_stride, xi, yi, 1, row0,
+                                           blocks_per_row, n_out, lane);
+        else if (m == 2)
+            grouped_mmvq_chunk<F, ROWS, 2>(w, x_base, grp.x_stride, grp.y, grp.y_stride, xi, yi, 2, row0,
+                                           blocks_per_row, n_out, lane);
+        else if (m <= 4)
+            grouped_mmvq_chunk<F, ROWS, 4>(w, x_base, grp.x_stride, grp.y, grp.y_stride, xi, yi, m, row0,
+                                           blocks_per_row, n_out, lane);
+        else
+            grouped_mmvq_chunk<F, ROWS, 8>(w, x_base, grp.x_stride, grp.y, grp.y_stride, xi, yi, m, row0,
+                                           blocks_per_row, n_out, lane);
+    }
+}
+
+template<typename F>
+void launch_ids_grouped(const MmvqIdsGrouped& grp, int max_groups, int n_in, int n_out, cudaStream_t s) {
+    constexpr int ROWS = (F::DIV == 32) ? 4 : 2;
+    const dim3 threads(WARP, WARPS);
+    const dim3 blocks(unsigned((std::size_t(n_out) + ROWS * WARPS - 1) / (ROWS * WARPS)), unsigned(max_groups));
+    native_mmvq_ids_grouped_kernel<F, ROWS><<<blocks, threads, 0, s>>>(grp, n_in, n_out);
+}
+
+template<typename F, int ROWS>
+__launch_bounds__(WARPS * WARP)
+__global__ void native_mmvq_slots_grouped_kernel(MmvqSlotsGrouped grp, int n_in, int n_out) {
+    const int u = int(blockIdx.y);
+    if (u >= grp.n_groups) return;
+    const int row0 = ROWS * (int(blockIdx.x) * WARPS + int(threadIdx.y));
+    if (row0 >= n_out) return;
+    const int off0 = int(grp.off[u]);
+    const int cnt = int(grp.off[u + 1]) - off0;
+    if (cnt <= 0) return;
+    const auto* w = reinterpret_cast<const typename F::Block*>(grp.w[u]);
+    const auto* x_base = static_cast<const uint8_t*>(grp.x_base);
+    const int blocks_per_row = n_in / F::DIV;
+    const int lane = int(threadIdx.x);
+    for (int b0 = 0; b0 < cnt; b0 += 8) {
+        const int m = min(8, cnt - b0);
+        const uint8_t* xi = grp.x_idx + off0 + b0;
+        const uint8_t* yi = grp.y_idx + off0 + b0;
+        if (m == 1)
+            grouped_mmvq_chunk<F, ROWS, 1>(w, x_base, grp.x_stride, grp.y_base, grp.y_stride, xi, yi, 1, row0,
+                                           blocks_per_row, n_out, lane);
+        else if (m == 2)
+            grouped_mmvq_chunk<F, ROWS, 2>(w, x_base, grp.x_stride, grp.y_base, grp.y_stride, xi, yi, 2, row0,
+                                           blocks_per_row, n_out, lane);
+        else if (m <= 4)
+            grouped_mmvq_chunk<F, ROWS, 4>(w, x_base, grp.x_stride, grp.y_base, grp.y_stride, xi, yi, m, row0,
+                                           blocks_per_row, n_out, lane);
+        else
+            grouped_mmvq_chunk<F, ROWS, 8>(w, x_base, grp.x_stride, grp.y_base, grp.y_stride, xi, yi, m, row0,
+                                           blocks_per_row, n_out, lane);
+    }
+}
+
+template<typename F>
+void launch_slots_grouped(const MmvqSlotsGrouped& grp, int n_in, int n_out, cudaStream_t s) {
+    constexpr int ROWS = (F::DIV == 32) ? 4 : 2;
+    const dim3 threads(WARP, WARPS);
+    const dim3 blocks(unsigned((std::size_t(n_out) + ROWS * WARPS - 1) / (ROWS * WARPS)), unsigned(grp.n_groups));
+    native_mmvq_slots_grouped_kernel<F, ROWS><<<blocks, threads, 0, s>>>(grp, n_in, n_out);
+}
+
 #if !defined(__HIPCC__)   // CUDA only: the HIP paths keep native_mmvq's kernels
 // ============================ ncols = 2..4 from interleaved activations (fork F4, Eddoursul) ============================
 //
@@ -3078,6 +3257,9 @@ void native_q3_k_mmvq(const void* weights, const void* x_q8_1, float* y,
     validate_pointer(x_q8_1);
     validate_pointer(y);
     validate_stream(stream);
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+    if (hip_unsloth::hip_unsloth_dp4a_mmvq(11, weights, x_q8_1, y, n_in, n_out, ncols, 1.0f, stream)) return;
+#endif
     STRATA_WAVE_MMVQ(Q3KTraits)
     if (ncols > 1) {
         launch_multi<Q3KTraits>(weights, x_q8_1, y, n_in, n_out, ncols, stream);
@@ -3119,6 +3301,9 @@ void native_q2_k_mmvq(const void* weights, const void* x_q8_1, float* y,
     validate_pointer(x_q8_1);
     validate_pointer(y);
     validate_stream(stream);
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+    if (hip_unsloth::hip_unsloth_dp4a_mmvq(10, weights, x_q8_1, y, n_in, n_out, ncols, 1.0f, stream)) return;
+#endif
     const auto* w = static_cast<const Q2KBlock*>(weights);
     const auto s = static_cast<cudaStream_t>(stream);
     const dim3 threads(WARP, WARPS);
@@ -3267,6 +3452,10 @@ void native_q6_k_f32(const void* weights, const float* x, void* scratch_q8_1,
 
 void native_q4_0_mmvq(const void* weights, const void* x_q8_1, float* y,
                        int n_in, int n_out, int ncols, void* stream) {
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+    if (n_in > 0 && n_in % 32 == 0 && n_out > 0 && ncols >= 1 &&
+        hip_unsloth::hip_unsloth_dp4a_mmvq(2, weights, x_q8_1, y, n_in, n_out, ncols, 1.0f, stream)) return;
+#endif
     small_mmvq<Q40Block, 4>(weights, x_q8_1, y, n_in, n_out, ncols, stream);
 }
 
@@ -3318,7 +3507,7 @@ bool native_mmvq_pair(int ggml_type, const void* w1, const void* w2, const void*
     if (!g_multi_exact || ncols < 2 || ncols > 8 || n_out <= 0 || n_in <= 0 || !w1 || !w2 || !x_q8_1 || !y1 || !y2 || !stream)
         return false;
 #if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
-    if ((ggml_type == 8 || ggml_type == 14) && hip_unsloth::hip_dp4a_enabled()) return false;
+    if (hip_unsloth::hip_dp4a_enabled() && hip_unsloth::hip_quant_row_bytes(ggml_type, n_in) != 0) return false;
 #endif
     const auto* x = static_cast<const Q81Block*>(x_q8_1);
     const auto s = static_cast<cudaStream_t>(stream);
@@ -3506,6 +3695,10 @@ void native_q8_0_f32(const void* weights, const float* x, void* scratch_q8_1,
 
 void native_iq4_nl_mmvq(const void* weights, const void* x_q8_1, float* y,
                        int n_in, int n_out, int ncols, void* stream) {
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+    if (n_in > 0 && n_in % 32 == 0 && n_out > 0 && ncols >= 1 &&
+        hip_unsloth::hip_unsloth_dp4a_mmvq(20, weights, x_q8_1, y, n_in, n_out, ncols, 1.0f, stream)) return;
+#endif
     small_mmvq<IQ4NLBlock, 4>(weights, x_q8_1, y, n_in, n_out, ncols, stream);
 }
 
@@ -3569,7 +3762,7 @@ void native_mmvq(int ggml_type, const void* weights, const void* x_q8_1, float* 
     case 42: native_q2_0_mmvq(weights, x_q8_1, y, n_in, n_out, ncols, stream); break;
     case 16: case 17: case 18: case 19: case 21: case 22: case 29: case 40:
 #if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
-        if ((ggml_type == 18 || ggml_type == 40) &&
+        if ((ggml_type == 18 || ggml_type == 21 || ggml_type == 40) &&
             hip_unsloth::hip_unsloth_dp4a_mmvq(ggml_type, weights, x_q8_1, y, n_in, n_out, ncols, 1.0f, stream)) break;
 #endif
         iq_mmvq(ggml_type, weights, x_q8_1, y, n_in, n_out, ncols, stream); break;
@@ -3633,11 +3826,7 @@ void launch_slots_of(int ggml_type, const S& slots, int count, int n_in, int n_o
 bool native_mmvq_slots_wide() {
     static const bool on = [] {
         const char* v = std::getenv("STRATA_SLOTS_WARP");
-#if defined(__HIPCC__)
         return v == nullptr || v[0] != '0';
-#else
-        return v != nullptr && v[0] == '1';
-#endif
     }();
     return on;
 }
@@ -3666,6 +3855,83 @@ bool native_mmvq_ids(int ggml_type, const MmvqIds& ids, int count, int n_in, int
     validate_pointer(ids.x);
     validate_pointer(ids.y);
     launch_slots_of(ggml_type, ids, count, n_in, n_out, stream);
+    return true;
+}
+
+void native_group_ids(const int32_t* ids, int rr, int n_used, int32_t* g_exp, int32_t* g_off,
+                      int32_t* g_tok, int32_t* g_row, int32_t* g_n_uniq, void* stream) {
+    if (rr <= 0 || rr > 64 || n_used <= 0)
+        throw std::invalid_argument("native_group_ids requires 1..64 slots and n_used > 0");
+    validate_stream(stream);
+    native_group_ids_kernel<<<1, 32, 0, static_cast<cudaStream_t>(stream)>>>(
+        ids, rr, n_used, g_exp, g_off, g_tok, g_row, g_n_uniq);
+    launch_check();
+}
+
+bool native_mmvq_ids_grouped(int ggml_type, const MmvqIdsGrouped& grp, int max_groups,
+                             int n_in, int n_out, void* stream) {
+    const int kind = slots_kind(ggml_type);
+    if (!kind || ggml_type == 7 || n_out <= 0 || max_groups < 1 || max_groups > 65535) return false;
+    const bool small = ggml_type == 2 || ggml_type == 6 || ggml_type == 8 || ggml_type == 20 || ggml_type == 39;
+    validate_shape(n_in, 1, small || ggml_type == 7 ? 32 : ggml_type == 42 || ggml_type == 40 ? 64 : 256);
+    validate_stream(stream);
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+    if (hip_unsloth::hip_unsloth_dp4a_ids_grouped(ggml_type, grp, max_groups, n_in, n_out, stream)) return true;
+#endif
+    if (kind == 2) {
+        iq_mmvq_ids_grouped(ggml_type, grp, max_groups, n_in, n_out, stream);
+        return true;
+    }
+    const auto s = static_cast<cudaStream_t>(stream);
+    switch (ggml_type) {
+    case 2: launch_ids_grouped<SmallTraits<Q40Block, 4>>(grp, max_groups, n_in, n_out, s); break;
+    case 6: launch_ids_grouped<SmallTraits<Q50Block, 4>>(grp, max_groups, n_in, n_out, s); break;
+    case 8: launch_ids_grouped<SmallTraits<Q80Block, 8>>(grp, max_groups, n_in, n_out, s); break;
+    case 20: launch_ids_grouped<SmallTraits<IQ4NLBlock, 4>>(grp, max_groups, n_in, n_out, s); break;
+    case 39: launch_ids_grouped<SmallTraits<MXFP4Block, 4>>(grp, max_groups, n_in, n_out, s); break;
+    case 10: launch_ids_grouped<Q2KTraits>(grp, max_groups, n_in, n_out, s); break;
+    case 11: launch_ids_grouped<Q3KTraits>(grp, max_groups, n_in, n_out, s); break;
+    case 12: launch_ids_grouped<Q4KTraits>(grp, max_groups, n_in, n_out, s); break;
+    case 13: launch_ids_grouped<Q5KTraits>(grp, max_groups, n_in, n_out, s); break;
+    case 14: launch_ids_grouped<Q6KTraits>(grp, max_groups, n_in, n_out, s); break;
+    case 23: launch_ids_grouped<IQ4XSTraits>(grp, max_groups, n_in, n_out, s); break;
+    default: launch_ids_grouped<Q20Traits>(grp, max_groups, n_in, n_out, s); break;
+    }
+    launch_check();
+    return true;
+}
+
+bool native_mmvq_slots_grouped(int ggml_type, const MmvqSlotsGrouped& grp,
+                               int n_in, int n_out, void* stream) {
+    const int kind = slots_kind(ggml_type);
+    if (!kind || ggml_type == 7 || n_out <= 0 || grp.n_groups < 1 || grp.n_groups > MmvqSlotsGrouped::kMaxGroups)
+        return false;
+    const bool small = ggml_type == 2 || ggml_type == 6 || ggml_type == 8 || ggml_type == 20 || ggml_type == 39;
+    validate_shape(n_in, 1, small || ggml_type == 7 ? 32 : ggml_type == 42 || ggml_type == 40 ? 64 : 256);
+    validate_stream(stream);
+#if defined(__HIPCC__) && !defined(STRATA_HIP_GFX906)
+    if (hip_unsloth::hip_unsloth_dp4a_slots_grouped(ggml_type, grp, n_in, n_out, stream)) return true;
+#endif
+    if (kind == 2) {
+        iq_mmvq_slots_grouped(ggml_type, grp, n_in, n_out, stream);
+        return true;
+    }
+    const auto s = static_cast<cudaStream_t>(stream);
+    switch (ggml_type) {
+    case 2: launch_slots_grouped<SmallTraits<Q40Block, 4>>(grp, n_in, n_out, s); break;
+    case 6: launch_slots_grouped<SmallTraits<Q50Block, 4>>(grp, n_in, n_out, s); break;
+    case 8: launch_slots_grouped<SmallTraits<Q80Block, 8>>(grp, n_in, n_out, s); break;
+    case 20: launch_slots_grouped<SmallTraits<IQ4NLBlock, 4>>(grp, n_in, n_out, s); break;
+    case 39: launch_slots_grouped<SmallTraits<MXFP4Block, 4>>(grp, n_in, n_out, s); break;
+    case 10: launch_slots_grouped<Q2KTraits>(grp, n_in, n_out, s); break;
+    case 11: launch_slots_grouped<Q3KTraits>(grp, n_in, n_out, s); break;
+    case 12: launch_slots_grouped<Q4KTraits>(grp, n_in, n_out, s); break;
+    case 13: launch_slots_grouped<Q5KTraits>(grp, n_in, n_out, s); break;
+    case 14: launch_slots_grouped<Q6KTraits>(grp, n_in, n_out, s); break;
+    case 23: launch_slots_grouped<IQ4XSTraits>(grp, n_in, n_out, s); break;
+    default: launch_slots_grouped<Q20Traits>(grp, n_in, n_out, s); break;
+    }
+    launch_check();
     return true;
 }
 

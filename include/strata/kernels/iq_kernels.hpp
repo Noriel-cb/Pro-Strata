@@ -27,11 +27,15 @@ void iq_mmvq(int ggml_type, const void* w, const void* x_q8_1, float* y, int n_i
 
 struct MmvqSlots;   // native_mmvq.hpp
 struct MmvqIds;
+struct MmvqIdsGrouped;
+struct MmvqSlotsGrouped;
 /// iq_mmvq for `count` matrices of one type and shape in one launch, each with one column of its own: what
-/// iq_mmvq(..., ncols = 1) gives for each; iq_mmvq_ids the same for MmvqIds.  native_mmvq_slots() and
-/// native_mmvq_ids() are the entry points.
+/// iq_mmvq(..., ncols = 1) gives for each; iq_mmvq_ids the same for MmvqIds; iq_mmvq_ids_grouped /
+/// iq_mmvq_slots_grouped read each unique expert weight once across all tokens sharing it.
 void iq_mmvq_slots(int ggml_type, const MmvqSlots& slots, int count, int n_in, int n_out, void* stream);
 void iq_mmvq_ids(int ggml_type, const MmvqIds& ids, int count, int n_in, int n_out, void* stream);
+void iq_mmvq_ids_grouped(int ggml_type, const MmvqIdsGrouped& grp, int max_groups, int n_in, int n_out, void* stream);
+void iq_mmvq_slots_grouped(int ggml_type, const MmvqSlotsGrouped& grp, int n_in, int n_out, void* stream);
 
 /// Dequantize `n` contiguous values (n a multiple of 256) to fp16 / fp32; fp16 times `*scale` when given (device:
 /// an NVFP4 expert's s_down, read by the kernel itself so the source may be released right after it).

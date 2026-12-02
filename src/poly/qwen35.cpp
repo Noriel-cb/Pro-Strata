@@ -377,8 +377,14 @@ void Qwen35::load_card_rows(const uint8_t* src, int64_t from, int64_t count, int
 // The gated delta net.  One projection gives the queries, keys and values, which a convolution over the last
 // four tokens mixes; another gives the gate of the output.
 void Qwen35::gdn(Block& B, int n) {
-    lin_pair(B.wqkv, B.wz, xn_, proj_, z_, n, xq_);
-    lin_pair(B.alpha, B.beta, xn_, alpha_, beta_, n, xq_);
+    if (n >= kStageRows) {
+        const Dev* ws[4] = {&B.wqkv, &B.wz, &B.alpha, &B.beta};
+        float* ys[4] = {proj_, z_, alpha_, beta_};
+        lin_group(ws, ys, 4, xn_, n);
+    } else {
+        lin_pair(B.wqkv, B.wz, xn_, proj_, z_, n, xq_);
+        lin_pair(B.alpha, B.beta, xn_, alpha_, beta_, n, xq_);
+    }
     if (rows_of_) {   // step(): each row with its own sequence's convolution and state
         for (int i = 0; i < n; ++i) {
             const int s = rows_of_[i].seq;
@@ -510,10 +516,30 @@ void Qwen35::attn(Block& B, int64_t pos, int n) {
     int64_t first;
     const int32_t* axes = turns(pos, n, &first);
     const long long* at = recording_ ? at_ : nullptr;
-    lin(B.wq, xn_, qg_, n, xq_);
-    head_norm_rope(qg_, 2 * head_dim_, fp(B.q_norm), q_, head_dim_, n_head_, n_rot_, theta_scale_, first, n, rms_eps_,
-                   st_, nullptr, axes, sections_, at ? at + 1 : nullptr);
-    attn_store(B, pos, n);
+    if (n >= kStageRows) {
+        const Dev* ws[3] = {&B.wq, &B.wk, &B.wv};
+        float* ys[3] = {qg_, kraw_, v_};
+        lin_group(ws, ys, 3, xn_, n);
+        head_norm_rope(qg_, 2 * head_dim_, fp(B.q_norm), q_, head_dim_, n_head_, n_rot_, theta_scale_, first, n,
+                       rms_eps_, st_, nullptr, axes, sections_, at ? at + 1 : nullptr);
+        head_norm_rope(kraw_, head_dim_, fp(B.k_norm), k_, head_dim_, n_kv_, n_rot_, theta_scale_, first, n, rms_eps_,
+                       st_, nullptr, axes, sections_, at ? at + 1 : nullptr);
+        if (kv_blocks(opt_.kv_format)) {
+            const bool kq4 = kv_keys_q4(opt_.kv_format), vq4 = kv_values_q4(opt_.kv_format);
+            if (kq4) hadamard256(k_, (int64_t) n * n_kv_, st_);
+            if (vq4) hadamard256(v_, (int64_t) n * n_kv_, st_);
+            store_side(k_, B.k_codes, B.k_scales, kq4, n_kv_ * head_dim_, pos, at, n, st_);
+            store_side(v_, B.v_codes, B.v_scales, vq4, n_kv_ * head_dim_, pos, at, n, st_);
+        } else {
+            store_f16(k_, B.keys, n_kv_ * head_dim_, pos, n, st_);
+            store_f16(v_, B.vals, n_kv_ * head_dim_, pos, n, st_);
+        }
+    } else {
+        lin(B.wq, xn_, qg_, n, xq_);
+        head_norm_rope(qg_, 2 * head_dim_, fp(B.q_norm), q_, head_dim_, n_head_, n_rot_, theta_scale_, first, n,
+                       rms_eps_, st_, nullptr, axes, sections_, at ? at + 1 : nullptr);
+        attn_store(B, pos, n);
+    }
     const float scale = 1.f / std::sqrt((float) head_dim_);
     const bool q8 = kv_blocks(opt_.kv_format);   // q8_0, q4_0 or k8v4: codes and scales, not halves
     const Kvq8 kq = key_side(B), vq = value_side(B);
@@ -623,13 +649,14 @@ void Qwen35::attn_rows(Block& B, int n) {
 // A layer from its input to its router's copy.  A prompt batch's MoE (moe_rows) does its own routing.
 void Qwen35::layer_head(Layer& L, int il, int n) {
     Block& B = blocks_[(size_t) il];
+    const bool need_q8 = n < kStageRows;
     const bool fuse_norm = !opt_.dump && (n_embd_ % 32) == 0;
-    if (fuse_norm) {
+    if (need_q8 && fuse_norm) {
         kernels::native_add_rms_norm_q8_1(r_, nullptr, fp(L.attn_norm), xn_, xq_, n_embd_, n, rms_eps_,
                                           sum_threads(n_embd_), st_);
     } else {
         rms_norm(r_, fp(L.attn_norm), xn_, n_embd_, n, rms_eps_, st_);
-        kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+        if (need_q8) kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
     }
     dbg("attn_in", il, xn_, n_embd_);
     if (block_pass_) {
@@ -641,13 +668,13 @@ void Qwen35::layer_head(Layer& L, int il, int n) {
         attn(B, pos_, n);
     }
     dbg("attn", il, ao_, n_embd_);
-    if (fuse_norm) {
+    if (need_q8 && fuse_norm) {
         kernels::native_add_rms_norm_q8_1(r_, ao_, fp(L.ffn_norm), xn_, xq_, n_embd_, n, rms_eps_,
                                           sum_threads(n_embd_), st_);
     } else {
         axpy(ao_, 1.f, r_, n * n_embd_, true, st_);
         rms_norm(r_, fp(L.ffn_norm), xn_, n_embd_, n, rms_eps_, st_);
-        kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+        if (need_q8) kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
     }
     dbg("ffn_in", il, xn_, n_embd_);
     if (!batched(L, n)) moe_router(L, n);

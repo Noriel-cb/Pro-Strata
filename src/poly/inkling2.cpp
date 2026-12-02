@@ -908,7 +908,7 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
         ink::mix_norm(states(B.ip, false), fp(B.attn_res_query), fp(B.attn_norm), ain_, nullptr, e, n, rms_eps_, st_);
     } else {
         if (B.attn_nq) ink::mix(states(B.ip, false), fp(B.attn_res_query), B.attn_nq, mixo_, e, n, st_);
-        const bool fused_ctrl = msgs && n <= 8 &&
+        const bool fused_ctrl = msgs && n < kStageRows &&
                                 B.ctrl_down[0].type == kTypeBF16 && B.ctrl_down[1].type == kTypeBF16 &&
                                 B.ctrl_down[2].type == kTypeBF16 && B.ctrl_gain[0].type == kTypeBF16 &&
                                 B.ctrl_gain[1].type == kTypeBF16 && B.ctrl_gain[2].type == kTypeBF16 &&
@@ -1043,36 +1043,19 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     }
     if (!proj_done) {
         if (!three) {
-            if (n >= kStageRows) {
-                const Dev* ws[6] = {&B.wq, &B.wgate, &B.wk, &B.wv, &B.wrel, &B.wsink};
-                float* ys[6] = {q_, gt_, k_, v_, rr_, sk_};
-                lin_group(ws, ys, 6, in0, n);
-            } else {
-                lin_pair(B.wq, B.wgate, in0, q_, gt_, n);
-                lin_pair(B.wk, B.wv, in0, k_, v_, n);
-                lin_pair(B.wrel, B.wsink, in0, rr_, sk_, n);
-            }
+            const Dev* ws[6] = {&B.wq, &B.wgate, &B.wk, &B.wv, &B.wrel, &B.wsink};
+            float* ys[6] = {q_, gt_, k_, v_, rr_, sk_};
+            lin_group(ws, ys, 6, in0, n);
         } else {
-            if (n >= kStageRows) {
-                const Dev* ws0[4] = {&B.wq, &B.wgate, &B.wrel, &B.wsink};
-                float* ys0[4] = {q_, gt_, rr_, sk_};
-                lin_group(ws0, ys0, 4, in0, n);
-                if (!B.swa) {
-                    lin_pair(B.wk, B.wkcp, in1, k_, dk_, n);
-                    lin_pair(B.wv, B.wvcp, in2, v_, dv_, n);
-                } else {
-                    lin(B.wk, in1, k_, n);
-                    lin(B.wv, in2, v_, n);
-                }
+            const Dev* ws0[4] = {&B.wq, &B.wgate, &B.wrel, &B.wsink};
+            float* ys0[4] = {q_, gt_, rr_, sk_};
+            lin_group(ws0, ys0, 4, in0, n);
+            if (!B.swa) {
+                lin_pair(B.wk, B.wkcp, in1, k_, dk_, n);
+                lin_pair(B.wv, B.wvcp, in2, v_, dv_, n);
             } else {
-                lin_pair(B.wq, B.wgate, in0, q_, gt_, n);
-                lin_pair(B.wrel, B.wsink, in0, rr_, sk_, n);
                 lin(B.wk, in1, k_, n);
                 lin(B.wv, in2, v_, n);
-                if (!B.swa) {
-                    lin(B.wkcp, in1, dk_, n);
-                    lin(B.wvcp, in2, dv_, n);
-                }
             }
         }
     }
@@ -1082,11 +1065,12 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     };
     const long long* at = recording_ ? at_ : nullptr;   // a recorded launch: the tokens from what at_ holds
     const int ring = B.swa ? ring_ : 0;
-    if (!snap_bits_ && !dump_f_ && D <= 128 && n_rel_ <= 128) {
+    if (!dump_f_ && D <= 128 && n_rel_ <= 128) {
         ink::QkvPost qp{q_, k_, v_, rr_, fp(B.k_conv), fp(B.v_conv), B.swa ? nullptr : dk_, B.swa ? nullptr : dv_,
                         B.hist, B.hist + kvd, CH, n_conv_, fp(B.q_clip), fp(B.rel_clip), qk_clip_, rel_clip_,
                         rms_eps_, !B.swa, log_floor_, log_alpha_, B.keys, B.vals, B.kscale, B.vscale, kfmt_, vfmt_,
-                        ring, pos_, at, H, KV, D, n_rel_, n};
+                        ring, pos_, at, H, KV, D, n_rel_, n, snap_of(B.hist), snap_of(B.hist + kvd), rec_n_,
+                        snap_bits_};
         ink::qkv_post(qp, st_);
     } else {
         ink::conv(k_, kvd, fp(B.k_conv), B.swa ? nullptr : dk_, KV, B.hist, CH, n_conv_, n, st_,
@@ -1120,10 +1104,11 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     if (!fused_gate) ink::sigmoid_gate(att_, gt_, (int64_t) n * qd, st_);
     if (prof) { const double t1 = prof_sync(st_); prof_.attn += t1 - tp; tp = t1; }
     lin(B.wo, att_, ao_, n);
-    if (!snap_bits_ && !dump_f_) {
+    if (!dump_f_) {
         const bool start_block = (B.ip % block_size_ == 0);
         ink::conv_add_rows(ao_, e, fp(B.attn_post_conv), B.hist + 2 * kvd, CH, n_conv_, cur, S,
-                           start_block ? stream(1 + B.ip / block_size_) : nullptr, S, start_block ? 1 : 0, n, st_);
+                           start_block ? stream(1 + B.ip / block_size_) : nullptr, S, start_block ? 1 : 0, n, st_,
+                           snap_of(B.hist + 2 * kvd), rec_n_, snap_bits_);
     } else {
         ink::conv(ao_, e, fp(B.attn_post_conv), nullptr, 1, B.hist + 2 * kvd, CH, n_conv_, n, st_,
                   snap_of(B.hist + 2 * kvd), rec_n_, snap_bits_);
@@ -1138,7 +1123,7 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     }
     if (prof) { const double t1 = prof_sync(st_); prof_.out += t1 - tp; tp = t1; }
 
-    const bool need_xq = !batched(L, n) || (L.gate_inp.type != kTypeF32 && L.gate_inp.type != kTypeBF16);
+    const bool need_xq = !batched(L, n);
     if (!msgs && !dump_f_ && (e % 32) == 0) {
         ink::mix_norm(states(B.ip, true), fp(B.ffn_res_query), fp(L.ffn_norm), xn_, need_xq ? xq_ : nullptr, e, n,
                       rms_eps_, st_);
@@ -1184,9 +1169,9 @@ void Inkling2::layer_tail(Layer&, int il, int n) {
     const int e = n_embd_, kvd = n_kv_ * head_dim_;
     dump("moe_out", il, fo_, e, e, n);
     float* h_ffn = B.hist + 2 * kvd + e;
-    if (!snap_bits_ && !dump_f_) {
+    if (!dump_f_) {
         ink::conv_add_rows(fo_, e, fp(B.ffn_post_conv), h_ffn, hist_ch(), n_conv_, stream(kCur), row(), nullptr, 0, 0,
-                           n, st_);
+                           n, st_, snap_bits_ ? snap_at_ + (h_ffn - state_) : nullptr, rec_n_, snap_bits_);
     } else {
         ink::conv(fo_, e, fp(B.ffn_post_conv), nullptr, 1, h_ffn, hist_ch(), n_conv_, n, st_,
                   snap_bits_ ? snap_at_ + (h_ffn - state_) : nullptr, rec_n_, snap_bits_);
@@ -1219,10 +1204,9 @@ void Inkling2::draft_rows(const int32_t*, int first, int n) {
         DSparkLayer& D = ds_blocks_[(size_t) l];
         ink::dflash_mix_h4(ds_h4_, fp(D.ctx_mix), ds_ctx_, n_embd_, m, st_, p0, ds_h4_ring_);
         rms_norm(ds_ctx_, fp(D.ctx_norm), ds_ctxn_, n_embd_, m, ds_eps_, st_);
-        lin(D.wk_ctx, ds_ctxn_, ds_kraw_, m);
+        lin_pair(D.wk_ctx, D.wv_ctx, ds_ctxn_, ds_kraw_, ds_v_, m);
         head_norm_rope(ds_kraw_, ds_dim_, fp(D.k_ctx_norm), ds_k_, ds_dim_, ds_kv_, ds_rot_, ds_theta_scale_,
                        p0, m, ds_eps_, st_);
-        lin(D.wv_ctx, ds_ctxn_, ds_v_, m);
         if (D.swa) {
             const int r0 = (int) (p0 % ds_ring_), head = std::min(m, ds_ring_ - r0);
             store_f16(ds_k_, D.k_ctx, kvd, r0, head, st_);
@@ -1278,9 +1262,9 @@ void Inkling2::draft_block(int32_t token, int max_n, Likeliest* out, int& n_out)
                 qkv_done = gemv_bf16_multi(m, e, n_block, st_);
             }
             if (!qkv_done) {
-                lin(D.wq, ds_xn_, ds_qraw_, n_block);
-                lin(D.wk, ds_xn_, ds_kraw_, n_block);
-                lin(D.wv, ds_xn_, ds_v_, n_block);
+                const Dev* ws[3] = {&D.wq, &D.wk, &D.wv};
+                float* ys[3] = {ds_qraw_, ds_kraw_, ds_v_};
+                lin_group(ws, ys, 3, ds_xn_, n_block);
             }
             head_norm_rope(ds_qraw_, ds_dim_, fp(D.q_norm), ds_q_, ds_dim_, ds_head_, ds_rot_, ds_theta_scale_,
                            pos_, n_block, ds_eps_, st_, nullptr, nullptr, 1, at_dev);
@@ -1292,21 +1276,31 @@ void Inkling2::draft_block(int32_t token, int max_n, Likeliest* out, int& n_out)
             lin(D.wo, ds_att_, ds_ao_, n_block);
             ink::add_rows(ds_x_, e, ds_ao_, e, n_block, st_);
 
-            rms_norm(ds_x_, fp(D.ffn_norm), ds_xn_, e, n_block, ds_eps_, st_);
-            bool ff_done = false;
-            if (bf16_warp_ && D.ffn_gate.type == kTypeBF16 && D.ffn_up.type == kTypeBF16) {
-                Bf16Multi m{};
-                m.count = 2;
-                m.w[0] = (const uint16_t*) D.ffn_gate.p, m.x[0] = ds_xn_, m.y[0] = ds_ffg_, m.n_out[0] = D.ffn_gate.n_out;
-                m.w[1] = (const uint16_t*) D.ffn_up.p, m.x[1] = ds_xn_, m.y[1] = ds_ffu_, m.n_out[1] = D.ffn_up.n_out;
-                ff_done = gemv_bf16_multi(m, e, n_block, st_);
+            const bool fuse_ds = (e % 32) == 0 && D.ffn_gate.type != kTypeF32 && D.ffn_gate.type != kTypeBF16 &&
+                                 D.ffn_up.type != kTypeF32 && D.ffn_up.type != kTypeBF16;
+            if (fuse_ds) {
+                kernels::native_add_rms_norm_q8_1(ds_x_, nullptr, fp(D.ffn_norm), ds_xn_, xq_, e, n_block, ds_eps_,
+                                                  sum_threads(e), st_);
+                lin_pair(D.ffn_gate, D.ffn_up, ds_xn_, ds_ffg_, ds_ffu_, n_block, xq_);
+            } else {
+                rms_norm(ds_x_, fp(D.ffn_norm), ds_xn_, e, n_block, ds_eps_, st_);
+                bool ff_done = false;
+                if (bf16_warp_ && D.ffn_gate.type == kTypeBF16 && D.ffn_up.type == kTypeBF16) {
+                    Bf16Multi m{};
+                    m.count = 2;
+                    m.w[0] = (const uint16_t*) D.ffn_gate.p, m.x[0] = ds_xn_, m.y[0] = ds_ffg_, m.n_out[0] = D.ffn_gate.n_out;
+                    m.w[1] = (const uint16_t*) D.ffn_up.p, m.x[1] = ds_xn_, m.y[1] = ds_ffu_, m.n_out[1] = D.ffn_up.n_out;
+                    ff_done = gemv_bf16_multi(m, e, n_block, st_);
+                }
+                if (!ff_done) lin_pair(D.ffn_gate, D.ffn_up, ds_xn_, ds_ffg_, ds_ffu_, n_block);
             }
-            if (!ff_done) {
-                lin(D.ffn_gate, ds_xn_, ds_ffg_, n_block);
-                lin(D.ffn_up, ds_xn_, ds_ffu_, n_block);
+            if ((ds_ff_ % 32) == 0 && n_block <= 32 && D.ffn_down.type != kTypeF32 && D.ffn_down.type != kTypeBF16) {
+                kernels::native_swiglu_quantize_q8_1(ds_ffg_, ds_ffu_, q8_, ds_ff_, n_block, st_);
+                lin(D.ffn_down, ds_ffh_, ds_ao_, n_block, q8_);
+            } else {
+                swiglu_clamp(ds_ffg_, ds_ffu_, ds_ffh_, n_block * ds_ff_, INFINITY, st_);
+                lin(D.ffn_down, ds_ffh_, ds_ao_, n_block);
             }
-            swiglu_clamp(ds_ffg_, ds_ffu_, ds_ffh_, n_block * ds_ff_, INFINITY, st_);
-            lin(D.ffn_down, ds_ffh_, ds_ao_, n_block);
             ink::add_rows(ds_x_, e, ds_ao_, e, n_block, st_);
         }
 

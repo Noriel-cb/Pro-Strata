@@ -1,0 +1,47 @@
+[
+  {
+    "machine": "deck",
+    "arm": "r2_g4cb",
+    "model": "gemma4",
+    "label": "Gemma-4-26B-A4B (Q4_K_XL) cb=1",
+    "load_s": 18.17,
+    "runs": [
+      {
+        "chars": 4500,
+        "prompt_tokens": 945,
+        "reused": 0,
+        "read_tokens": 945,
+        "prefill_ms": 9102,
+        "prefill_tps": 103.8,
+        "gen_tokens": 128,
+        "decode_ms": 10978,
+        "decode_tps": 11.7,
+        "wall_s": 20.13,
+        "http": 200
+      },
+      {
+        "chars": 14500,
+        "prompt_tokens": 2967,
+        "reused": 0,
+        "read_tokens": 2967,
+        "prefill_ms": 17855,
+        "prefill_tps": 166.2,
+        "gen_tokens": 128,
+        "decode_ms": 9003,
+        "decode_tps": 14.2,
+        "wall_s": 26.88,
+        "http": 200
+      }
+    ],
+    "notes": [
+      "strata-poly: loaded in 14.4 s; 1054 of 3840 routed experts in VRAM (3.3 GiB), 4 CPU threads",
+      "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+      "strata serve: prompt 945 tokens = 0 reused + 945 read in 9102 ms (103.8 tok/s), 128 generated in 10978 ms (11.7 tok/s), drafts accepted 76 of 94",
+      "0.38.238.259 I srv       on_done: task 0: DONE produced=128 prompt=945 prompt_ms=9101.8 decode_ms=10977.6 finish=length drafts=76/94 reused=0",
+      "strata serve: prompt 2967 tokens = 0 reused + 2967 read in 17855 ms (166.2 tok/s), 128 generated in 9003 ms (14.2 tok/s), drafts accepted 76 of 89",
+      "1.05.520.488 I srv       on_done: task 996: DONE produced=128 prompt=2967 prompt_ms=17855.0 decode_ms=9002.7 finish=length drafts=76/89 reused=0",
+      "WATCH: 23:31:53 gtt=6428M vram=269M available=5574M swap=1377M ac=1 bat=85%"
+    ],
+    "error": ""
+  }
+]

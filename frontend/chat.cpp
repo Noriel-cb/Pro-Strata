@@ -45,6 +45,7 @@ using json = common_json;
 
 bool is_inkling_template(const std::string & src);
 common_chat_params common_chat_params_init_inkling(const common_chat_template & tmpl, const autoparser::generation_params & inputs);
+std::unique_ptr<common_chat_peg_mapper> create_inkling_peg_mapper(common_chat_msg & msg);
 // PRO-STRATA END
 
 static std::string format_time(const std::chrono::system_clock::time_point & now, const std::string & format) {
@@ -1584,6 +1585,10 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
                 mapper = std::make_unique<common_chat_peg_gemma4_mapper>(msg);
             } else if (params.format == COMMON_CHAT_FORMAT_PEG_MINIMAX_M3) {
                 mapper = std::make_unique<common_chat_peg_minimax_m3_mapper>(msg);
+// PRO-STRATA BEGIN: Inkling bare tool call mapper, frontend/chat-inkling.cpp
+            } else if (parser.has_rule("inkling-root")) {
+                mapper = create_inkling_peg_mapper(msg);
+// PRO-STRATA END
             } else {
                 mapper = std::make_unique<common_chat_peg_mapper>(msg);
             }
@@ -1608,6 +1613,10 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
         mapper = std::make_unique<common_chat_peg_gemma4_mapper>(msg);
     } else if (params.format == COMMON_CHAT_FORMAT_PEG_MINIMAX_M3) {
         mapper = std::make_unique<common_chat_peg_minimax_m3_mapper>(msg);
+// PRO-STRATA BEGIN: Inkling bare tool call mapper, frontend/chat-inkling.cpp
+    } else if (parser.has_rule("inkling-root")) {
+        mapper = create_inkling_peg_mapper(msg);
+// PRO-STRATA END
     } else {
         mapper = std::make_unique<common_chat_peg_mapper>(msg);
     }

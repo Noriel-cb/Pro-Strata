@@ -2681,6 +2681,10 @@ int main(int argc, char** argv) {
                     {"STRATA_PF_FUSED_KQ", "1"},
                     {"STRATA_HC_UPMIX", "1"},
                     {"STRATA_EXPDEC", "1"},
+                    {"STRATA_GDN_SPLIT", "1"},
+                    {"STRATA_QIL", "1"},
+                    {"STRATA_FUSE_HITS", "1"},
+                    {"STRATA_PLE_BATCH", "1"},
                     {"STRATA_PREFILL_CPU_SHARE_NT", "32"},
                     {"STRATA_PREFILL_CPU_SHARE_MAX", "3072"},
                 };
@@ -14962,10 +14966,18 @@ int main(int argc, char** argv) {
                 // RAM places of experts of their layer that are not routed to (count below 0.5), one pair per layer,
                 // the largest difference first.  One blob read each, on this thread; the RAM stays the same size, and
                 // the routing, the weights and the VRAM tier's own rule are untouched.
-                static const int ram_adapt_n = [] {
+                static const int ram_adapt_env = [] {
                     const char* e = std::getenv("STRATA_RAM_ADAPT");
-                    return e != nullptr ? std::max(0, std::atoi(e)) : 0;
+                    return e != nullptr ? std::max(0, std::atoi(e)) : -1;
                 }();
+                // Auto-enable 1 RAM promotion/step on low-VRAM tiers (<3500 VRAM slots, e.g. 8/12 GB cards where
+                // static RAM misses hit SSD heavily; +11% on 12 GB warmed decode) without stalling high-VRAM 20 GB tiers.
+                int ram_adapt_n = ram_adapt_env;
+                if (ram_adapt_n < 0) {
+                    int64_t vram_slots = 0;
+                    for (int32_t s : host_res) if (s >= 0) ++vram_slots;
+                    ram_adapt_n = (vram_slots > 0 && vram_slots < 3500) ? 1 : 0;
+                }
                 if (ram_adapt_n > 0 && !first_window && !drive.d.usage.empty() && pending.empty() &&
                     (!ajob || astate == AState::Idle) && src.complement_ready() && !multi_gpu && !peer.valid() &&
                     !remote_opt && o.batch == 0) {

@@ -1,5 +1,6 @@
 // src/poly/gemma4.cpp - Gemma 4's layers.  The reference for the math is llama.cpp's gemma4 graph.
 #include "gemma4.hpp"
+#include "fattn.hpp"
 
 #include "runtime.hpp"
 #include "strata/poly/kernels.hpp"
@@ -256,6 +257,16 @@ void Gemma4::alloc_caches() {
     ring_ = std::min(opt_.max_context, window_ + rows_);
     keep_ = std::min(window_, ring_);
     max_dim_ = std::max(dim_full_, dim_swa_);
+    const char* fa = std::getenv("STRATA_FATTN");
+    if (rows_ >= kStageRows && !(fa && std::atoi(fa) == 0)) {
+        int kv_full = 0, kv_swa = 0;
+        for (const Block& B : blocks_) {
+            if (B.swa) kv_swa = B.n_kv;
+            else kv_full = B.n_kv;
+        }
+        if (kv_full > 0) fattn_full_ = fattn_direct_fits(dim_full_, n_head_, kv_full);
+        if (kv_swa > 0) fattn_swa_ = fattn_direct_fits(dim_swa_, n_head_, kv_swa);
+    }
     if (int8()) {
         const bool vq8 = !int8k();   // --kv int8k: the keys' side is codes, the values' stays fp16
         size_t codes = 0, deltas = 0, rings = 0;
@@ -309,10 +320,18 @@ void Gemma4::alloc_caches() {
         }
         // The halves a prompt batch reads: one pair for the whole model (a pair a layer would cost as much as the
         // fp16 cache the quantization replaced), as wide as the widest layer's rows and as long as that layer's
-        // rows.  --kv int8k needs only the keys' side: the values are the fp16 cache itself.
+        // rows.  When direct MMA FlashAttention2 handles full layers (fattn_full_), full layers never touch the
+        // FP16 twin (pictures only set sees_all on SWA layers), so twin_halves_ stays bounded to SWA's ring (~12 MiB
+        // instead of 1 GiB at 256K), eliminating 128K expert evictions.
+        twin_halves_ = 0;
         for (const Block& B : blocks_) {
+            if (!B.swa && fattn_full_) continue;
             const size_t rows = B.swa ? (size_t) ring_ : (size_t) opt_.max_context;
             twin_halves_ = std::max(twin_halves_, rows * (size_t) B.n_kv * B.dim);
+        }
+        if (twin_halves_ == 0) {
+            for (const Block& B : blocks_)
+                twin_halves_ = std::max(twin_halves_, (size_t) ring_ * (size_t) B.n_kv * B.dim);
         }
         if (vmm_) {
             // Addresses for the whole twin, VRAM only for the first call's span (a prompt batch's rows, or a
@@ -443,6 +462,16 @@ void Gemma4::assign_scratch() {
                                    "the queries' deltas");
     }
     if (rows_ >= kStageRows) awork_ = fbuf(heads + heads / 2 + 1 + 3 * n * n_head_);   // a prompt batch's attention
+    const char* fd = std::getenv("STRATA_FDEC");
+    if (!(fd && std::atoi(fd) == 0) && !fdec_) {
+        int full_kv = 0;
+        for (const Block& B : blocks_)
+            if (!B.swa) { full_kv = B.n_kv; break; }
+        if (full_kv > 0)
+            fdec_ = fdec_fits(dim_full_, n_head_, full_kv, (int) opt_.max_context,
+                              (size_t) chunk_ * n_head_ * opt_.max_context);
+        fdec_from_ = fd && std::atoi(fd) == 1 ? 0 : 1024;
+    }
 }
 
 // A sequence's rows are the full layers': a window layer's are part of its state (save_layer()).  Under --kv int8
@@ -689,29 +718,42 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
     const bool sees_all = B.swa && im != nullptr;
     const float* freq = B.swa ? nullptr : fp(freq_);
     const long long* at = recording_ ? at_ : nullptr;   // a recorded launch: the tokens from what at_ holds
-    lin(B.wq, xn_, qraw_, n, xq_);
+    const float* values = kraw_;   // a layer without a value projection takes the keys'
+    if (n >= kStageRows) {
+        if (B.wv.p) {
+            const Dev* ws[3] = {&B.wq, &B.wk, &B.wv};
+            float* ys[3] = {qraw_, kraw_, vraw_};
+            lin_group(ws, ys, 3, xn_, n);
+            values = vraw_;
+        } else {
+            lin_pair(B.wq, B.wk, xn_, qraw_, kraw_, n);
+        }
+    } else {
+        lin(B.wq, xn_, qraw_, n, xq_);
+        if (B.wv.p) {
+            lin_pair(B.wk, B.wv, xn_, kraw_, vraw_, n, xq_);
+            values = vraw_;
+        } else {
+            lin(B.wk, xn_, kraw_, n, xq_);
+        }
+    }
     head_norm_rope(qraw_, B.dim, fp(B.q_norm), q_, B.dim, n_head_, B.n_rot, B.theta_scale, pos, n, rms_eps_, st_,
                    freq, nullptr, 1, at);
-    const float* values = kraw_;   // a layer without a value projection takes the keys'
-    if (B.wv.p) {
-        lin_pair(B.wk, B.wv, xn_, kraw_, vraw_, n, xq_);
-        values = vraw_;
-    } else {
-        lin(B.wk, xn_, kraw_, n, xq_);
-    }
     head_norm_rope(kraw_, B.dim, fp(B.k_norm), k_, B.dim, B.n_kv, B.n_rot, B.theta_scale, pos, n, rms_eps_, st_,
                    freq, nullptr, 1, at);
     head_norm_rope(values, B.dim, nullptr, v_, B.dim, B.n_kv, 0, 1.f, pos, n, rms_eps_, st_);
     store(k_, B, pos, n, false);
     store(v_, B, pos, n, true);
     const int window = B.swa ? window_ : 0, ring = B.swa ? ring_ : 0;
-    // a prompt batch through cuBLAS; a few tokens with the kernels that give a token the same bits in any company.
-    // Under --kv int8 a batch goes the other way round: the codes are converted to halves once per token - O(rows)
-    // against an attention that is O(rows^2) - and cuBLAS takes it from there, because a Q8_0 cache has no
-    // tensor-core route (a block's own delta is not a cuBLAS scale) and the q8 readers are a single-query
-    // attention: given more rows than one they do not reproduce attend_batch.  Decode stays on the q8 kernels:
-    // one query is memory-bound and the quantized cache is half the bytes.
-    if (int8()) {
+    const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
+    const bool direct_ok = n >= kStageRows && !at && !sees_all && ((B.swa && fattn_swa_) || (!B.swa && fattn_full_));
+    if (direct_ok && fattn_direct(
+                         q_, int8() ? Kvq8{B.k_code, B.k_delta, false} : Kvq8{},
+                         (int8() && !int8k()) ? Kvq8{B.v_code, B.v_delta, false} : Kvq8{},
+                         int8() ? nullptr : B.keys, (!int8() || int8k()) ? B.vals : nullptr, pos, n, att_, B.dim,
+                         n_head_, B.n_kv, 1.f, window, ring, st_)) {
+        // Direct tensor-core MMA FlashAttention2 over int8/int8k/fp16 cache: zero FP16 twin, zero score scratch.
+    } else if (int8()) {
         if (n >= kStageRows && !at) {
             const int rows = B.swa ? ring_ : (int) (pos + n);
             twin_cover(std::min<size_t>((size_t) rows * B.n_kv * B.dim, twin_halves_));   // halves a side
@@ -720,8 +762,14 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
             uint16_t* v = B.v_f16;
             if (int8k()) v = B.vals;   // --kv int8k: the values are the fp16 cache itself
             else dequant_int8_to_f16(B.v_code, B.v_delta, B.v_f16, blocks, st_);
-            attend_batch(blas_, q_, B.k_f16, v, pos, n, score_, (size_t) chunk_ * n_head_ * opt_.max_context,
+            attend_batch(blas_, q_, B.k_f16, v, pos, n, score_, score_floats,
                          awork_, att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all);
+        } else if (!B.swa && fdec_ && pos >= fdec_from_ &&
+                   (int8k() ? fdec_mixed(q_, Kvq8{B.k_code, B.k_delta, false}, B.vals, pos, n, at, at ? room(n) : 0,
+                                         att_, B.dim, n_head_, B.n_kv, 1.f, score_, score_floats, st_)
+                            : fdec_q8(q_, Kvq8{B.k_code, B.k_delta, false}, Kvq8{B.v_code, B.v_delta, false}, pos, n,
+                                      at, at ? room(n) : 0, att_, B.dim, n_head_, B.n_kv, 1.f, score_, score_floats,
+                                      st_))) {
         } else if (int8k()) {
             attend_int8_mixed(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), B.vals, pos, n, score_, chunk_, att_,
                             B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all, at,
@@ -732,9 +780,11 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
                       !at ? 0 : B.swa ? std::min(window_ + n - 1, opt_.max_context) : room(n));
         }
     } else if (n >= kStageRows)
-        attend_batch(blas_, q_, B.keys, B.vals, pos, n, score_, (size_t) chunk_ * n_head_ * opt_.max_context, awork_,
+        attend_batch(blas_, q_, B.keys, B.vals, pos, n, score_, score_floats, awork_,
                      att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all);
-    else
+    else if (!(!B.swa && fdec_ && pos >= fdec_from_ &&
+               fdec_f16(q_, B.keys, B.vals, pos, n, at, at ? room(n) : 0, att_, B.dim, n_head_, B.n_kv, 1.f, score_,
+                        score_floats, st_)))
         attend(q_, B.keys, B.vals, pos, n, score_, chunk_, att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring,
                sees_all, at, !at ? 0 : B.swa ? std::min(window_ + n - 1, opt_.max_context) : room(n));
     lin(B.wo, att_, ao_, n);
@@ -808,16 +858,26 @@ void Gemma4::attn_rows(Block& B, int n) {
 void Gemma4::layer_head(Layer& L, int il, int n) {
     Block& B = blocks_[(size_t) il];
     const int all = n * n_embd_;
+    const bool need_q8 = n < kStageRows;
     const bool fuse_norm = !opt_.dump && (n_embd_ % 32) == 0;
-    if (fuse_norm) {
+    if (need_q8 && fuse_norm) {
         kernels::native_add_rms_norm_q8_1(r_, nullptr, fp(L.attn_norm), xn_, xq_, n_embd_, n, rms_eps_,
                                           sum_threads(n_embd_), st_);
     } else {
         rms_norm(r_, fp(L.attn_norm), xn_, n_embd_, n, rms_eps_, st_);
-        kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
+        if (need_q8) kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
     }
     dbg("attn_in", il, xn_, n_embd_);
     attn(B, pos_, n);
+    if (L.moe && !opt_.dump) {
+        void* q_out = (need_q8 && fuse_norm) ? xq_ : nullptr;
+        gemma4_post_attn_pre_moe(ao_, fp(B.post_attn), r_, fp(B.rscale), rin_, fp(B.pre_moe), xn_, q_out, n_embd_, n,
+                                 rms_eps_, st_);
+        if (need_q8 && !q_out) kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
+        dbg("ffn_in", il, xn_, n_embd_);
+        if (!batched(L, n)) moe_router(L, n);
+        return;
+    }
     rms_norm(ao_, fp(B.post_attn), cur_, n_embd_, n, rms_eps_, st_);
     dbg("attn", il, cur_, n_embd_);
     axpy(cur_, 1.f, r_, all, true, st_);
@@ -832,12 +892,12 @@ void Gemma4::layer_head(Layer& L, int il, int n) {
     }
     // the MLP is beside the experts, and goes after the router, while the host routes (moe_shared())
     rms_norm(r_, fp(B.rscale), rin_, n_embd_, n, rms_eps_, st_);
-    if (fuse_norm) {
+    if (need_q8 && fuse_norm) {
         kernels::native_add_rms_norm_q8_1(r_, nullptr, fp(B.pre_moe), xn_, xq_, n_embd_, n, rms_eps_,
                                           sum_threads(n_embd_), st_);
     } else {
         rms_norm(r_, fp(B.pre_moe), xn_, n_embd_, n, rms_eps_, st_);
-        kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
+        if (need_q8) kernels::native_quantize_q8_1(xn_, xq_, all, 1, st_);
     }
     dbg("ffn_in", il, xn_, n_embd_);
     if (!batched(L, n)) moe_router(L, n);
@@ -881,12 +941,7 @@ void Gemma4::moe_shared(const Layer& L, int il, int n) {
 // residual, which the layer then scales.
 void Gemma4::layer_tail(Layer&, int il, int n) {
     const Block& B = blocks_[(size_t) il];
-    const int all = n * n_embd_;
-    rms_norm(fo_, fp(B.post_moe), cur_, n_embd_, n, rms_eps_, st_);
-    axpy(mlp_, 1.f, cur_, all, true, st_);
-    rms_norm(cur_, fp(B.post_ffn), fo_, n_embd_, n, rms_eps_, st_);
-    axpy(fo_, 1.f, r_, all, true, st_);
-    if (B.out_scale != 1.f) axpy(r_, B.out_scale, r_, all, false, st_);
+    gemma4_tail(fo_, fp(B.post_moe), mlp_, fp(B.post_ffn), r_, B.out_scale, n_embd_, n, rms_eps_, st_);
 }
 
 // The MLP's output is the head's, and the tail adds it to the experts'.
@@ -945,7 +1000,15 @@ void Gemma4::draft_step(int32_t token, int i) {
                            G.swa ? nullptr : fp(d_freq_), nullptr, 1, at_dev ? at_dev + 1 : nullptr);
             // a window layer's token attends itself and the window_ - 1 before it; the asking token has no row
             const int sized = !at_dev ? 0 : G.swa ? std::min(window_ - 1, opt_.max_context) : room(1);
-            if (int8k())
+            const size_t sf = (size_t) chunk_ * n_head_ * opt_.max_context;
+            if (!G.swa && fdec_ && pos_ - 1 >= fdec_from_ &&
+                (int8k() ? fdec_mixed(q_, Kvq8{B.k_code, B.k_delta, false}, B.vals, pos_ - 1, 1, at_dev, sized, att_,
+                                      G.dim, n_head_, B.n_kv, 1.f, score_, sf, st_)
+                 : int8() ? fdec_q8(q_, Kvq8{B.k_code, B.k_delta, false}, Kvq8{B.v_code, B.v_delta, false}, pos_ - 1, 1,
+                                    at_dev, sized, att_, G.dim, n_head_, B.n_kv, 1.f, score_, sf, st_)
+                          : fdec_f16(q_, B.keys, B.vals, pos_ - 1, 1, at_dev, sized, att_, G.dim, n_head_, B.n_kv, 1.f,
+                                     score_, sf, st_))) {
+            } else if (int8k())
                 attend_int8_mixed(q_, KvInt8{q8c_, q8d_}, cache_int8(B, false), B.vals, pos_ - 1, 1, score_, chunk_,
                                 att_, G.dim, n_head_, B.n_kv, 1.f, st_, G.swa ? window_ - 1 : 0, G.swa ? ring_ : 0,
                                 false, at_dev, sized);

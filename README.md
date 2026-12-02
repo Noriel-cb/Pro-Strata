@@ -30,11 +30,39 @@ This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata)
 RTX 3080 20 GB (held to 16 / 12 / 8 GB), Ryzen 7 7800X3D, 32 GB DDR5-4800, Samsung 990 PRO NVMe, Windows 11 · `--cache-bias 1`, uniform 8-bit KV (`q8_0` / `int8`), MTP / DSpark.
 
 <p align="center">
+  <img src="proofs-and-benchmarks/graphs/23_round3_pc_vram_tiers.svg" alt="Round 3 Windows RTX 3080 20, 16, 12, and 8 GB VRAM decode scaling across Qwen 3.6 UD-IQ3_XXS, Gemma 4 Q4_K_XL, Inkling 2 Mini GSQ-RCO IQ3_S, and QFN 80B UD-IQ3_XXS" width="100%">
+</p>
+
+<p align="center">
   <img src="proofs-and-benchmarks/graphs/17_release_vram_scaling.svg" alt="Pro-Strata VRAM tier scaling across 20, 16, 12, and 8 GB at 32K and 256K context windows for Qwen 3.6 UD-IQ3_XXS, Gemma 4 Q4_K_XL, Inkling GSQ-RCO IQ3_S, Inkling UD-Q4_K_XL, and QFN 80B UD-IQ3_XXS" width="100%">
 </p>
 
-- **12–20 GB:** all five models fit **32K–256K** full-allocated context with MTP / DSpark.
-- **8 GB:** `Qwen 3.6` and `Gemma 4` fit up to **256K**; `Inkling 2 Mini` fits up to **128K**; `QFN 80B` fits **32K–64K** without MTP.
+- **12–20 GB:** all five models fit **32K–256K** full-allocated context with MTP / DSpark. Round 3 reaches **`247.1 tok/s`** decode (**`3,300 tok/s`** prefill) on `Qwen 3.6` 20 GB, **`204.2 tok/s`** at 16 GB (**+8.7%**), **`145.9 tok/s`** at 12 GB (**+5.5%**), **`76.8 tok/s`** on `Inkling 2 Mini GSQ` 20 GB (**+5.9%**), and **`40.0 tok/s`** warmed decode on `QFN 80B` 12 GB (**+11.5%**).
+- **8 GB:** `Qwen 3.6` (`97.9 tok/s`, **+3.2%**) and `Gemma 4` (`125.0 tok/s`) fit up to **256K**; `Inkling 2 Mini` (`42.4 tok/s`) fits up to **128K**; `QFN 80B` (`15.3 tok/s` warmed, **+6.5%**) fits **8K–64K** (`--kv q4_0`, no MTP).
+- **Verifiable cross-OS parity:** deterministic `--cache-bias 0, temp=0, seed=1` outputs match **byte-for-byte** across Windows CUDA 12.9 and WSL2 Linux CUDA 12.4 (`Qwen 3.6` SHA-256 `11afba48f793` 269/269; `QFN 80B` 12 GB SHA-256 `218d7186381b` 385/385). Reproducible harnesses: [verify_round3.mjs](proofs-and-benchmarks/verify_round3.mjs) · [verify_round3_wsl.py](proofs-and-benchmarks/verify_round3_wsl.py).
+
+<details>
+<summary><b>Round 3 verified 20 / 16 / 12 / 8 GB matrix (Windows &amp; WSL2, 2-trial medians)</b></summary>
+
+**Windows 11 (`sm_86`, CUDA 12.9, 16K ctx, `--cache-bias 1`, 2-trial medians, peak VRAM verified via `nvidia-smi`):**
+
+| Model | 20 GB (Prefill / Decode) | 16 GB (Prefill / Decode) | 12 GB (Prefill / Decode) | 8 GB (Prefill / Decode) |
+| --- | --- | --- | --- | --- |
+| **Qwen3.6-35B-A3B UD-IQ3_XXS** *(+ MTP)* | **`3,300.2`** / **`247.1 tok/s`** *(15.2 GiB)* | **`3,107.3`** / **`204.2 tok/s`** *(+8.7%, 15.0 GiB)* | **`1,827.6`** / **`145.9 tok/s`** *(+5.5%, 10.9 GiB)* | **`1,427.0`** / **`97.9 tok/s`** *(+3.2%, 7.0 GiB)* |
+| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** *(+ MTP)* | **`3,822.4`** / **`208.2–218.7 tok/s`** *(15.9 GiB)* | **`2,408.7`** / **`171.5 tok/s`** *(15.0 GiB)* | **`2,306.5`** / **`166.6 tok/s`** *(11.1 GiB)* | **`1,397.5`** / **`125.0 tok/s`** *(7.1 GiB)* |
+| **Inkling-2-Mini GSQ-RCO IQ3_S** *(+ DSpark)* | **`1,781.0`** / **`76.8 tok/s`** *(+5.9%, 14.0 GiB)* | **`1,889.7`** / **`74.0 tok/s`** *(14.0 GiB)* | **`1,460.0`** / **`58.6 tok/s`** *(11.2 GiB)* | **`1,003.7`** / **`42.4 tok/s`** *(7.1 GiB)* |
+| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(+ MTP, T1 / T2)* | **`286 / 475`** / **`62.2 / 73.4 tok/s`** *(19.0 GiB)* | **`252 / 418`** / **`46.5 / 62.1 tok/s`** *(15.1 GiB)* | **`219 / 371`** / **`29.9 / 40.0 tok/s`** *(+11.5% T2, 11.1 GiB)* | **`121 / 147`** / **`13.4 / 15.3 tok/s`** *(+6.5% T2, 8K `q4_0`, no MTP)* |
+
+**WSL2 Ubuntu 26.04 (`sm_86`, CUDA 12.4, native ext4 disk models, `bin-v4fix` baseline → Round 3, 2-trial medians):**
+
+| Model (WSL ext4 disk) | 20 GB (Prefill / Decode) | 16 GB (Prefill / Decode) | 12 GB (Prefill / Decode) | 8 GB (Prefill / Decode) |
+| --- | --- | --- | --- | --- |
+| **Qwen3.6-35B-A3B UD-IQ3_XXS** | **`2,393.8`** / **`252.2 tok/s`** *(+9.0%)* | `1,417.0` / `160.3 tok/s` | `681.3` / **`109.1 tok/s`** *(+7.5%)* | `136.9` / `43.9 tok/s` *(WDDM vmem spill)* |
+| **Qwen3.8-Flash-Next 80B** *(T1 / T2)* | **`186 / 380`** / **`33.6 / 59.9 tok/s`** *(+94% / +54%)* | **`166 / 343`** / **`26.2 / 41.1 tok/s`** *(+89% / +46%)* | **`154 / 303`** / **`16.0 / 20.0 tok/s`** *(+40% / +5%)* | **`103 / 129`** / **`8.5 / 9.7 tok/s`** *(+72–82% pf, 8K `q4_0`)* |
+
+Full provenance, binary SHA-256 hashes, per-trial bounds, and raw JSONs: [proofs-and-benchmarks/RESULTS.md](proofs-and-benchmarks/RESULTS.md#20-round-3-optimization--tri-platform-verifiable-20--16--12--8-gb-matrix-2-dec-2026).
+
+</details>
 
 <details>
 <summary><b>Throughput ranges across 32K–256K &amp; full metrics</b></summary>
@@ -79,23 +107,23 @@ Full depth tables and allocation curves: [proofs-and-benchmarks/release-metrics.
 
 ## Steam Deck (AMD RDNA2 `gfx1033`, ROCm 10.2 HIP)
 
-Native `gfx1033` HIP builds on Steam Deck (`8K` ctx, `128` gen, `12 GB` RAM cap, `7,400 MiB` GTT guard).
+Native `gfx1033` HIP builds on Steam Deck (`8K` ctx, `128` gen, `12 GB` RAM cap, `7,400 MiB` GTT guard) with Wave32 DP4A grouped cached-expert kernels and 16-lane sub-warp down projections (`6/6` native `gfx1033` GPU/CPU unit suites PASS).
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/15_steam_deck_pf2k_verification.png" alt="Steam Deck AMD RDNA2 gfx1033 ROCm 10.2 HIP 4-model prefill and decode throughput verification across Qwen 3.6, Gemma 4, Inkling 2 Mini Q3_K_XL, and QFN 80B" width="100%">
+  <img src="proofs-and-benchmarks/graphs/24_round3_wsl_and_deck_verification.svg" alt="Round 3 cross-platform verification across WSL2 Linux CUDA 20/16/12/8 GB and Steam Deck AMD RDNA2 gfx1033 ROCm 10.2 HIP across Qwen 3.6, Gemma 4, Inkling 2 Mini Q3_K_XL, and QFN 80B" width="100%">
 </p>
 
 <details>
-<summary><b>Steam Deck numbers &amp; setup</b></summary>
+<summary><b>Steam Deck Round 3 numbers &amp; setup</b></summary>
 
-| Model (`gfx1033` HIP, 8K ctx, 128 gen) | Prompt Tokens | Prefill (tok/s) | Decode (tok/s) | Peak GTT / VRAM Slots |
+| Model (`gfx1033` HIP, 8K ctx, 128 gen) | Prompt Tokens | Prefill (tok/s) | Decode (tok/s) | Notes (`Round 2 → Round 3`) |
 | --- | ---: | ---: | ---: | --- |
-| **Qwen3.6-35B-A3B UD-IQ3_XXS** (`cb=1`) | `891` / `2,803` | **`84.2` / `144.8`** | **`12.0` / `18.3`** | `6,736 MiB` / `3,070/10,496` |
-| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** (`+ MTP`, `cb=1`) | `945` / `2,967` | **`105.0` / `162.9`** | **`10.5` / `13.0`** | `6,676 MiB` / `1,054/3,840` |
-| **Inkling-2-Mini UD-Q3_K_XL** (`+ DSpark`, `cb=1`) | `1,034` / `3,257` | **`50.1` / `75.7`** | **`5.9` / `6.4`** | `6,805 MiB` / `637/3,072` |
-| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** (`+ MTP`, `cb=1`) | `933` / `2,845` | **`25.3` / `27.8`** | **`2.2` / `2.2`** | `7,194 MiB` / `469/24,576` |
+| **Qwen3.6-35B-A3B UD-IQ3_XXS** (`cb=1`) | `891` / `2,803` | **`85.9` / `152.9`** | **`13.5` / `18.0`** | **+7.1% / +11.1% decode** via Wave32 DP4A `slots_grouped` + 16-lane sub-warp |
+| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** (`+ MTP`) | `945` / `2,967` | **`101.0` / `163.9`** | **`6.2` / `9.3`** *(cb=1: `10.5` / `13.0`)* | **+1.1% decode** @ 3.0K (unbiased default); `6,676 MiB` peak GTT |
+| **Inkling-2-Mini UD-Q3_K_XL** (`+ DSpark`, `cb=1`) | `1,034` / `3,257` | **`50.8` / `76.8`** | **`4.7` / `7.1`** | `2.47×` prefill speedup over baseline; `6,805 MiB` peak GTT |
+| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** (`+ MTP`, `cb=1`) | `933` / `2,845` | **`25.8` / `29.5`** | **`2.0` / `2.2`** | Pageable complement/`RefillRing` saves `~228 MiB` GTT |
 
-See [docs/AMD_HIP.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD_HIP.md#steam-deck-gfx1033-van-gogh-apu-pro-strata) for ROCm/HIP setup.
+See [docs/AMD_HIP.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD_HIP.md#steam-deck-gfx1033-van-gogh-apu-pro-strata) for ROCm/HIP setup and [proofs-and-benchmarks/RESULTS.md](proofs-and-benchmarks/RESULTS.md) for raw JSON logs and SHA-256 binary provenance.
 
 </details>
 
@@ -367,22 +395,26 @@ Unsloth Qwen3.6-35B-A3B `UD-IQ3_XXS` (all 10,496 routed experts in VRAM). Pro-St
 
 ## Prefill & Inkling 2 highlights
 
-Recent optimization passes (`opt/speed-campaign` and `opt/prefill-1k`, merged into `main`) bring lossless prefill, kernel-fusion, and memory gains across Windows CUDA, Linux CUDA, and Steam Deck HIP (verified with `--cache-bias 0` greedy parity and GPU kernel test suites).
+Recent optimization passes (`opt/speed-campaign`, `opt/prefill-1k`, Round 2, and Round 3) bring lossless prefill, decode, kernel-fusion, and Inkling chat-parser reliability gains across Windows CUDA, WSL2 Linux CUDA, and Steam Deck HIP (verified with cross-OS `--cache-bias 0` SHA-256 greedy parity and tri-platform GPU/CPU unit suites).
+
+- **Round 3 partial-VRAM & Wave32 DP4A wins:** default-on CUDA `STRATA_SLOTS_WARP`, host-grouped `MmvqSlotsGrouped` expert deduplication on CUDA + Wave32 DP4A HIP (with 16-lane sub-warp down projections), per-layer `moe_card` CUDA/HIP graph replay on partial-VRAM tiers, Inkling 2 DSpark `n = 8..16` BF16/MMQ & `fused_ctrl` fast path, and QFN 80B `STRATA_PLE_BATCH=1` + low-VRAM auto `STRATA_RAM_ADAPT=1`.
+- **Inkling 2 chat parser resilience:** unmatched `<|message_model|>...<|end_message|>` blocks emit cleanly as content without silently dropping subsequent tool calls, and bare single-argument read-only tool blocks (`list`, `outline`, `search`, `skill`, `view`, and `read_file` with `path[:from-to]` line spans) recover into structured OpenAI `tool_calls` while blocking write/delete/exec tools (`chat_inkling_test` + live `probe-prompit.ts` verified).
 
 <details>
 <summary><b>Peak prefill, Inkling 2, and APU optimization breakdown</b></summary>
 
-**Desktop highlights (RTX 3080 20 GB, Native Windows, 32K context, `--kv q8_0`, `--cache-bias 1`):**
+**Desktop highlights (RTX 3080 20 GB, Native Windows, 16K–32K context, `--kv q8_0`, `--cache-bias 1`):**
 
 | Model | Prefill throughput | Decode throughput | Key optimizations |
 | --- | --- | --- | --- |
-| **Qwen3.8-Flash-Next 80B** (`UD-IQ3_XXS + MTP`) | Up to **`2,018.6 tok/s`** (15.4K chunk, 4.5×); `790 tok/s` @ 5K; `-45–52%` latency @ 76–88 tok | **`75–84 tok/s`** | Fused int8 small-prompt path (`< 2K`), hybrid `moe_fused_iq` tiles, INT8 Tensor Core QSA (`sm_80+`), Wave 3b GDN/HC fusion, persistent `LendBackup`, selective Windows `read_direct`, `1,024 MiB` WDDM CUDA auto-reserve |
-| **Inkling 2 Mini `GSQ-RCO`** (`IQ3_S + DSpark`) | **`2,288.6 tok/s`** @ 5.2K (**11.5×**) · `2,269.4` @ 10.6K | **`56–115 tok/s`** | Native GPU `IQ1_S`/`IQ3_S` MMQ & decode kernels, fused Inkling prefill kernels, SWA KV ring buffers, CUDA Graph capture with DSpark |
-| **Inkling 2 Mini `Q4_K_XL`** (`+ DSpark`) | **`1,811.9 tok/s`** @ 5.2K (**+86%**) · `1,726.4` @ 10.6K | **`58–93 tok/s`** | Physical expert accounting (`3,072` vs. `6,144` looped), whole-layer caching, shared `lin_group` quant, native `sm_80+` BF16 GEMM |
-| **Inkling 2 Mini `Q8_K_XL`** (`+ DSpark`) | **`1,256–1,337 tok/s`** @ 5.2K–10.6K (**+59–69%**) | **`43–61 tok/s`** | Working-set `drop_pages()` after upload + fused Inkling prefill kernels |
-| **Qwen3.6-35B-A3B** (`UD-IQ3_XXS + MTP`) | **`2,997–3,567 tok/s`** @ 1.5K–5K (**+12–20%**) | **`174–183 tok/s`** | Fused `add_rms_norm_q8_1`, `swiglu_quantize_q8_1`, multi-projection `native_mmvq` |
+| **Qwen3.8-Flash-Next 80B** (`UD-IQ3_XXS + MTP`) | Up to **`2,018.6 tok/s`** (15.4K chunk, 4.5×); `790 tok/s` @ 5K; `-45–52%` latency @ 76–88 tok | **`62–84 tok/s`** *(12 GB: **+11.5%** T2; WSL: **+54–94%**)* | Fused int8 small-prompt path (`< 2K`), hybrid `moe_fused_iq` tiles, INT8 Tensor Core QSA (`sm_80+`), `STRATA_PLE_BATCH=1`, low-VRAM auto `STRATA_RAM_ADAPT=1`, selective Windows `read_direct`, `1,024 MiB` WDDM CUDA auto-reserve |
+| **Inkling 2 Mini `GSQ-RCO`** (`IQ3_S + DSpark`) | **`2,288.6 tok/s`** @ 5.2K (**11.5×**) · `2,269.4` @ 10.6K | **`76.8–115 tok/s`** *(+5.9% R3)* | Native GPU `IQ1_S`/`IQ3_S` MMQ & decode kernels, `n >= 8` BF16/MMQ & `fused_ctrl` DSpark verify, shared-KV `dflash_attend`, resilient Inkling tool-call parser |
+| **Inkling 2 Mini `Q4_K_XL`** (`+ DSpark`) | **`1,811.9 tok/s`** @ 5.2K (**+86%**) · `1,726.4` @ 10.6K | **`58–93 tok/s`** | Physical expert accounting (`3,072` vs. `6,144` looped), whole-layer caching + per-layer `moe_card`, shared `lin_group` quant, native `sm_80+` BF16 GEMM |
+| **Inkling 2 Mini `Q8_K_XL`** (`+ DSpark`) | **`1,256–1,337 tok/s`** @ 5.2K–10.6K (**+59–69%**) | **`43–61 tok/s`** | Working-set `drop_pages()` after upload + per-layer `moe_card` + fused Inkling prefill kernels |
+| **Qwen3.6-35B-A3B** (`UD-IQ3_XXS + MTP`) | **`3,300–3,567 tok/s`** (**+19.8%** R3 @ 20 GB) | **`247.1 tok/s`** *(20 GB)* · **`204.2`** *(16 GB, +8.7%)* · **`145.9`** *(12 GB, +5.5%)* | Default-on CUDA `STRATA_SLOTS_WARP`, per-layer `moe_card`, `MmvqSlotsGrouped`, fused `add_rms_norm_q8_1` & `swiglu_quantize_q8_1` |
+| **Gemma 4 26B-A4B** (`QAT-UD-Q4_K_XL + MTP`) | **`3,822.4 tok/s`** @ 20 GB | **`208.2–218.7 tok/s`** *(20 GB)* · **`125.0`** *(8 GB)* | Fused `gemma4_post_attn_pre_moe` & `gemma4_tail`, per-layer `moe_card` (12 GB matches 20 GB greedy parity bit-for-bit) |
 
-**Steam Deck (`gfx1033` HIP, 8K context):** Inkling `Q3_K_XL` **`75.7 tok/s`** prefill (**2.47×**), Gemma 4 `--cache-bias 1` **+46–66%** decode (`10.5–14.8 tok/s`), Qwen 3.6 **`18.3 tok/s`** decode, whole-layer packing gated to `≥ 60%` VRAM, and pageable complement/`RefillRing` saving **`~228 MiB`** GTT on QFN.
+**Steam Deck (`gfx1033` HIP, 8K context):** Qwen 3.6 **`152.9 / 18.0 tok/s`** (**+11.1%** R3 decode via Wave32 DP4A `slots_grouped` + 16-lane sub-warp), Gemma 4 **`163.9 / 9.3–13.0 tok/s`**, Inkling `Q3_K_XL` **`76.8 tok/s`** prefill (**2.47×**), QFN 80B **`29.5 / 2.2 tok/s`** with pageable complement/`RefillRing` saving `~228 MiB` GTT (`6/6` native `gfx1033` unit suites PASS).
 
 </details>
 

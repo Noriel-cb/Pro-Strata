@@ -74,9 +74,10 @@ void conv(float* x, int ch, const float* w, const float* dyn, int heads, float* 
 void conv_add(const float* x, int ch, const float* w, float* hist, int hist_stride, int nc, float* cur, int cur_stride,
               float* save, int save_stride, int mode, void* stream);
 /// 2D-parallel multi-token fused post-attention / post-FFN conv + residual update (mode 0: cur += y; mode 1: save = cur,
-/// cur = y).  x is read-only; hist is updated after the parallel pass with zero data races.
+/// cur = y).  x is read-only; hist is updated after the parallel pass with zero data races (and optional snap writes).
 void conv_add_rows(const float* x, int ch, const float* w, float* hist, int hist_stride, int nc, float* cur,
-                   int cur_stride, float* save, int save_stride, int mode, int rows, void* stream);
+                   int cur_stride, float* save, int save_stride, int mode, int rows, void* stream,
+                   float* snap = nullptr, size_t snap_stride = 0, unsigned snaps = 0);
 
 /// Each of rows * heads vectors of dim scaled by `scale` (a vector of dim for each head, when given) and then down
 /// to an L2 norm of at most thr (llama.cpp's clip(): the norm plus 1e-6).
@@ -123,6 +124,9 @@ struct QkvPost {
     const long long* at;
     int heads, kv_heads, dim, n_rel;
     int rows = 1;
+    float *k_snap = nullptr, *v_snap = nullptr;
+    size_t snap_stride = 0;
+    unsigned snaps = 0;
 };
 void qkv_post(const QkvPost& p, void* stream);
 

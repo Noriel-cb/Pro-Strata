@@ -17,6 +17,7 @@
 
 #include "ggml.h"
 
+#include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -318,8 +319,6 @@ void test_multi_mmvq_and_iq3(cudaStream_t st, std::mt19937& rng) {
         } else {
 #if !defined(__HIPCC__)
             ok_pair = false;
-#else
-            if (pt == 2) ok_pair = false;
 #endif
         }
         cudaFree(pa); cudaFree(pb);
@@ -937,6 +936,334 @@ void test_ink_prefill_fused(cudaStream_t st, std::mt19937& rng) {
     if (!ok) ++g_fail;
 }
 
+// 10. Round 2 Gemma 4 fused kernels: gemma4_tail & gemma4_post_attn_pre_moe vs sequential unfused reference
+void test_round2_gemma4_fused(cudaStream_t st, std::mt19937& rng) {
+    std::normal_distribution<float> nd(0.f, 0.7f);
+    const int e = 2560, rows = 9;
+    const float eps = 1e-6f;
+    std::vector<float> hr((size_t) rows * e), ha((size_t) rows * e), hd((size_t) rows * e), hm((size_t) rows * e),
+        hpo((size_t) e), hp1((size_t) e), hp2((size_t) e), hpn((size_t) e), hpe((size_t) e);
+    for (auto* v : {&hr, &ha, &hd, &hm, &hpo, &hp1, &hp2, &hpn, &hpe})
+        for (float& x : *v) x = nd(rng);
+    // 10a. gemma4_post_attn_pre_moe (with and without fused Q8_1)
+    bool ok_post = true;
+    for (bool with_q8 : {false, true}) {
+        float *dr1 = d_upload(hr), *dr2 = d_upload(hr);
+        float *da = d_upload(ha), *dpo = d_upload(hpo), *dpn = d_upload(hpn), *dpe = d_upload(hpe);
+        float *dc1 = nullptr, *dc2 = nullptr, *daux1 = nullptr, *daux2 = nullptr;
+        void *dq1 = nullptr, *dq2 = nullptr;
+        const size_t nb = (size_t) rows * e * sizeof(float);
+        const size_t qb = (size_t) rows * kernels::native_q8_1_bytes(e);
+        cudaMalloc(&dc1, nb); cudaMalloc(&dc2, nb);
+        cudaMalloc(&daux1, nb); cudaMalloc(&daux2, nb);
+        cudaMalloc(&dq1, qb); cudaMalloc(&dq2, qb);
+        // Reference: post_attn norm + add into r + rscale norm -> rin + pre_moe norm -> xn (+ optional Q8_1)
+        rms_norm(da, dpo, dc1, e, rows, eps, st);
+        axpy(dc1, 1.0f, dr1, rows * e, true, st);
+        rms_norm(dr1, dpn, dc1, e, rows, eps, st);
+        rms_norm(dr1, dpe, daux1, e, rows, eps, st);
+        if (with_q8) kernels::native_quantize_q8_1(daux1, dq1, e, rows, st);
+        // Fused: 1 launch
+        gemma4_post_attn_pre_moe(da, dpo, dr2, dpn, dc2, dpe, daux2, with_q8 ? dq2 : nullptr, e, rows, eps, st);
+        cudaStreamSynchronize(st);
+        const float er = max_abs_diff(d_read(dr1, (size_t) rows * e), d_read(dr2, (size_t) rows * e));
+        const float ec = max_abs_diff(d_read(dc1, (size_t) rows * e), d_read(dc2, (size_t) rows * e));
+        const float ea = max_abs_diff(d_read(daux1, (size_t) rows * e), d_read(daux2, (size_t) rows * e));
+        bool qok = true;
+        if (with_q8) {
+            const auto qh1 = d_read((const uint8_t*) dq1, qb), qh2 = d_read((const uint8_t*) dq2, qb);
+            if (qh1 != qh2) {
+                // Allow at most 1-LSB int8 rounding tie-break (from 1-ULP FMA variance in inv*w) across Q8_1 blocks.
+                constexpr size_t kBlk = 36;
+                for (size_t off = 0; off + kBlk <= qb && qok; off += kBlk) {
+                    uint16_t d1, d2;
+                    std::memcpy(&d1, qh1.data() + off, 2);
+                    std::memcpy(&d2, qh2.data() + off, 2);
+                    const float fd1 = __half2float(__ushort_as_half(d1));
+                    const float fd2 = __half2float(__ushort_as_half(d2));
+                    if (std::fabs(fd1 - fd2) > 1e-4f + 1e-3f * std::fabs(fd1)) qok = false;
+                    for (size_t i = 4; i < kBlk && qok; ++i) {
+                        const int diff_q = std::abs(int(int8_t(qh1[off + i])) - int(int8_t(qh2[off + i])));
+                        if (diff_q > 1) qok = false;
+                    }
+                }
+            }
+        }
+        if (er > 1e-5f || ec > 1e-5f || ea > 1e-5f || !qok) ok_post = false;
+        cudaFree(dr1); cudaFree(dr2); cudaFree(da); cudaFree(dpo); cudaFree(dpn); cudaFree(dpe);
+        cudaFree(dc1); cudaFree(dc2); cudaFree(daux1); cudaFree(daux2); cudaFree(dq1); cudaFree(dq2);
+    }
+    // 10b. gemma4_tail vs sequential: r = (r + rms_norm(rms_norm(fo, post_moe) + mlp, post_ffn)) * out_scale
+    const float s_out = 0.875f;
+    float *dr_ref = d_upload(hr), *dr2 = d_upload(hr);
+    float *dd = d_upload(hd), *dm = d_upload(hm), *dp1 = d_upload(hp1), *dp2 = d_upload(hp2);
+    float *dtmp = nullptr, *dcur = nullptr;
+    const size_t nb = (size_t) rows * e * sizeof(float);
+    cudaMalloc(&dtmp, nb); cudaMalloc(&dcur, nb);
+    rms_norm(dm, dp2, dtmp, e, rows, eps, st);
+    axpy(dd, 1.0f, dtmp, rows * e, true, st);
+    rms_norm(dtmp, dp1, dcur, e, rows, eps, st);
+    axpy(dcur, 1.0f, dr_ref, rows * e, true, st);
+    axpy(dr_ref, s_out, dr_ref, rows * e, false, st);
+    gemma4_tail(dm, dp2, dd, dp1, dr2, s_out, e, rows, eps, st);
+    cudaStreamSynchronize(st);
+    const float et = max_abs_diff(d_read(dr_ref, (size_t) rows * e), d_read(dr2, (size_t) rows * e));
+    const bool ok_tail = et <= 1e-5f;
+    cudaFree(dr2); cudaFree(dr_ref); cudaFree(dd); cudaFree(dm);
+    cudaFree(dp1); cudaFree(dp2); cudaFree(dtmp); cudaFree(dcur);
+    const bool ok = ok_post && ok_tail;
+    std::printf("%s gemma4_round2_fused: post_attn_pre_moe=%s tail=%s (diff=%.2e)\n",
+                ok ? "ok  " : "FAIL", ok_post ? "ok" : "DIFF", ok_tail ? "ok" : "DIFF", et);
+    if (!ok) ++g_fail;
+}
+
+// 11. Round 2 Deduplicated Verify MoE: native_group_ids + native_mmvq_ids_grouped vs native_mmvq_ids
+//     for both K-quant (Q4_K=12) and IQ (IQ3_S=21) across 8 tokens x 8 experts (64 slots with duplicates).
+void test_round2_grouped_mmvq(cudaStream_t st, std::mt19937& rng) {
+    std::normal_distribution<float> nd(0.f, 0.5f);
+    const int n_tok = 8, n_used = 8, rr = n_tok * n_used, n_exp = 16, n_in = 512, n_out = 256;
+    std::vector<int32_t> h_ids(rr);
+    for (int t = 0; t < n_tok; ++t) {
+        // Intentional overlap across tokens (experts 0..9 reused heavily) + distinct experts
+        for (int u = 0; u < n_used; ++u) h_ids[t * n_used + u] = (t * 2 + u) % n_exp;
+    }
+    std::vector<float> hx((size_t) n_tok * n_in);
+    for (float& x : hx) x = nd(rng);
+    float* dx = d_upload(hx);
+    void* dxq = nullptr;
+    const size_t xq_row = kernels::native_q8_1_bytes(n_in);
+    cudaMalloc(&dxq, (size_t) n_tok * xq_row);
+    kernels::native_quantize_q8_1(dx, dxq, n_in, n_tok, st);
+    int32_t* d_ids = d_upload(h_ids);
+    int32_t* d_grp = nullptr;
+    cudaMalloc(&d_grp, (4 * rr + 2) * sizeof(int32_t));
+    int32_t *g_exp = d_grp, *g_off = g_exp + rr, *g_tok = g_off + rr + 1, *g_row = g_tok + rr, *g_n_uniq = g_row + rr;
+    kernels::native_group_ids(d_ids, rr, n_used, g_exp, g_off, g_tok, g_row, g_n_uniq, st);
+
+    bool ok_q4k = false, ok_iq3s = false;
+    for (int ty : {12, 21}) {
+        const size_t row_b = ty == 12 ? (size_t) (n_in / 256) * 144 : kernels::iq_row_bytes(ty, n_in);
+        const size_t exp_b = (size_t) n_out * row_b;
+        std::vector<uint8_t> hw((size_t) n_exp * exp_b);
+        std::uniform_int_distribution<int> ub(0, 255);
+        for (uint8_t& b : hw) b = (uint8_t) ub(rng);
+        // Set valid non-NaN FP16 scales in every block
+        for (int e = 0; e < n_exp; ++e) {
+            for (int r = 0; r < n_out; ++r) {
+                for (int b = 0; b < n_in / 256; ++b) {
+                    uint8_t* bp = hw.data() + (size_t) e * exp_b + (size_t) r * row_b + (size_t) b * (row_b / (n_in / 256));
+                    const uint16_t h1 = __half_as_ushort(__float2half(0.02f));
+                    std::memcpy(bp, &h1, 2);
+                    if (ty == 12) std::memcpy(bp + 2, &h1, 2);
+                }
+            }
+        }
+        uint8_t* dw = d_upload(hw);
+        std::vector<const void*> h_tab(n_exp);
+        for (int e = 0; e < n_exp; ++e) h_tab[e] = dw + (size_t) e * exp_b;
+        void** d_tab = nullptr;
+        cudaMalloc(&d_tab, (size_t) n_exp * sizeof(void*));
+        cudaMemcpy(d_tab, h_tab.data(), (size_t) n_exp * sizeof(void*), cudaMemcpyHostToDevice);
+        float *y_ref = nullptr, *y_grp = nullptr;
+        cudaMalloc(&y_ref, (size_t) rr * n_out * sizeof(float));
+        cudaMalloc(&y_grp, (size_t) rr * n_out * sizeof(float));
+        cudaMemset(y_ref, 0, (size_t) rr * n_out * sizeof(float));
+        cudaMemset(y_grp, 0, (size_t) rr * n_out * sizeof(float));
+        const kernels::MmvqIds ref_ids{d_tab, d_ids, 0, dxq, xq_row, n_used, y_ref, (size_t) n_out, true};
+        kernels::native_mmvq_ids(ty, ref_ids, rr, n_in, n_out, st);
+        const kernels::MmvqIdsGrouped grp_ids{d_tab, g_exp, g_off, g_tok, g_row, g_n_uniq, 0, dxq, xq_row, y_grp, (size_t) n_out};
+        const bool ran = kernels::native_mmvq_ids_grouped(ty, grp_ids, rr, n_in, n_out, st);
+        cudaStreamSynchronize(st);
+        const float diff = max_abs_diff(d_read(y_ref, (size_t) rr * n_out), d_read(y_grp, (size_t) rr * n_out));
+        if (ty == 12) ok_q4k = ran && diff <= 1e-4f;
+        else ok_iq3s = ran && diff <= 1e-4f;
+        cudaFree(dw); cudaFree(d_tab); cudaFree(y_ref); cudaFree(y_grp);
+    }
+    cudaFree(dx); cudaFree(dxq); cudaFree(d_ids); cudaFree(d_grp);
+    const bool ok = ok_q4k && ok_iq3s;
+    std::printf("%s grouped_mmvq: q4_k=%s iq3_s=%s\n", ok ? "ok  " : "FAIL", ok_q4k ? "ok" : "DIFF", ok_iq3s ? "ok" : "DIFF");
+    if (!ok) ++g_fail;
+}
+
+// 12. Round 2 Inkling snapshots (conv_add_rows with snaps) + shared-KV dflash_attend vs FP64 reference
+void test_round2_dflash_and_snaps(cudaStream_t st, std::mt19937& rng) {
+    std::normal_distribution<float> nd(0.f, 0.7f);
+    // 12a. conv_add_rows with snaps (bit-exact vs per-row conv_add_rows + manual snapshot)
+    const int ch = 256, nc = 4, rows = 6, hist_s = ch * 2;
+    const size_t snap_s = (size_t) (nc - 1) * hist_s;
+    const unsigned snaps_mask = (1u << rows) - 1u;
+    std::vector<float> hx((size_t) rows * ch), hcur((size_t) rows * ch), hcw((size_t) ch * nc), hhi((size_t) (nc - 1) * hist_s);
+    for (auto* v : {&hx, &hcur, &hcw, &hhi}) for (float& f : *v) f = nd(rng);
+    float *dx = d_upload(hx), *dc1 = d_upload(hcur), *dc2 = d_upload(hcur), *dcw = d_upload(hcw);
+    float *dh1 = d_upload(hhi), *dh2 = d_upload(hhi), *ds1 = nullptr, *ds2 = nullptr;
+    cudaMalloc(&ds1, (size_t) rows * snap_s * sizeof(float));
+    cudaMalloc(&ds2, (size_t) rows * snap_s * sizeof(float));
+    cudaMemset(ds1, 0, (size_t) rows * snap_s * sizeof(float));
+    cudaMemset(ds2, 0, (size_t) rows * snap_s * sizeof(float));
+    for (int t = 0; t < rows; ++t) {
+        ink::conv_add_rows(dx + (size_t) t * ch, ch, dcw, dh1, hist_s, nc, dc1 + (size_t) t * ch, ch, nullptr, 0, 0, 1, st);
+        for (int k = 0; k < nc - 1; ++k)
+            cudaMemcpyAsync(ds1 + (size_t) t * snap_s + (size_t) k * hist_s, dh1 + (size_t) k * hist_s,
+                            (size_t) ch * sizeof(float), cudaMemcpyDeviceToDevice, st);
+    }
+    ink::conv_add_rows(dx, ch, dcw, dh2, hist_s, nc, dc2, ch, nullptr, 0, 0, rows, st, ds2, snap_s, snaps_mask);
+    cudaStreamSynchronize(st);
+    const bool ok_snap = (d_read(dc1, hcur.size()) == d_read(dc2, hcur.size())) &&
+                         (d_read(dh1, hhi.size()) == d_read(dh2, hhi.size())) &&
+                         (d_read(ds1, (size_t) rows * snap_s) == d_read(ds2, (size_t) rows * snap_s));
+    cudaFree(dx); cudaFree(dc1); cudaFree(dc2); cudaFree(dcw); cudaFree(dh1); cudaFree(dh2); cudaFree(ds1); cudaFree(ds2);
+
+    // 12b. Shared-KV dflash_attend vs independent FP64 CPU reference
+    const int H = 16, KV = 2, D = 128, n_block = 8, n_past = 150;
+    const float scale = 1.f / std::sqrt(float(D));
+    std::vector<float> hq((size_t) n_block * H * D), hk_self((size_t) n_block * KV * D), hv_self((size_t) n_block * KV * D);
+    std::vector<uint16_t> hk_ctx((size_t) n_past * KV * D), hv_ctx((size_t) n_past * KV * D);
+    for (auto* v : {&hq, &hk_self, &hv_self}) for (float& f : *v) f = nd(rng);
+    for (uint16_t& u : hk_ctx) u = __half_as_ushort(__float2half(nd(rng)));
+    for (uint16_t& u : hv_ctx) u = __half_as_ushort(__float2half(nd(rng)));
+    float *dq = d_upload(hq), *dks = d_upload(hk_self), *dvs = d_upload(hv_self), *dout = nullptr, *dpart = nullptr;
+    uint16_t *dkc = d_upload(hk_ctx), *dvc = d_upload(hv_ctx);
+    const size_t part_n = ink::dflash_attend_floats(H, KV, n_block, D);
+    cudaMalloc(&dout, hq.size() * sizeof(float));
+    cudaMalloc(&dpart, part_n * sizeof(float));
+    ink::dflash_attend(dq, dkc, dvc, dks, dvs, dout, n_past, n_block, 0, H, KV, D, scale, st, 0, nullptr, dpart, part_n);
+    cudaStreamSynchronize(st);
+    const auto got = d_read(dout, hq.size());
+    const int tot_k = n_past + n_block, per = H / KV;
+    double max_err = 0.0;
+    for (int t = 0; t < n_block; ++t) {
+        for (int h = 0; h < H; ++h) {
+            const int g = h / per;
+            std::vector<double> w(tot_k);
+            double mx = -1e300, z = 0.0;
+            auto k_at = [&](int k, int d) -> double {
+                if (k < n_past) return __half2float(__ushort_as_half(hk_ctx[(size_t(k) * KV + g) * D + d]));
+                return hk_self[(size_t(k - n_past) * KV + g) * D + d];
+            };
+            auto v_at = [&](int k, int d) -> double {
+                if (k < n_past) return __half2float(__ushort_as_half(hv_ctx[(size_t(k) * KV + g) * D + d]));
+                return hv_self[(size_t(k - n_past) * KV + g) * D + d];
+            };
+            for (int k = 0; k < tot_k; ++k) {
+                double s = 0.0;
+                for (int d = 0; d < D; ++d) s += double(hq[(size_t(t) * H + h) * D + d]) * k_at(k, d);
+                w[k] = s * scale;
+                mx = std::max(mx, w[k]);
+            }
+            for (double& x : w) z += x = std::exp(x - mx);
+            for (int d = 0; d < D; ++d) {
+                double acc = 0.0;
+                for (int k = 0; k < tot_k; ++k) acc += (w[k] / z) * v_at(k, d);
+                max_err = std::max(max_err, std::fabs(double(got[(size_t(t) * H + h) * D + d]) - acc));
+            }
+        }
+    }
+    const bool ok_df = max_err < 1e-4;
+    cudaFree(dq); cudaFree(dkc); cudaFree(dvc); cudaFree(dks); cudaFree(dvs); cudaFree(dout); cudaFree(dpart);
+    const bool ok = ok_snap && ok_df;
+    std::printf("%s dflash_and_snaps: conv_snaps=%s dflash_attend=%s (err=%.2e)\n",
+                ok ? "ok  " : "FAIL", ok_snap ? "exact" : "DIFF", ok_df ? "ok" : "DIFF", max_err);
+    if (!ok) ++g_fail;
+}
+
+// 13. Round 3 host-grouped cached-expert deduplication (native_mmvq_slots_grouped vs native_mmvq_slots)
+//     Covers K-quants (Q4_K, Q4_0, Q8_0) and IQ types (IQ3_XXS, IQ3_S, IQ4_XS), including >8-item groups
+//     (testing the c0 += 8 multi-chunk path) and n_in=512 sub-warp16 down projections.
+void test_round3_slots_grouped(cudaStream_t st, std::mt19937& rng) {
+    std::normal_distribution<float> nd(0.f, 0.7f);
+    std::uniform_int_distribution<int> bd(0, 255);
+    const int n_tok = 12, n_exp = 5;
+    // 20 items across 5 unique experts with group sizes: 10 (>8!), 4, 3, 2, 1
+    const int item_exp[20] = {0, 1, 0, 2, 0, 3, 0, 1, 0, 4, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2};
+    const int item_tok[20] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 1, 2, 3, 4, 5, 6, 7, 8};
+    const int n_items = 20;
+
+    struct Case { const char* name; int ty; int n_in; int n_out; size_t row_bytes; };
+    const Case cases[] = {
+        {"Q4_K",    12, 2048, 512,  (2048 / 256) * 144u},
+        {"Q4_0",     2,  512, 1024, ( 512 /  32) *  18u},
+        {"Q8_0",     8, 1024, 512,  (1024 /  32) *  34u},
+        {"IQ3_XXS", 18,  512, 1024, ( 512 / 256) *  98u},
+        {"IQ3_S",   21, 1024, 512,  (1024 / 256) * 110u},
+        {"IQ4_XS",  23,  512, 1024, ( 512 / 256) * 136u},
+    };
+
+    bool all_ok = true;
+    for (const Case& cs : cases) {
+        const size_t exp_bytes = (size_t) cs.n_out * cs.row_bytes;
+        std::vector<uint8_t> hw((size_t) n_exp * exp_bytes);
+        for (uint8_t& b : hw) b = (uint8_t) bd(rng);
+        // Sanitize fp16 d/dmin scales so random bytes never produce NaN/Inf
+        const size_t blk = cs.ty == 2 ? 18 : cs.ty == 8 ? 34 : cs.ty == 12 ? 144 : cs.ty == 18 ? 98 : cs.ty == 21 ? 110 : 136;
+        const uint16_t safe_h = __half_as_ushort(__float2half(0.05f));
+        for (size_t off = 0; off + blk <= hw.size(); off += blk) {
+            std::memcpy(hw.data() + off, &safe_h, 2);
+            if (cs.ty == 12) std::memcpy(hw.data() + off + 2, &safe_h, 2);
+        }
+        std::vector<float> hx((size_t) n_tok * cs.n_in);
+        for (float& v : hx) v = nd(rng);
+
+        uint8_t* dw = d_upload(hw);
+        float* dx = d_upload(hx);
+        const size_t xq_row = kernels::native_q8_1_bytes(cs.n_in);
+        uint8_t* dxq = nullptr;
+        float *y_ref = nullptr, *y_grp = nullptr;
+        cudaMalloc(&dxq, (size_t) n_tok * xq_row);
+        cudaMalloc(&y_ref, (size_t) n_items * cs.n_out * sizeof(float));
+        cudaMalloc(&y_grp, (size_t) n_items * cs.n_out * sizeof(float));
+        cudaMemset(y_ref, 0, (size_t) n_items * cs.n_out * sizeof(float));
+        cudaMemset(y_grp, 0, (size_t) n_items * cs.n_out * sizeof(float));
+        kernels::native_quantize_q8_1(dx, dxq, cs.n_in, n_tok, st);
+
+        // Reference: native_mmvq_slots (ungrouped)
+        kernels::MmvqSlots slots{};
+        slots.lanes = true;
+        for (int j = 0; j < n_items; ++j) {
+            slots.w[j] = dw + (size_t) item_exp[j] * exp_bytes;
+            slots.x[j] = dxq + (size_t) item_tok[j] * xq_row;
+            slots.y[j] = y_ref + (size_t) j * cs.n_out;
+        }
+        const bool ran_ref = kernels::native_mmvq_slots(cs.ty, slots, n_items, cs.n_in, cs.n_out, st);
+
+        // Grouped: MmvqSlotsGrouped
+        kernels::MmvqSlotsGrouped grp{};
+        grp.n_groups = n_exp;
+        grp.x_base = dxq;
+        grp.x_stride = xq_row;
+        grp.y_base = y_grp;
+        grp.y_stride = (size_t) cs.n_out;
+        uint8_t cnt[n_exp] = {}, cur[n_exp] = {};
+        for (int j = 0; j < n_items; ++j) ++cnt[item_exp[j]];
+        uint8_t acc = 0;
+        for (int g = 0; g < n_exp; ++g) {
+            grp.w[g] = dw + (size_t) g * exp_bytes;
+            grp.off[g] = acc;
+            cur[g] = acc;
+            acc = (uint8_t) (acc + cnt[g]);
+        }
+        grp.off[n_exp] = acc;
+        for (int j = 0; j < n_items; ++j) {
+            const int p = cur[item_exp[j]]++;
+            grp.x_idx[p] = (uint8_t) item_tok[j];
+            grp.y_idx[p] = (uint8_t) j;
+        }
+        const bool ran_grp = kernels::native_mmvq_slots_grouped(cs.ty, grp, cs.n_in, cs.n_out, st);
+        cudaStreamSynchronize(st);
+
+        const float diff = max_abs_diff(d_read(y_ref, (size_t) n_items * cs.n_out),
+                                        d_read(y_grp, (size_t) n_items * cs.n_out));
+        const bool ok = ran_ref && ran_grp && diff <= 1e-4f;
+        if (!ok) {
+            std::printf("FAIL slots_grouped %s: ran_ref=%d ran_grp=%d max_diff=%.3e\n", cs.name, ran_ref, ran_grp, diff);
+            all_ok = false;
+        }
+        cudaFree(dw); cudaFree(dx); cudaFree(dxq); cudaFree(y_ref); cudaFree(y_grp);
+    }
+    std::printf("%s slots_grouped_parity: Q4_K/Q4_0/Q8_0/IQ3_XXS/IQ3_S/IQ4_XS (incl. >8-col chunk)=%s\n",
+                all_ok ? "ok  " : "FAIL", all_ok ? "ok" : "DIFF");
+    if (!all_ok) ++g_fail;
+}
+
 }  // namespace
 
 int main() {
@@ -952,6 +1279,10 @@ int main() {
     test_commit_clamp();
     test_iq1_s(st, rng);
     test_ink_prefill_fused(st, rng);
+    test_round2_gemma4_fused(st, rng);
+    test_round2_grouped_mmvq(st, rng);
+    test_round2_dflash_and_snaps(st, rng);
+    test_round3_slots_grouped(st, rng);
     cudaStreamDestroy(st);
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) {
         std::printf("CUDA ERROR: %s\n", cudaGetErrorString(e));

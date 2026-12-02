@@ -3755,6 +3755,185 @@ void iq_mmvq_ids(int t, const MmvqIds& ids, int count, int n_in, int n_out, void
     slots_of(t, ids, count, n_in, n_out, stream);
 }
 
+namespace {
+constexpr int kIqGrpRows = 4;
+
+template<int TY>
+__global__ void __launch_bounds__(128)
+mmvq_ids_grouped_iq_kernel(MmvqIdsGrouped grp, size_t row_bytes, int n_in, int n_out) {
+    constexpr bool SG = kStageIqGrid<TY>;
+    STRATA_SHARED_ALIGN16_U32(s_grid_buf, IqGridWords<TY, SG>::value);
+    const uint32_t* s_grid = stage_iq_grid<TY, SG>(s_grid_buf, threadIdx.y * 32 + threadIdx.x, 128);
+    const int u = int(blockIdx.y);
+    if (u >= *grp.g_n_uniq) return;
+    const int off0 = grp.g_off[u];
+    const int cnt = grp.g_off[u + 1] - off0;
+    if (cnt <= 0) return;
+    const int row0 = (blockIdx.x * 4 + threadIdx.y) * kIqGrpRows;
+    if (row0 >= n_out) return;
+    const int eid = grp.g_exp[u];
+    const uint8_t* w = static_cast<const uint8_t*>(grp.table[eid]) + grp.w_offset;
+    const block_q8_1* x_base = static_cast<const block_q8_1*>(grp.x);
+    const int x_blks = int(grp.x_stride / sizeof(block_q8_1));
+    const int nb = n_in / Fmt<TY>::qk;
+    const int lane = threadIdx.x;
+    for (int b0 = 0; b0 < cnt; b0 += 8) {
+        const int m = min(8, cnt - b0);
+        int xoff[8];
+        int yrow[8];
+        for (int c = 0; c < m; ++c) {
+            xoff[c] = grp.g_x_idx[off0 + b0 + c] * x_blks;
+            yrow[c] = grp.g_y_idx[off0 + b0 + c];
+        }
+        for (int c = m; c < 8; ++c) { xoff[c] = xoff[0]; yrow[c] = yrow[0]; }
+        for (int r = 0; r < kIqGrpRows; ++r) {
+            const int row = row0 + r;
+            if (row >= n_out) break;
+            const uint8_t* wr = w + (size_t) row * row_bytes;
+            if (m == 1) {
+                const int o1[1] = {xoff[0]};
+                float s1[1];
+                row_dot_multi<TY, 1, true, SG>(wr, x_base, o1, 1, nb, lane, s1, s_grid);
+                if (lane == 0) grp.y[(size_t) yrow[0] * grp.y_stride + row] = s1[0];
+            } else if (m == 2) {
+                const int o2[2] = {xoff[0], xoff[1]};
+                float s2[2];
+                row_dot_multi<TY, 2, true, SG>(wr, x_base, o2, 2, nb, lane, s2, s_grid);
+                if (lane == 0) {
+                    grp.y[(size_t) yrow[0] * grp.y_stride + row] = s2[0];
+                    grp.y[(size_t) yrow[1] * grp.y_stride + row] = s2[1];
+                }
+            } else if (m <= 4) {
+                const int o4[4] = {xoff[0], xoff[1], xoff[2], xoff[3]};
+                float s4[4];
+                row_dot_multi<TY, 4, false, SG>(wr, x_base, o4, m, nb, lane, s4, s_grid);
+                if (lane == 0) {
+                    for (int c = 0; c < m; ++c) grp.y[(size_t) yrow[c] * grp.y_stride + row] = s4[c];
+                }
+            } else {
+                float s8[8];
+                row_dot_multi<TY, 8, false, SG>(wr, x_base, xoff, m, nb, lane, s8, s_grid);
+                if (lane == 0) {
+                    for (int c = 0; c < m; ++c) grp.y[(size_t) yrow[c] * grp.y_stride + row] = s8[c];
+                }
+            }
+        }
+    }
+}
+}  // namespace
+
+void iq_mmvq_ids_grouped(int t, const MmvqIdsGrouped& grp, int max_groups, int n_in, int n_out, void* stream) {
+    const size_t rb = iq_row_bytes(t, n_in);
+    const dim3 grid((unsigned) ((n_out + 4 * kIqGrpRows - 1) / (4 * kIqGrpRows)), (unsigned) max_groups);
+    const dim3 block(32, 4);
+    switch (t) {
+#define STRATA_MMVQ_GRP(T)                                                                                         \
+    case T: mmvq_ids_grouped_iq_kernel<T><<<grid, block, 0, (cudaStream_t) stream>>>(grp, rb, n_in, n_out); break;
+        STRATA_MMVQ_GRP(16)
+        STRATA_MMVQ_GRP(17)
+        STRATA_MMVQ_GRP(18)
+        STRATA_MMVQ_GRP(19)
+        STRATA_MMVQ_GRP(20)
+        STRATA_MMVQ_GRP(21)
+        STRATA_MMVQ_GRP(22)
+        STRATA_MMVQ_GRP(23)
+        STRATA_MMVQ_GRP(29)
+        STRATA_MMVQ_GRP(40)
+        STRATA_MMVQ_GRP(42)
+#undef STRATA_MMVQ_GRP
+        default: std::fprintf(stderr, "iq_mmvq_ids_grouped: type %d is not supported\n", t); std::exit(1);
+    }
+    check("iq_mmvq_ids_grouped");
+}
+
+namespace {
+template<int TY>
+__global__ void __launch_bounds__(128)
+mmvq_slots_grouped_iq_kernel(MmvqSlotsGrouped grp, size_t row_bytes, int n_in, int n_out) {
+    constexpr bool SG = kStageIqGrid<TY>;
+    STRATA_SHARED_ALIGN16_U32(s_grid_buf, IqGridWords<TY, SG>::value);
+    const uint32_t* s_grid = stage_iq_grid<TY, SG>(s_grid_buf, threadIdx.y * 32 + threadIdx.x, 128);
+    const int u = int(blockIdx.y);
+    if (u >= grp.n_groups) return;
+    const int off0 = int(grp.off[u]);
+    const int cnt = int(grp.off[u + 1]) - off0;
+    if (cnt <= 0) return;
+    const int row0 = (blockIdx.x * 4 + threadIdx.y) * kIqGrpRows;
+    if (row0 >= n_out) return;
+    const uint8_t* w = static_cast<const uint8_t*>(grp.w[u]);
+    const block_q8_1* x_base = static_cast<const block_q8_1*>(grp.x_base);
+    const int x_blks = int(grp.x_stride / sizeof(block_q8_1));
+    const int nb = n_in / Fmt<TY>::qk;
+    const int lane = threadIdx.x;
+    for (int b0 = 0; b0 < cnt; b0 += 8) {
+        const int m = min(8, cnt - b0);
+        int xoff[8];
+        int yrow[8];
+        for (int c = 0; c < m; ++c) {
+            xoff[c] = int(grp.x_idx[off0 + b0 + c]) * x_blks;
+            yrow[c] = int(grp.y_idx[off0 + b0 + c]);
+        }
+        for (int c = m; c < 8; ++c) { xoff[c] = xoff[0]; yrow[c] = yrow[0]; }
+        for (int r = 0; r < kIqGrpRows; ++r) {
+            const int row = row0 + r;
+            if (row >= n_out) break;
+            const uint8_t* wr = w + (size_t) row * row_bytes;
+            if (m == 1) {
+                const int o1[1] = {xoff[0]};
+                float s1[1];
+                row_dot_multi<TY, 1, true, SG>(wr, x_base, o1, 1, nb, lane, s1, s_grid);
+                if (lane == 0) grp.y_base[(size_t) yrow[0] * grp.y_stride + row] = s1[0];
+            } else if (m == 2) {
+                const int o2[2] = {xoff[0], xoff[1]};
+                float s2[2];
+                row_dot_multi<TY, 2, true, SG>(wr, x_base, o2, 2, nb, lane, s2, s_grid);
+                if (lane == 0) {
+                    grp.y_base[(size_t) yrow[0] * grp.y_stride + row] = s2[0];
+                    grp.y_base[(size_t) yrow[1] * grp.y_stride + row] = s2[1];
+                }
+            } else if (m <= 4) {
+                const int o4[4] = {xoff[0], xoff[1], xoff[2], xoff[3]};
+                float s4[4];
+                row_dot_multi<TY, 4, false, SG>(wr, x_base, o4, m, nb, lane, s4, s_grid);
+                if (lane == 0) {
+                    for (int c = 0; c < m; ++c) grp.y_base[(size_t) yrow[c] * grp.y_stride + row] = s4[c];
+                }
+            } else {
+                float s8[8];
+                row_dot_multi<TY, 8, false, SG>(wr, x_base, xoff, m, nb, lane, s8, s_grid);
+                if (lane == 0) {
+                    for (int c = 0; c < m; ++c) grp.y_base[(size_t) yrow[c] * grp.y_stride + row] = s8[c];
+                }
+            }
+        }
+    }
+}
+}  // namespace
+
+void iq_mmvq_slots_grouped(int t, const MmvqSlotsGrouped& grp, int n_in, int n_out, void* stream) {
+    const size_t rb = iq_row_bytes(t, n_in);
+    const dim3 grid((unsigned) ((n_out + 4 * kIqGrpRows - 1) / (4 * kIqGrpRows)), (unsigned) grp.n_groups);
+    const dim3 block(32, 4);
+    switch (t) {
+#define STRATA_MMVQ_SGRP(T)                                                                                        \
+    case T: mmvq_slots_grouped_iq_kernel<T><<<grid, block, 0, (cudaStream_t) stream>>>(grp, rb, n_in, n_out); break;
+        STRATA_MMVQ_SGRP(16)
+        STRATA_MMVQ_SGRP(17)
+        STRATA_MMVQ_SGRP(18)
+        STRATA_MMVQ_SGRP(19)
+        STRATA_MMVQ_SGRP(20)
+        STRATA_MMVQ_SGRP(21)
+        STRATA_MMVQ_SGRP(22)
+        STRATA_MMVQ_SGRP(23)
+        STRATA_MMVQ_SGRP(29)
+        STRATA_MMVQ_SGRP(40)
+        STRATA_MMVQ_SGRP(42)
+#undef STRATA_MMVQ_SGRP
+        default: std::fprintf(stderr, "iq_mmvq_slots_grouped: type %d is not supported\n", t); std::exit(1);
+    }
+    check("iq_mmvq_slots_grouped");
+}
+
 void iq_dequant_f16(int t, const void* src, int64_t n, uint16_t* dst, void* stream, const float* scale) {
     if (n % 256 != 0 || !is_iq(t)) { std::fprintf(stderr, "iq_dequant_f16: bad arguments\n"); std::exit(1); }
     dequant_flat_kernel<__half><<<(unsigned) (n / 256), 32, 0, (cudaStream_t) stream>>>(t, src, (__half*) dst, scale);

@@ -31,17 +31,33 @@ std::vector<std::pair<std::string, std::string>> arch_default_env(const char* gc
     }
     if (strata::kernels::gfx_arch_is(gcn_arch, "gfx1033")) {
         // Steam Deck Van Gogh (RDNA2, Wave32): bit-exact prompt & decode switches on by default.
+        // STRATA_HIP_PROMPT_F16=1 avoids rocBLAS RDNA2 FP16/BF16->FP32 fallback on prompt GEMMs;
+        // STRATA_DENSE_MMQ=1, STRATA_GDN_SPLIT=1, STRATA_MMVF_ROWS=1, STRATA_PLE_BATCH=1,
+        // STRATA_FUSE_WAIT=1, STRATA_FUSE_HITS=1, STRATA_HEAD_MIX_MULTI=1, STRATA_ONE_TOKEN_COMMIT=1,
+        // STRATA_RAM_ADAPT=1 accelerate QFN / strata prefill and decode on unified 16 GB LPDDR5.
         const char* off1033 = std::getenv("STRATA_GFX1033_DEFAULTS");
         if (off1033 != nullptr && off1033[0] == '0') return t;
         t = {
+            // prompt
+            {"STRATA_HIP_PROMPT_F16", "1"},
+            {"STRATA_DENSE_MMQ", "1"},
             {"STRATA_GDN_HEAD", "1"},
             {"STRATA_GDN_PP", "2"},
             {"STRATA_GDN_CONVL2", "1"},
             {"STRATA_GDN_NOY", "1"},
             {"STRATA_CVEC_FUSE", "1"},
+            // decode
             {"STRATA_ATTN_LANECELL", "1"},
             {"STRATA_TSUM", "1"},
             {"STRATA_LFUSE", "1"},
+            {"STRATA_GDN_SPLIT", "1"},
+            {"STRATA_MMVF_ROWS", "1"},
+            {"STRATA_PLE_BATCH", "1"},
+            {"STRATA_FUSE_WAIT", "1"},
+            {"STRATA_FUSE_HITS", "1"},
+            {"STRATA_HEAD_MIX_MULTI", "1"},
+            {"STRATA_ONE_TOKEN_COMMIT", "1"},
+            {"STRATA_RAM_ADAPT", "1"},
         };
         return t;
     }

@@ -172,6 +172,45 @@ struct MmvqIds {
 bool native_mmvq_ids_supported(int ggml_type);
 bool native_mmvq_ids(int ggml_type, const MmvqIds& ids, int count, int n_in, int n_out, void* stream);
 
+// Deduplicated device-side expert grouping for speculative verify (n = 2..8): groups rr routed (token, k) slots by
+// unique expert ID so each unique expert weight matrix is loaded from HBM ONCE and multiplied against all tokens that
+// selected it.  Fixed grid = max_groups makes it 100% CUDA/HIP Graph capturable; writes directly to original slot y_idx.
+struct MmvqIdsGrouped {
+    const void* const* table;
+    const int32_t* g_exp;
+    const int32_t* g_off;
+    const int32_t* g_x_idx;
+    const int32_t* g_y_idx;
+    const int32_t* g_n_uniq;
+    std::size_t w_offset;
+    const void* x;
+    std::size_t x_stride;
+    float* y;
+    std::size_t y_stride;
+};
+void native_group_ids(const int32_t* ids, int rr, int n_used, int32_t* g_exp, int32_t* g_off,
+                      int32_t* g_tok, int32_t* g_row, int32_t* g_n_uniq, void* stream);
+bool native_mmvq_ids_grouped(int ggml_type, const MmvqIdsGrouped& grp, int max_groups,
+                             int n_in, int n_out, void* stream);
+
+// Deduplicated host-grouped expert slots for partial-VRAM decode/verify (Engine::moe()):
+// passed by value (zero H2D memcpy, zero grouping kernel launch, exact grid.y = n_groups).
+struct MmvqSlotsGrouped {
+    static constexpr int kMaxGroups = 32;
+    static constexpr int kMaxItems  = 64;
+    const void* w[kMaxGroups];        // unique expert weight pointers (offset already applied)
+    const void* x_base;               // base of Q8_1 inputs
+    std::size_t x_stride;             // byte stride between input rows
+    float*      y_base;               // base of float outputs
+    std::size_t y_stride;             // float stride between output rows
+    uint8_t     off[kMaxGroups + 1];  // CSR offsets into x_idx/y_idx
+    uint8_t     x_idx[kMaxItems];     // input row index
+    uint8_t     y_idx[kMaxItems];     // output row index
+    int         n_groups;             // actual unique groups (1..kMaxGroups)
+};
+bool native_mmvq_slots_grouped(int ggml_type, const MmvqSlotsGrouped& grp,
+                               int n_in, int n_out, void* stream);
+
 // Storage/dispatch helpers take stable GGML type IDs, avoiding a ggml runtime
 // dependency in the engine: Q4_0=2, Q5_0=6, Q8_0=8, Q2_K=10, Q3_K=11, Q4_K=12, Q5_K=13,
 // Q6_K=14, IQ4_NL=20, IQ4_XS=23, MXFP4=39, Q2_0=42. Unsupported IDs throw in the byte-count

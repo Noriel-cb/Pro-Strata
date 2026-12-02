@@ -131,6 +131,10 @@ private:
 
     int8_t* q8c_ = nullptr;    ///< --kv int8: this call's queries as codes, a chunk at a time, for attend_int8's dp4a
     uint16_t* q8d_ = nullptr;  ///< and their deltas
+    bool fattn_full_ = false;  ///< direct MMA FlashAttention2 for dim=512 full layers (Ampere+)
+    bool fattn_swa_ = false;   ///< direct MMA FlashAttention2 for dim=256 SWA layers (Ampere+)
+    bool fdec_ = false;        ///< Split-K MMA FlashDecoding for dim=512 full layers (Ampere+)
+    int fdec_from_ = 1024;     ///< minimum cache position to use fdec_
 
 
     // the draft model: its width and its MLPs', its layers, the projections in and out, its output norm and its

@@ -49,4 +49,18 @@ bool fdec_f16(const float* q, const uint16_t* keys, const uint16_t* vals, int64_
               int room, float* out, int dim, int n_head, int kv_heads, float scale, float* scratch,
               size_t scratch_floats, void* stream);
 
+/// fdec_q8() over an int8-keys + fp16-values cache (--kv int8k).
+bool fdec_mixed(const float* q, Kvq8 kq8, const uint16_t* vals, int64_t pos, int n, const long long* at, int room,
+                float* out, int dim, int n_head, int kv_heads, float scale, float* scratch, size_t scratch_floats,
+                void* stream);
+
+/// Direct-from-cache tensor-core MMA prompt attention (zero FP16 dequant twin, zero score scratch): supports
+/// dim=512 (Group=8 full causal) and dim=256 (Group=2 SWA causal ring) on Ampere or later.
+bool fattn_direct_fits(int dim, int n_head, int kv_heads);
+
+/// Direct prompt attention over int8 (kq8/vq8), int8k (kq8 + vals), or fp16 (keys + vals) caches.
+/// window > 0 enables sliding-window attention over a ring of `ring` rows.
+bool fattn_direct(const float* q, Kvq8 kq8, Kvq8 vq8, const uint16_t* keys, const uint16_t* vals, int64_t pos, int n,
+                  float* out, int dim, int n_head, int kv_heads, float scale, int window, int ring, void* stream);
+
 }  // namespace strata::poly

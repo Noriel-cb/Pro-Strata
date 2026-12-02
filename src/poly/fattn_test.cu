@@ -328,6 +328,175 @@ int decode_main() {
 
 }  // namespace
 
+// Round 2 Gemma 4 tests: fattn_direct (KD=512 Group=8 full causal + KD=256 Group=2 SWA ring wrap,
+// across int8, int8k, and fp16) and fdec_q8 / fdec_mixed / fdec_f16 (KD=512 Group=8) vs FP64 reference.
+int test_gemma4_direct_and_fdec512() {
+    int bad = 0;
+    std::mt19937 rng(2026);
+    std::normal_distribution<float> nd(0.f, 0.7f);
+    auto test_direct = [&](int dim, int heads, int kv_heads, int n_rows, int pos, int n, int window, int ring) {
+        const int width = kv_heads * dim, per = heads / kv_heads;
+        std::vector<float> q(size_t(n) * heads * dim);
+        for (float& x : q) x = nd(rng);
+        const int store_rows = ring > 0 ? ring : (pos + n);
+        std::vector<int8_t> kc(size_t(store_rows) * width), vc(size_t(store_rows) * width);
+        std::vector<uint16_t> ks(kc.size() / 32), vs(vc.size() / 32), kh(kc.size()), vh(vc.size());
+        std::uniform_int_distribution<int> qi(-127, 127);
+        std::uniform_real_distribution<float> ds(0.005f, 0.025f);
+        for (int8_t& c : kc) c = (int8_t) qi(rng);
+        for (int8_t& c : vc) c = (int8_t) qi(rng);
+        for (uint16_t& s : ks) s = __half_as_ushort(__float2half(ds(rng)));
+        for (uint16_t& s : vs) s = __half_as_ushort(__float2half(ds(rng)));
+        auto kv_val = [&](const std::vector<int8_t>& c, const std::vector<uint16_t>& s, int r, int j) {
+            return float(c[size_t(r) * width + j]) * __half2float(__ushort_as_half(s[(size_t(r) * width + j) / 32]));
+        };
+        for (size_t i = 0; i < kh.size(); ++i) {
+            kh[i] = __half_as_ushort(__float2half(kv_val(kc, ks, int(i / width), int(i % width))));
+            vh[i] = __half_as_ushort(__float2half(kv_val(vc, vs, int(i / width), int(i % width))));
+        }
+        int8_t *dkc = upload(kc), *dvc = upload(vc);
+        uint16_t *dks = upload(ks), *dvs = upload(vs), *dkh = upload(kh), *dvh = upload(vh);
+        float *dq = upload(q), *dout = nullptr;
+        cudaMalloc(&dout, q.size() * sizeof(float));
+        const float scale = 1.f / std::sqrt(float(dim));
+        // Reference FP64 for 3 sample tokens
+        const int sample_t[3] = {0, n / 2, n - 1};
+        std::vector<std::vector<double>> refs(3, std::vector<double>(size_t(heads) * dim, 0.0));
+        for (int si = 0; si < 3; ++si) {
+            const int t = sample_t[si];
+            const int k_hi = pos + t + 1;
+            const int k_lo = window > 0 ? std::max(0, k_hi - window) : 0;
+            for (int h = 0; h < heads; ++h) {
+                const int g = h / per;
+                std::vector<double> w(size_t(k_hi - k_lo));
+                double mx = -1e300, z = 0.0;
+                for (int k = k_lo; k < k_hi; ++k) {
+                    const int kr = ring > 0 ? (k % ring) : k;
+                    double s = 0.0;
+                    for (int d = 0; d < dim; ++d)
+                        s += double(q[(size_t(t) * heads + h) * dim + d]) * kv_val(kc, ks, kr, g * dim + d);
+                    w[size_t(k - k_lo)] = s * scale;
+                    mx = std::max(mx, w[size_t(k - k_lo)]);
+                }
+                for (double& x : w) z += x = std::exp(x - mx);
+                for (int k = k_lo; k < k_hi; ++k) {
+                    const int kr = ring > 0 ? (k % ring) : k;
+                    const double p = w[size_t(k - k_lo)] / z;
+                    for (int d = 0; d < dim; ++d)
+                        refs[si][size_t(h) * dim + d] += p * kv_val(vc, vs, kr, g * dim + d);
+                }
+            }
+        }
+        for (int fmt = 0; fmt < 3; ++fmt) {   // 0=int8, 1=int8k, 2=fp16
+            const Kvq8 kq = fmt != 2 ? Kvq8{dkc, dks} : Kvq8{};
+            const Kvq8 vq = fmt == 0 ? Kvq8{dvc, dvs} : Kvq8{};
+            const uint16_t* kh_p = fmt == 2 ? dkh : nullptr;
+            const uint16_t* vh_p = fmt != 0 ? dvh : nullptr;
+            cudaMemset(dout, 0, q.size() * sizeof(float));
+            if (!fattn_direct_fits(dim, heads, kv_heads) ||
+                !fattn_direct(dq, kq, vq, kh_p, vh_p, pos, n, dout, dim, heads, kv_heads, scale, window, ring,
+                              nullptr)) {
+                std::printf("FAIL fattn_direct dim=%d fmt=%d ring=%d: refused\n", dim, fmt, ring);
+                ++bad;
+                continue;
+            }
+            const auto got = download(dout, q.size());
+            double max_err = 0.0;
+            for (int si = 0; si < 3; ++si) {
+                const int t = sample_t[si];
+                for (size_t i = 0; i < size_t(heads) * dim; ++i)
+                    max_err = std::max(max_err, std::fabs(double(got[size_t(t) * heads * dim + i]) - refs[si][i]));
+            }
+            const bool ok = max_err < 3e-3;
+            std::printf("%s fattn_direct dim=%d grp=%d fmt=%d ring=%d max_err=%.2e\n", ok ? "ok  " : "FAIL", dim, per,
+                        fmt, ring, max_err);
+            if (!ok) ++bad;
+        }
+        cudaFree(dkc); cudaFree(dvc); cudaFree(dks); cudaFree(dvs); cudaFree(dkh); cudaFree(dvh);
+        cudaFree(dq); cudaFree(dout);
+    };
+    test_direct(512, 16, 2, 300, 150, 73, 0, 0);
+    test_direct(256, 16, 8, 256, 220, 65, 128, 256);
+
+    // fdec<512, Group=8> across int8, int8k (fdec_mixed), and fp16
+    {
+        const int dim = 512, heads = 16, kv_heads = 2, per = 8, width = kv_heads * dim;
+        const int pos = 2049, n = 4, total = pos + n;
+        std::vector<float> q(size_t(n) * heads * dim);
+        for (float& x : q) x = nd(rng);
+        std::vector<int8_t> kc(size_t(total) * width), vc(size_t(total) * width);
+        std::vector<uint16_t> ks(kc.size() / 32), vs(vc.size() / 32), kh(kc.size()), vh(vc.size());
+        std::uniform_int_distribution<int> qi(-127, 127);
+        std::uniform_real_distribution<float> ds(0.005f, 0.025f);
+        for (int8_t& c : kc) c = (int8_t) qi(rng);
+        for (int8_t& c : vc) c = (int8_t) qi(rng);
+        for (uint16_t& s : ks) s = __half_as_ushort(__float2half(ds(rng)));
+        for (uint16_t& s : vs) s = __half_as_ushort(__float2half(ds(rng)));
+        auto kv_val = [&](const std::vector<int8_t>& c, const std::vector<uint16_t>& s, int r, int j) {
+            return float(c[size_t(r) * width + j]) * __half2float(__ushort_as_half(s[(size_t(r) * width + j) / 32]));
+        };
+        for (size_t i = 0; i < kh.size(); ++i) {
+            kh[i] = __half_as_ushort(__float2half(kv_val(kc, ks, int(i / width), int(i % width))));
+            vh[i] = __half_as_ushort(__float2half(kv_val(vc, vs, int(i / width), int(i % width))));
+        }
+        int8_t *dkc = upload(kc), *dvc = upload(vc);
+        uint16_t *dks = upload(ks), *dvs = upload(vs), *dkh = upload(kh), *dvh = upload(vh);
+        float *dq = upload(q), *dout = nullptr, *dscore = nullptr;
+        cudaMalloc(&dout, q.size() * sizeof(float));
+        cudaMalloc(&dscore, kScore * sizeof(float));
+        const float scale = 1.f / std::sqrt(float(dim));
+        std::vector<double> ref(q.size(), 0.0);
+        for (int t = 0; t < n; ++t) {
+            const int k_hi = pos + t + 1;
+            for (int h = 0; h < heads; ++h) {
+                const int g = h / per;
+                std::vector<double> w((size_t) k_hi);
+                double mx = -1e300, z = 0.0;
+                for (int k = 0; k < k_hi; ++k) {
+                    double s = 0.0;
+                    for (int d = 0; d < dim; ++d)
+                        s += double(q[(size_t(t) * heads + h) * dim + d]) * kv_val(kc, ks, k, g * dim + d);
+                    w[size_t(k)] = s * scale;
+                    mx = std::max(mx, w[size_t(k)]);
+                }
+                for (double& x : w) z += x = std::exp(x - mx);
+                for (int k = 0; k < k_hi; ++k) {
+                    const double p = w[size_t(k)] / z;
+                    for (int d = 0; d < dim; ++d)
+                        ref[(size_t(t) * heads + h) * dim + d] += p * kv_val(vc, vs, k, g * dim + d);
+                }
+            }
+        }
+        for (int fmt = 0; fmt < 3; ++fmt) {
+            cudaMemset(dout, 0, q.size() * sizeof(float));
+            bool ran = false;
+            if (fmt == 0)
+                ran = fdec_q8(dq, Kvq8{dkc, dks}, Kvq8{dvc, dvs}, pos, n, nullptr, total, dout, dim, heads, kv_heads,
+                              scale, dscore, kScore, nullptr);
+            else if (fmt == 1)
+                ran = fdec_mixed(dq, Kvq8{dkc, dks}, dvh, pos, n, nullptr, total, dout, dim, heads, kv_heads, scale,
+                                 dscore, kScore, nullptr);
+            else
+                ran = fdec_f16(dq, dkh, dvh, pos, n, nullptr, total, dout, dim, heads, kv_heads, scale, dscore, kScore,
+                               nullptr);
+            if (!ran) {
+                std::printf("FAIL fdec512 fmt=%d: refused\n", fmt);
+                ++bad;
+                continue;
+            }
+            const auto got = download(dout, q.size());
+            double max_err = 0.0;
+            for (size_t i = 0; i < got.size(); ++i) max_err = std::max(max_err, std::fabs(double(got[i]) - ref[i]));
+            const bool ok = max_err < 2e-3;
+            std::printf("%s fdec512 fmt=%d max_err=%.2e\n", ok ? "ok  " : "FAIL", fmt, max_err);
+            if (!ok) ++bad;
+        }
+        cudaFree(dkc); cudaFree(dvc); cudaFree(dks); cudaFree(dvs); cudaFree(dkh); cudaFree(dvh);
+        cudaFree(dq); cudaFree(dout); cudaFree(dscore);
+    }
+    return bad;
+}
+
 int main(int argc, char** argv) {
     bool decode = false;
     for (int i = 1; i < argc; ++i) {
@@ -431,6 +600,7 @@ int main(int argc, char** argv) {
     cublasDestroy(blas);
     cudaFree(kh), cudaFree(vh), cudaFree(dq), cudaFree(score), cudaFree(awork);
     cudaFree(kwork), cudaFree(out);
+    bad += test_gemma4_direct_and_fdec512();
     std::printf(bad ? "%d failed\n" : "all passed\n", bad);
     return bad ? 1 : 0;
 }

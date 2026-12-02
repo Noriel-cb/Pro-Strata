@@ -2101,45 +2101,85 @@ void Engine::fill_expert_cache() {
     if (!opt_.metal_balanced)
 #endif
     zero_vram(exp_, arena + 256);   // the slots' tails stay zero (kTail)
-    // When VRAM holds >= 60% of the model's experts (e.g., 20 GB desktop GPU), prefer higher-reuse / smaller-byte
+    // When VRAM holds >= 60% of the model's experts (e.g., 16-20 GB desktop GPU), prefer higher-reuse / smaller-byte
     // layers and pack whole layers on ties (a.il before a.e) to maximize 100%-cached layers and hybrid call-major runs.
-    // On partial-VRAM hosts (< 60%, e.g., Steam Deck APU or 4-12 GB cards), spread ties round-robin across layers
-    // (a.e before a.il) so every layer keeps cached experts and --cache-bias stays effective across the whole model.
+    // When VRAM holds < 100% of experts, reserve a balanced per-layer floor first so trailing layers never drop to 0
+    // VRAM experts and starve --cache-bias during decode (fixes 16 GB decode trailing 12 GB).
+    // On partial-VRAM hosts (< 60%, e.g., Steam Deck APU or 4-12 GB cards), spread ties round-robin across layers.
     const bool whole_layers = all > 0 && arena * 5 >= all * 3;
-    if (whole_layers) {
-        for (Cand& c : cands) {
-            if (c.value >= 1e200) continue;
-            const double l_mult = (double) layer_uses[(size_t) c.il];
-            if (c.value <= -1e50) {
-                const double u_per_b = c.value + 1e100;
-                c.value = -1e100 + u_per_b * l_mult;
-            } else if (c.value > 0.0) {
-                c.value *= l_mult;
-            } else {
-                c.value = (l_mult / (double) c.bytes) * 1e-12;
-            }
-        }
-        std::stable_sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
-            if (a.value != b.value) return a.value > b.value;
-            return a.il != b.il ? a.il < b.il : a.e < b.e;
-        });
-    } else {
-        std::stable_sort(cands.begin(), cands.end(),
-                         [](const Cand& a, const Cand& b) { return a.value != b.value ? a.value > b.value : a.e < b.e; });
-    }
-    // Which experts is by value; where they go is by layer, a layer's side by side in the experts' order.
     std::vector<Cand> taken;
     size_t room = arena;
     if (bf16_card_any_) room = room > 256 ? room - 256 : 0;   // H1: a pad before the first BF16 slot (below)
     size_t bf_room = arena / 4;   // H1: what the BF16 slots a fill starts with may take: a smaller card keeps its NVFP4
-    for (const Cand& c : cands) {
-        if (layers_[(size_t) c.il].bf16_card && c.value > 0.0) {
-            if (c.bytes > bf_room) continue;
-            bf_room -= c.bytes;
+    if (whole_layers) {
+        std::vector<uint8_t> picked(cands.size(), 0);
+        if (arena < all && n_expert_ > 0) {
+            const int floor_per_layer = std::min(n_expert_ / 4, std::max(n_used_ * 3, 16));
+            std::vector<size_t> order(cands.size());
+            std::iota(order.begin(), order.end(), 0);
+            std::stable_sort(order.begin(), order.end(), [&](size_t ia, size_t ib) {
+                const Cand& a = cands[ia];
+                const Cand& b = cands[ib];
+                return a.value != b.value ? a.value > b.value : a.e < b.e;
+            });
+            std::vector<int> layer_got(layers_.size(), 0);
+            for (size_t idx : order) {
+                const Cand& c = cands[idx];
+                if (layers_[(size_t) c.il].bf16_card) continue;
+                if (layer_got[(size_t) c.il] >= floor_per_layer) continue;
+                if (c.bytes > room) continue;
+                room -= c.bytes;
+                picked[idx] = 1;
+                ++layer_got[(size_t) c.il];
+                taken.push_back(c);
+            }
         }
-        if (c.bytes > room) continue;   // a smaller expert of another layer may still fit
-        room -= c.bytes;
-        taken.push_back(c);
+        std::vector<size_t> rem;
+        rem.reserve(cands.size());
+        for (size_t idx = 0; idx < cands.size(); ++idx) {
+            if (picked[idx]) continue;
+            Cand& c = cands[idx];
+            if (c.value < 1e200) {
+                const double l_mult = (double) layer_uses[(size_t) c.il];
+                if (c.value <= -1e50) {
+                    const double u_per_b = c.value + 1e100;
+                    c.value = -1e100 + u_per_b * l_mult;
+                } else if (c.value > 0.0) {
+                    c.value *= l_mult;
+                } else {
+                    c.value = (l_mult / (double) c.bytes) * 1e-12;
+                }
+            }
+            rem.push_back(idx);
+        }
+        std::stable_sort(rem.begin(), rem.end(), [&](size_t ia, size_t ib) {
+            const Cand& a = cands[ia];
+            const Cand& b = cands[ib];
+            if (a.value != b.value) return a.value > b.value;
+            return a.il != b.il ? a.il < b.il : a.e < b.e;
+        });
+        for (size_t idx : rem) {
+            const Cand& c = cands[idx];
+            if (layers_[(size_t) c.il].bf16_card && c.value > 0.0) {
+                if (c.bytes > bf_room) continue;
+                bf_room -= c.bytes;
+            }
+            if (c.bytes > room) continue;
+            room -= c.bytes;
+            taken.push_back(c);
+        }
+    } else {
+        std::stable_sort(cands.begin(), cands.end(),
+                         [](const Cand& a, const Cand& b) { return a.value != b.value ? a.value > b.value : a.e < b.e; });
+        for (const Cand& c : cands) {
+            if (layers_[(size_t) c.il].bf16_card && c.value > 0.0) {
+                if (c.bytes > bf_room) continue;
+                bf_room -= c.bytes;
+            }
+            if (c.bytes > room) continue;   // a smaller expert of another layer may still fit
+            room -= c.bytes;
+            taken.push_back(c);
+        }
     }
     // Place 100%-cached higher-reuse non-BF16 layers at the front of the arena and partially-cached / BF16 layers
     // at the tail (with one 256-byte align before the contiguous BF16 block).  That way shrink_cache() trims
@@ -3452,7 +3492,7 @@ void Engine::load_drafter() {
 // Per-token buffers hold rows_ tokens, row after row.
 void Engine::shared_scratch() {
     const size_t n = (size_t) rows_, e = n * n_embd_;
-    const size_t ff = n * std::max({n_ff_, n_ff_shexp_, 2 * n_ff_exp_});
+    const size_t ff = std::max(n, (size_t) card_rows()) * std::max({n_ff_, n_ff_shexp_, 2 * n_ff_exp_});
     // the draft block works in it too (draft_input()); read() keeps two calls' rows in it
     r_ = fbuf(std::max(streams(), draft_ ? 3 : 1) * (size_t) (read_rows_ > rows_ ? 2 : 1) * rows_ * n_embd_);
     cur_ = fbuf(e);
@@ -3616,7 +3656,7 @@ void Engine::alloc() {
     const int q_max = std::max({n_embd_, n_ff_, n_ff_exp_, n_ff_shexp_, widest(), 256});
     const int q_max_256 = (q_max + 255) / 256 * 256;
     xq_ = dmalloc(n * kernels::native_q8_1_bytes(n_embd_), "scratch");
-    q8_ = dmalloc(n * kernels::native_q8_1_bytes(q_max_256), "scratch");
+    q8_ = dmalloc(std::max(n, (size_t) card_rows()) * kernels::native_q8_1_bytes(q_max_256), "scratch");
 #if !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
     q8_il_ = dmalloc(kernels::native_q8_1_il_bytes(q_max_256, 4), "scratch");
 #endif
@@ -3639,13 +3679,14 @@ void Engine::alloc() {
         if (mixed_tiles) mqu_ = dmalloc(Mmq::q8_bytes((int64_t) rr, n_embd_), "scratch");
         mqx_ = dmalloc(Mmq::q8_bytes(rows_, q_max), "scratch");
         d_ids_ = (int32_t*) dmalloc(rr * sizeof(int32_t), "scratch");
+        d_grp_ = (int32_t*) dmalloc(((size_t) 4 * (size_t) card_rows() + 2) * sizeof(int32_t), "scratch");
         d_wts_ = (float*) dmalloc(rr * sizeof(float), "scratch");
         h_ids_ = (int32_t*) hmalloc(rr * sizeof(int32_t), "pinned memory");
         if (f32_rows_any_) {
             h_inv_ = (int32_t*) hmalloc(rr * sizeof(int32_t), "pinned memory");
             d_inv_ = (int32_t*) dmalloc(rr * sizeof(int32_t), "scratch");
         }
-        d_slots_ = (void**) dmalloc((size_t) n_layer_ * n_expert_ * sizeof(void*), "scratch");
+        d_slots_ = (void**) dmalloc(layers_.size() * (size_t) n_expert_ * sizeof(void*), "scratch");
         tab_ = (int32_t*) dmalloc(tab, "scratch");
         h_tab_ = (int32_t*) hmalloc(tab, "pinned memory");
         iota_ = (int32_t*) dmalloc(rr * sizeof(int32_t), "scratch");
@@ -4074,7 +4115,14 @@ void Engine::lin(const Dev& w, const float* x, float* y, int n, const void* xq, 
         const int per = rows_per_x ? rows_per_x : w.n_out;
         const size_t count = (size_t) w.n_in * w.n_out;
         // Native BF16 Tensor Core GEMM on sm_80+: quantize activations to BF16 (tiny) and multiply weights in place.
-        if (n >= kStageRows && w.type == kTypeBF16 && bf16_x_) {
+        // Outside CUDA graph capture, cuBLAS BF16 Tensor Core GEMM already beats multi-col GEMV from n >= 8 (notably
+        // Inkling 2 DSpark verify blocks & large vocab projections).
+#if !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
+        const int bf16_min_n = recording_ ? kStageRows : 8;
+#else
+        const int bf16_min_n = kStageRows;
+#endif
+        if (n >= bf16_min_n && w.type == kTypeBF16 && bf16_x_) {
             const size_t x_elems = (size_t) n * (size_t) (w.n_out / per) * (size_t) w.n_in;
             if (x_elems <= bf16_x_max_) {
                 f32_to_bf16(x, bf16_x_, x_elems, st_);
@@ -4095,8 +4143,14 @@ void Engine::lin(const Dev& w, const float* x, float* y, int n, const void* xq, 
         if (bf16_warp_) return gemv_bf16_warp((const uint16_t*) w.p, x, y, w.n_in, w.n_out, per, n, st_);
         return gemv_bf16((const uint16_t*) w.p, x, y, w.n_in, w.n_out, per, n, st_);
     }
-    // a prompt batch: llama.cpp's matrix-matrix kernels read the weights once for all the tokens
-    if (mmq_ && n >= kStageRows && Mmq::fits((int) w.type, w.n_out, w.n_in)) {
+    // a prompt batch (or CUDA speculative verify n >= 9 outside graph capture, avoiding 2x native_mmvq weight reads):
+    // llama.cpp's matrix-matrix kernels read the weights once for all the tokens
+#if !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
+    const int mmq_min_n = recording_ ? kStageRows : 9;
+#else
+    const int mmq_min_n = kStageRows;
+#endif
+    if (mmq_ && n >= mmq_min_n && Mmq::fits((int) w.type, w.n_out, w.n_in)) {
         // A row too large for the halves its blocks keep their sums in goes in divided by a power of two, and x is
         // left as it was for whatever reads it next (both exact): its product comes out divided by the same.
         const bool guard = half_sum_guard_ && Mmq::half_sums((int) w.type);
@@ -4212,14 +4266,38 @@ void Engine::lin_pair(const Dev& w1, const Dev& w2, const float* x, float* y1, f
         lin_group(ws, ys, 2, x, n);
         return;
     }
+    // Share a single Q8_1 quantization across both quantized matrices when xq is not already provided.
+    if (!xq && n < kStageRows && w1.n_in == w2.n_in && w1.type != kTypeF32 && w1.type != kTypeBF16 &&
+        w2.type != kTypeF32 && w2.type != kTypeBF16) {
+        kernels::native_quantize_q8_1(x, q8_, w1.n_in * n, 1, st_);
+        xq = q8_;
+    }
     lin(w1, x, y1, n, xq);
     lin(w2, x, y2, n, xq);
 }
 
 void Engine::lin_group(const Dev* const* ws, float* const* ys, int count, const float* x, int n) {
     if (count <= 0) return;
-    if (n < kStageRows || count == 1) {
-        for (int i = 0; i < count; ++i) lin(*ws[i], x, ys[i], n);
+    if (count == 1) {
+        lin(*ws[0], x, ys[0], n);
+        return;
+    }
+    if (n < kStageRows) {
+        // Share a single Q8_1 quantization across all quantized projections in the group on decode/verify.
+        const int n_in = ws[0]->n_in;
+        const void* shared_q8 = nullptr;
+        for (int i = 0; i < count; ++i) {
+            const Dev& w = *ws[i];
+            if (w.type != kTypeF32 && w.type != kTypeBF16 && w.n_in == n_in) {
+                if (!shared_q8) {
+                    kernels::native_quantize_q8_1(x, q8_, n_in * n, 1, st_);
+                    shared_q8 = q8_;
+                }
+                lin(w, x, ys[i], n, shared_q8);
+            } else {
+                lin(w, x, ys[i], n);
+            }
+        }
         return;
     }
     const int n_in = ws[0]->n_in;
@@ -4239,7 +4317,8 @@ void Engine::lin_group(const Dev* const* ws, float* const* ys, int count, const 
             }
         }
     }
-    // 2. Quantized MMQ weights: share mqx_ across all projections of the same GGML type.
+    // 2. Quantized MMQ weights: share mqx_ across all projections sharing the same MMQ Q8_1 layout class
+    //    (e.g. Q8_0, Q6_K, Q3_K, IQ3_S, IQ3_XXS, IQ4_XS all share D4; Q4_K, Q5_K share DS4).
     if (mmq_) {
         for (int i = 0; i < count && i < 16; ++i) {
             if (done[i]) continue;
@@ -4247,6 +4326,7 @@ void Engine::lin_group(const Dev* const* ws, float* const* ys, int count, const 
             if (wi.type == kTypeF32 || wi.type == kTypeBF16 || wi.n_in != n_in) continue;
             if (!Mmq::fits((int) wi.type, wi.n_out, wi.n_in)) continue;
             const int ty = (int) wi.type;
+            const int lay = Mmq::q8_layout(ty);
             const bool guard = half_sum_guard_ && Mmq::half_sums(ty);
             float* xs = const_cast<float*>(x);
             if (guard) guard_half_sums(xs, n_in, n_in, n, hf_, st_);
@@ -4255,8 +4335,10 @@ void Engine::lin_group(const Dev* const* ws, float* const* ys, int count, const 
             for (int j = i; j < count && j < 16; ++j) {
                 if (done[j]) continue;
                 const Dev& wj = *ws[j];
-                if ((int) wj.type == ty && wj.n_in == n_in && Mmq::fits(ty, wj.n_out, wj.n_in)) {
-                    mmq_->mul(wj.p, ty, wj.n_out, wj.n_in, 0, 1, mqx_, nullptr, nullptr, n, n, ys[j], wj.n_out, st_);
+                if (wj.type == kTypeF32 || wj.type == kTypeBF16 || wj.n_in != n_in) continue;
+                const int tj = (int) wj.type;
+                if (Mmq::q8_layout(tj) == lay && Mmq::fits(tj, wj.n_out, wj.n_in)) {
+                    mmq_->mul(wj.p, tj, wj.n_out, wj.n_in, 0, 1, mqx_, nullptr, nullptr, n, n, ys[j], wj.n_out, st_);
                     if (guard) scale_rows(ys[j], wj.n_out, wj.n_out, n, nullptr, hf_, false, st_);
                     done[j] = true;
                 }
@@ -4833,8 +4915,14 @@ bool Engine::moe(Layer& L_at, int il_at, int n, const std::function<void()>* fir
             if (split_) cudaSetDevice(device_);   // one of the experts' threads, which every card's engine shares
             if (first && at == 0) (*first)();
             const size_t ff = (size_t) n_ff_exp_, q8_row = kernels::native_q8_1_bytes(n_ff_exp_);
-            // the scratch holds rows_ experts' values, and a launch's down rows stay inside one add_scaled's kSumRows
+            // the scratch holds rows_ experts' values, and a launch's down rows stay inside one add_scaled's kSumRows.
+            // On CUDA, widen batching to kSlots (32) when the down projection uses the warp-slots fast path (n_ff_exp_ <= 640);
+            // keep 8 on larger K-quant experts (e.g. Gemma 4 n_ff=704) to avoid delaying GPU/CPU overlap.
+#if defined(__HIPCC__)
             const int most = kernels::native_mmvq_slots_wide() ? kSlots : 8;
+#else
+            const int most = (kernels::native_mmvq_slots_wide() && n_ff_exp_ <= 640) ? kSlots : 8;
+#endif
             const int per = rows_ >= most ? most : rows_ >= 8 ? 8 : 1;
             ScaledRows sum{};
             // H1: a bf16_card layer's cached experts take the rows as BF16, as the CPU's product takes them
@@ -4848,6 +4936,69 @@ bool Engine::moe(Layer& L_at, int il_at, int n, const std::function<void()>* fir
             }
             for (int i0 = 0; i0 < n_cached; i0 += per) {
                 const int m = std::min(per, n_cached - i0);
+                // Deduplicate repeated VRAM-cached experts across speculative verify tokens (m >= 2):
+                // each unique expert weight matrix is loaded from VRAM ONCE for all tokens that hit it.
+                bool use_grp = false;
+                kernels::MmvqSlotsGrouped gu_grp{}, u_grp{}, d_grp{};
+                if (!bf && m >= 2 && m <= kernels::MmvqSlotsGrouped::kMaxItems && n <= 255) {
+                    const uint8_t* uniq[kernels::MmvqSlotsGrouped::kMaxGroups];
+                    uint8_t cnt[kernels::MmvqSlotsGrouped::kMaxGroups] = {};
+                    uint8_t grp_of[kernels::MmvqSlotsGrouped::kMaxItems];
+                    int ng = 0;
+                    for (int j = 0; j < m; ++j) {
+                        const uint8_t* s = cached[i0 + j].slot;
+                        int g = -1;
+                        for (int k = 0; k < ng; ++k) {
+                            if (uniq[k] == s) { g = k; break; }
+                        }
+                        if (g < 0) {
+                            if (ng >= kernels::MmvqSlotsGrouped::kMaxGroups) { ng = m; break; }
+                            g = ng++;
+                            uniq[g] = s;
+                        }
+                        grp_of[j] = (uint8_t) g;
+                        ++cnt[g];
+                    }
+#if defined(__HIPCC__)
+                    const bool want_grp = ng < m;
+#else
+                    // On high-bandwidth CUDA GPUs, 1-warp-per-row grouped kernel wins over 4-warp-per-row slots
+                    // when deduplication saves at least 2x weight reads (m >= 2 * ng).
+                    const bool want_grp = ng * 2 <= m;
+#endif
+                    if (want_grp) {
+                        use_grp = true;
+                        gu_grp.n_groups = u_grp.n_groups = d_grp.n_groups = ng;
+                        gu_grp.x_base = u_grp.x_base = xq_;
+                        gu_grp.x_stride = u_grp.x_stride = xq_row;
+                        gu_grp.y_base = g_;
+                        gu_grp.y_stride = 2 * ff;
+                        u_grp.y_base = g_ + ff;
+                        u_grp.y_stride = 2 * ff;
+                        d_grp.x_base = q8_;
+                        d_grp.x_stride = q8_row;
+                        d_grp.y_base = d_;
+                        d_grp.y_stride = e_row;
+                        uint8_t cur_off[kernels::MmvqSlotsGrouped::kMaxGroups];
+                        uint8_t acc = 0;
+                        for (int g = 0; g < ng; ++g) {
+                            gu_grp.w[g] = uniq[g];
+                            u_grp.w[g] = uniq[g] + L.gu_bytes;
+                            d_grp.w[g] = uniq[g] + L.gu2();
+                            gu_grp.off[g] = u_grp.off[g] = d_grp.off[g] = acc;
+                            cur_off[g] = acc;
+                            acc = (uint8_t) (acc + cnt[g]);
+                        }
+                        gu_grp.off[ng] = u_grp.off[ng] = d_grp.off[ng] = acc;
+                        for (int j = 0; j < m; ++j) {
+                            const int p = cur_off[grp_of[j]]++;
+                            gu_grp.x_idx[p] = u_grp.x_idx[p] = (uint8_t) cached[i0 + j].row;
+                            gu_grp.y_idx[p] = u_grp.y_idx[p] = (uint8_t) j;
+                            d_grp.x_idx[p] = (uint8_t) j;
+                            d_grp.y_idx[p] = (uint8_t) ((i0 + j) % kSumRows);
+                        }
+                    }
+                }
                 kernels::MmvqSlots gate_up{}, up{}, down{};
                 gate_up.lanes = up.lanes = down.lanes = true;
                 for (int j = 0; j < m; ++j) {
@@ -4874,28 +5025,32 @@ bool Engine::moe(Layer& L_at, int il_at, int n, const std::function<void()>* fir
                     gemv_bf16_warp_slots(bs, m, n_embd_, gu_rows, st_);
                 }
                 const bool one =
-                    !bf && m > 1 && kernels::native_mmvq_slots((int) L.gu_type, gate_up, m, n_embd_, gu_rows, st_);
+                    !bf && ((use_grp && kernels::native_mmvq_slots_grouped((int) L.gu_type, gu_grp, n_embd_, gu_rows, st_)) ||
+                            (m > 1 && kernels::native_mmvq_slots((int) L.gu_type, gate_up, m, n_embd_, gu_rows, st_)));
                 for (int j = 0; j < m && !one && !bf; ++j)
                     kernels::native_mmvq((int) L.gu_type, gate_up.w[j], gate_up.x[j], gate_up.y[j], n_embd_, gu_rows, 1,
                                          st_);
                 if (L.mixed()) {
-                    const bool one_u = m > 1 && kernels::native_mmvq_slots((int) L.u_type, up, m, n_embd_, n_ff_exp_, st_);
+                    const bool one_u =
+                        (use_grp && kernels::native_mmvq_slots_grouped((int) L.u_type, u_grp, n_embd_, n_ff_exp_, st_)) ||
+                        (m > 1 && kernels::native_mmvq_slots((int) L.u_type, up, m, n_embd_, n_ff_exp_, st_));
                     for (int j = 0; j < m && !one_u; ++j)
                         kernels::native_mmvq((int) L.u_type, up.w[j], up.x[j], up.y[j], n_embd_, n_ff_exp_, 1, st_);
                 }
                 const bool fuse_q8 = !bf && (n_ff_exp_ % 32) == 0;
                 if (situ_on_) {
-                    // each expert's own scale, then SITU (fused with Q8_1 when not BF16)
+                    // each expert's own scale, then SITU (fused with Q8_1 when not BF16; skip dead FP32 h_ writes)
                     ink::SituGroups sg{};
                     sg.n = m;
                     for (int j = 0; j <= m; ++j) sg.start[j] = j;
                     for (int j = 0; j < m; ++j) sg.scale[j] = cached[i0 + j].s;
-                    ink::situ_rows(g_, h_, n_ff_exp_, m, sg, situ_.beta, situ_.linear_beta, st_, fuse_q8 ? q8_ : nullptr);
+                    ink::situ_rows(g_, fuse_q8 ? nullptr : h_, n_ff_exp_, m, sg, situ_.beta, situ_.linear_beta, st_,
+                                   fuse_q8 ? q8_ : nullptr);
                 } else if (gelu_) {
-                    if (fuse_q8) geglu_rows_q8(g_, h_, q8_, n_ff_exp_, m, st_);
+                    if (fuse_q8) geglu_rows_q8(g_, nullptr, q8_, n_ff_exp_, m, st_);
                     else geglu_rows(g_, h_, n_ff_exp_, m, st_);
                 } else {
-                    if (fuse_q8) swiglu_clamp_rows_q8(g_, h_, q8_, n_ff_exp_, m, limit, st_);
+                    if (fuse_q8) swiglu_clamp_rows_q8(g_, nullptr, q8_, n_ff_exp_, m, limit, st_);
                     else swiglu_clamp_rows(g_, h_, n_ff_exp_, m, limit, st_);
                 }
                 if (bf) {   // H1: the activation as BF16, then all m down projections in one launch
@@ -4909,7 +5064,8 @@ bool Engine::moe(Layer& L_at, int il_at, int n, const std::function<void()>* fir
                     gemv_bf16_warp_slots(bs, m, n_ff_exp_, n_embd_, st_);
                 } else {
                     if (!fuse_q8) kernels::native_quantize_q8_1(h_, q8_, n_ff_exp_, m, st_);
-                    if (!(m > 1 && kernels::native_mmvq_slots((int) L.d_type, down, m, n_ff_exp_, n_embd_, st_)))
+                    if (!((use_grp && kernels::native_mmvq_slots_grouped((int) L.d_type, d_grp, n_ff_exp_, n_embd_, st_)) ||
+                          (m > 1 && kernels::native_mmvq_slots((int) L.d_type, down, m, n_ff_exp_, n_embd_, st_))))
                         for (int j = 0; j < m; ++j)
                             kernels::native_mmvq((int) L.d_type, down.w[j], down.x[j], down.y[j], n_ff_exp_, n_embd_,
                                                  1, st_);
@@ -4996,20 +5152,40 @@ bool Engine::card_ready() const {
     return true;
 }
 
+bool Engine::layer_card_ready(int il_at) const {
+    if (il_at < lo_ || il_at >= hi_) return false;
+    const Layer& L_at = layers_[(size_t) il_at];
+    if (!L_at.moe) return false;
+    const Layer& L = layers_[(size_t) expert_layer(il_at)];
+    if (L.cpu_only || L.bf16_card || L.slot.empty()) return false;
+    if (all_cached()) return true;
+    for (int e = 0; e < n_expert_; ++e)
+        if (!L.slot[(size_t) e]) return false;
+    return true;
+}
+
 bool Engine::card_moe(int n) {
-    if (!card_ready() || !d_slots_ || n * n_used_ > card_rows() || opt_.dump) return false;
-    bool same = !h_slots_.empty();
-    for (int il = lo_; il < hi_ && same; ++il) {
+    if (!d_slots_ || n * n_used_ > card_rows() || opt_.dump) return false;
+    bool any_ready = card_ready();
+    if (!any_ready) {
+        for (int il = lo_; il < hi_ && !any_ready; ++il) any_ready = layer_card_ready(il);
+    }
+    if (!any_ready) return false;
+    bool same = h_slots_.size() == layers_.size() * (size_t) n_expert_;
+    for (int il = lo_; il < (int) layers_.size() && same; ++il) {
+        if (il >= hi_ && il < n_layer_) continue;
         const Layer& L = layers_[(size_t) il];
-        for (int e = 0; e < n_expert_ && same && L.moe; ++e)
+        for (int e = 0; e < n_expert_ && same && L.moe && !L.slot.empty(); ++e)
             same = h_slots_[(size_t) il * n_expert_ + e] == L.slot[(size_t) e];
     }
     if (!same) {
-        h_slots_.assign((size_t) n_layer_ * n_expert_, nullptr);
-        for (int il = lo_; il < hi_; ++il)
-            if (layers_[(size_t) il].moe)
+        h_slots_.assign(layers_.size() * (size_t) n_expert_, nullptr);
+        for (int il = lo_; il < (int) layers_.size(); ++il) {
+            if (il >= hi_ && il < n_layer_) continue;
+            if (layers_[(size_t) il].moe && !layers_[(size_t) il].slot.empty())
                 std::copy(layers_[(size_t) il].slot.begin(), layers_[(size_t) il].slot.end(),
                           h_slots_.begin() + (ptrdiff_t) il * n_expert_);
+        }
         ck(cudaMemcpy(d_slots_, h_slots_.data(), h_slots_.size() * sizeof(void*), cudaMemcpyHostToDevice),
            "expert slots");
 #if defined(STRATA_GPU_METAL)
@@ -5040,28 +5216,62 @@ bool Engine::moe_card(Layer& L_at, int il_at, int n) {
     const int rr = n * n_used_;
     const void* const* table = d_slots_ + (size_t) il * n_expert_;
     const size_t xq_row = kernels::native_q8_1_bytes(n_embd_), ff = (size_t) n_ff_exp_;
+    static const bool grp_on = [] {
+        const char* v = std::getenv("STRATA_MOE_CARD_GROUP");
+        return v && v[0] == '1';
+    }();
+    const bool use_grp = grp_on && n >= 2 && rr <= 64 && d_grp_ != nullptr;
+    int32_t *g_exp = nullptr, *g_off = nullptr, *g_tok = nullptr, *g_row = nullptr, *g_n_uniq = nullptr;
+    if (use_grp) {
+        const int cap = card_rows();
+        g_exp = d_grp_;
+        g_off = g_exp + cap;
+        g_tok = g_off + cap + 1;
+        g_row = g_tok + cap;
+        g_n_uniq = g_row + cap;
+        kernels::native_group_ids(d_ids_, rr, n_used_, g_exp, g_off, g_tok, g_row, g_n_uniq, st_);
+    }
     // a mixed layer's gate and up are each a matrix of n_ff rows of its own type, up's into the second half
-    const kernels::MmvqIds gate_up{table, d_ids_, 0, xq_, xq_row, n_used_, g_, 2 * ff, true};
-    kernels::native_mmvq_ids((int) L.gu_type, gate_up, rr, n_embd_, L.mixed() ? n_ff_exp_ : 2 * n_ff_exp_, st_);
+    const int gu_rows = L.mixed() ? n_ff_exp_ : 2 * n_ff_exp_;
+    if (!(use_grp && kernels::native_mmvq_ids_grouped(
+                         (int) L.gu_type,
+                         kernels::MmvqIdsGrouped{table, g_exp, g_off, g_tok, g_row, g_n_uniq, 0, xq_, xq_row, g_,
+                                                 2 * ff},
+                         rr, n_embd_, gu_rows, st_))) {
+        const kernels::MmvqIds gate_up{table, d_ids_, 0, xq_, xq_row, n_used_, g_, 2 * ff, true};
+        kernels::native_mmvq_ids((int) L.gu_type, gate_up, rr, n_embd_, gu_rows, st_);
+    }
     if (L.mixed()) {
-        const kernels::MmvqIds up{table, d_ids_, L.gu_bytes, xq_, xq_row, n_used_, g_ + ff, 2 * ff, true};
-        kernels::native_mmvq_ids((int) L.u_type, up, rr, n_embd_, n_ff_exp_, st_);
+        if (!(use_grp && kernels::native_mmvq_ids_grouped(
+                             (int) L.u_type,
+                             kernels::MmvqIdsGrouped{table, g_exp, g_off, g_tok, g_row, g_n_uniq, L.gu_bytes, xq_,
+                                                     xq_row, g_ + ff, 2 * ff},
+                             rr, n_embd_, n_ff_exp_, st_))) {
+            const kernels::MmvqIds up{table, d_ids_, L.gu_bytes, xq_, xq_row, n_used_, g_ + ff, 2 * ff, true};
+            kernels::native_mmvq_ids((int) L.u_type, up, rr, n_embd_, n_ff_exp_, st_);
+        }
     }
     const bool fuse_q8 = (n_ff_exp_ % 32) == 0;
     if (situ_on_)
-        ink::situ_rows_ids(g_, h_, n_ff_exp_, rr, d_ids_, L.gu_scale_dev, situ_.beta, situ_.linear_beta, st_,
-                           fuse_q8 ? q8_ : nullptr);
+        ink::situ_rows_ids(g_, fuse_q8 ? nullptr : h_, n_ff_exp_, rr, d_ids_, L.gu_scale_dev, situ_.beta,
+                           situ_.linear_beta, st_, fuse_q8 ? q8_ : nullptr);
     else if (gelu_) {
-        if (fuse_q8) geglu_rows_q8(g_, h_, q8_, n_ff_exp_, rr, st_);
+        if (fuse_q8) geglu_rows_q8(g_, nullptr, q8_, n_ff_exp_, rr, st_);
         else geglu_rows(g_, h_, n_ff_exp_, rr, st_);
     } else {
-        if (fuse_q8) swiglu_clamp_rows_q8(g_, h_, q8_, n_ff_exp_, rr, clamp_exp_[(size_t) il], st_);
+        if (fuse_q8) swiglu_clamp_rows_q8(g_, nullptr, q8_, n_ff_exp_, rr, clamp_exp_[(size_t) il], st_);
         else swiglu_clamp_rows(g_, h_, n_ff_exp_, rr, clamp_exp_[(size_t) il], st_);
     }
     if (!fuse_q8) kernels::native_quantize_q8_1(h_, q8_, n_ff_exp_ * rr, 1, st_);   // the rows back to back, as one vector
-    const kernels::MmvqIds down{table, d_ids_, L.gu2(), q8_, kernels::native_q8_1_bytes(n_ff_exp_), 1, d_,
-                                (size_t) n_embd_, true};
-    kernels::native_mmvq_ids((int) L.d_type, down, rr, n_ff_exp_, n_embd_, st_);
+    const size_t q8_ff = kernels::native_q8_1_bytes(n_ff_exp_);
+    if (!(use_grp && kernels::native_mmvq_ids_grouped(
+                         (int) L.d_type,
+                         kernels::MmvqIdsGrouped{table, g_exp, g_off, g_row, g_row, g_n_uniq, L.gu2(), q8_, q8_ff, d_,
+                                                 (size_t) n_embd_},
+                         rr, n_ff_exp_, n_embd_, st_))) {
+        const kernels::MmvqIds down{table, d_ids_, L.gu2(), q8_, q8_ff, 1, d_, (size_t) n_embd_, true};
+        kernels::native_mmvq_ids((int) L.d_type, down, rr, n_ff_exp_, n_embd_, st_);
+    }
     moe_sum(d_, d_wts_, fo_, n_embd_, n_used_, n, st_);
     return true;
 }
@@ -6001,12 +6211,12 @@ void Engine::run(const int32_t* tokens, int n) {
         back();
         return;
     }
-    // The routed experts on the card alone, when every one of them is in VRAM: recorded too, once a layer has
-    // shown it routes there (Layer::card).
+    // The routed experts on the card alone for every layer whose experts are all in VRAM (both full-VRAM and
+    // whole-layer-packed partial-VRAM tiers): recorded too, once a layer has shown it routes there (Layer::card).
     const bool card = n < kStageRows && card_moe(n);
     const auto on_card = [&](int il, int m, size_t rec) {
         Layer& L = layers_[(size_t) il];
-        if (!card) return false;
+        if (!card || !layer_card_ready(il)) return false;
         if (replay && L.card == 1) replayed(L.card_moe, rec, [&] { moe_card(L, il, m); });
         else if (!moe_card(L, il, m)) return false;
         stats_.gpu_experts += m * n_used_;
@@ -6014,10 +6224,10 @@ void Engine::run(const int32_t* tokens, int n) {
     };
     // Once every layer has shown that, a call's layers are one recording: on an RTX 5090 the card waited 2 to 4
     // microseconds from one layer's recording to the next, four of them a layer.
-    bool whole = card && replay;
+    bool whole = card && card_ready() && replay;
     for (int il = lo_; il < hi_ && whole; ++il) {
         const Layer& L = layers_[(size_t) il];
-        whole = L.fixed && (!L.moe || L.card == 1);
+        whole = L.fixed && (!L.moe || (layer_card_ready(il) && L.card == 1));
     }
     // A block of guesses is recorded whole or not at all: a layer's own recordings are a window's, of other kernels.
     if (block_pass_ && !whole) replay = false;
@@ -6154,10 +6364,10 @@ void Engine::step(const int* seqs, const int32_t* tokens, int n) {
             ck(cudaEventRecord((cudaEvent_t) ev_, cs(st_)), "router");
             if (replay) replayed(L.shared, rec, [&] { moe_shared(L, il, n); });
             else moe_shared(L, il, n);
-            if (card && L.card == 1 && replay) {
+            if (card && layer_card_ready(il) && L.card == 1 && replay) {
                 replayed(L.card_moe, rec, [&] { moe_card(L, il, n); });
                 stats_.gpu_experts += n * n_used_;
-            } else if (card && moe_card(L, il, n)) {
+            } else if (card && layer_card_ready(il) && moe_card(L, il, n)) {
                 stats_.gpu_experts += n * n_used_;
             } else if (moe(L, il, n)) {
                 moe_add(n);
@@ -7361,8 +7571,14 @@ float* Engine::draft_input(const int32_t* tokens, int64_t row, const float* h, i
     rms_norm(h, fp(d_hnorm_), r_ + e, n_embd_, n, rms_eps_, st_, 2 * n_embd_);
     float* x = r_ + 2 * rows * e;
     lin(d_proj_, r_, x, n);
-    rms_norm(x, fp(layers_[(size_t) n_layer_].attn_norm), xn_, n_embd_, n, rms_eps_, st_);
-    kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+    const bool fuse_norm = !opt_.dump && (n_embd_ % 32) == 0;
+    if (fuse_norm && n < kStageRows) {
+        kernels::native_add_rms_norm_q8_1(x, nullptr, fp(layers_[(size_t) n_layer_].attn_norm), xn_, xq_, n_embd_, n,
+                                          rms_eps_, sum_threads(n_embd_), st_);
+    } else {
+        rms_norm(x, fp(layers_[(size_t) n_layer_].attn_norm), xn_, n_embd_, n, rms_eps_, st_);
+        if (n < kStageRows) kernels::native_quantize_q8_1(xn_, xq_, n_embd_ * n, 1, st_);
+    }
     return x;
 }
 
@@ -7387,19 +7603,56 @@ void Engine::draft_step(int32_t token, int i) {
     float* own = hn_ + n_embd_;   // the block's output, which stands in for the model's from the second guess on
     float* x = draft_input(&token, pos_ + i, i == 0 ? hn_ : own, 1);
     block_attend(pos_ + i, 1);
-    axpy(ao_, 1.f, x, n_embd_, true, st_);
-    rms_norm(x, fp(L.ffn_norm), xn_, n_embd_, 1, rms_eps_, st_);
-    kernels::native_quantize_q8_1(xn_, xq_, n_embd_, 1, st_);
-    moe_router(L, 1);
-    ck(cudaEventRecord((cudaEvent_t) ev_, cs(st_)), "router");
-    moe_shared(L, n_layer_, 1);
+    const bool fuse_norm = !opt_.dump && (n_embd_ % 32) == 0;
+    if (fuse_norm) {
+        kernels::native_add_rms_norm_q8_1(x, ao_, fp(L.ffn_norm), xn_, xq_, n_embd_, 1, rms_eps_,
+                                          sum_threads(n_embd_), st_);
+    } else {
+        axpy(ao_, 1.f, x, n_embd_, true, st_);
+        rms_norm(x, fp(L.ffn_norm), xn_, n_embd_, 1, rms_eps_, st_);
+        kernels::native_quantize_q8_1(xn_, xq_, n_embd_, 1, st_);
+    }
     tok_ = nullptr;   // a guess's row has no token of the sequence
-    if (moe(L, n_layer_, 1)) moe_add(1);
-    axpy(fo_, 1.f, x, n_embd_, true, st_);
-    rms_norm(x, fp(d_head_), own, n_embd_, 1, rms_eps_, st_);
+    bool draft_card = false;
+    if (L.moe && d_slots_ && !opt_.dump && !L.cpu_only && !L.slot.empty() && n_used_ <= card_rows()) {
+        bool all_in = true;
+        for (int e = 0; e < n_expert_; ++e)
+            if (!L.slot[(size_t) e]) { all_in = false; break; }
+        if (all_in) {
+            if (h_slots_.size() != layers_.size() * (size_t) n_expert_) {
+                h_slots_.assign(layers_.size() * (size_t) n_expert_, nullptr);
+            }
+            bool same = true;
+            for (int e = 0; e < n_expert_; ++e)
+                if (h_slots_[(size_t) n_layer_ * n_expert_ + e] != L.slot[(size_t) e]) { same = false; break; }
+            if (!same) {
+                std::copy(L.slot.begin(), L.slot.end(), h_slots_.begin() + (ptrdiff_t) n_layer_ * n_expert_);
+                ck(cudaMemcpy(d_slots_ + (size_t) n_layer_ * n_expert_, L.slot.data(),
+                              (size_t) n_expert_ * sizeof(void*), cudaMemcpyHostToDevice),
+                   "draft expert slots");
+            }
+            router_scores(L, 1);
+            moe_shared(L, n_layer_, 1);
+            draft_card = moe_card(L, n_layer_, 1);
+        }
+    }
+    if (!draft_card) {
+        moe_router(L, 1);
+        ck(cudaEventRecord((cudaEvent_t) ev_, cs(st_)), "router");
+        moe_shared(L, n_layer_, 1);
+        if (moe(L, n_layer_, 1)) moe_add(1);
+    }
     Dev head = output_;   // the matrix's first rows are the common tokens'
     head.n_out = draft_rows();
-    lin(head, own, logits_, 1);
+    if (fuse_norm && head.type != kTypeF32 && head.type != kTypeBF16) {
+        kernels::native_add_rms_norm_q8_1(x, fo_, fp(d_head_), own, xq_, n_embd_, 1, rms_eps_, sum_threads(n_embd_),
+                                          st_);
+        lin(head, own, logits_, 1, xq_);
+    } else {
+        axpy(fo_, 1.f, x, n_embd_, true, st_);
+        rms_norm(x, fp(d_head_), own, n_embd_, 1, rms_eps_, st_);
+        lin(head, own, logits_, 1);
+    }
     finish_logits(logits_, 1);
 }
 
@@ -7447,7 +7700,6 @@ int32_t Engine::draft(int32_t token, int i, float* prob) {
     if (external_block_drafter()) {
         if (i == 0) {
             cover(pos_ + opt_.window);
-            ck(cudaStreamSynchronize(cs(st_)), "draft");
             const int max_n = (int) std::min<int64_t>(opt_.window - 1, opt_.max_context - pos_ - 1);
             block_n_ = 0;
             if (max_n > 0) draft_block(token, max_n, h_block_, block_n_);
@@ -7456,7 +7708,6 @@ int32_t Engine::draft(int32_t token, int i, float* prob) {
         return i < block_n_ ? h_block_[i].token : 0;
     }
     cover(pos_ + i + 1);
-    ck(cudaStreamSynchronize(cs(st_)), "draft");
     draft_step(token, i);
     // The guess and its probability are found on the card.  On the host a vocabulary's softmax takes up to 2 ms
     // where the block is unsure, four times what the block takes.

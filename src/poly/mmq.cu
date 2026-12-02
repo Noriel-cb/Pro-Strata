@@ -110,6 +110,13 @@ bool Mmq::half_sums(int type) {
     return layout == MMQ_Q8_1_DS_LAYOUT_DS4 || layout == MMQ_Q8_1_DS_LAYOUT_D2S6;
 }
 
+int Mmq::q8_layout(int type) {
+    const ggml_type t = (ggml_type) type;
+    if (t == GGML_TYPE_MXFP4 && blackwell_mma_available(ggml_cuda_info().devices[ggml_cuda_get_device()].cc))
+        return 100;   // Blackwell native FP4 layout (distinct from Q8_1 layouts)
+    return (int) mmq_get_q8_1_ds_layout(t);
+}
+
 // launch_mul_mat_q's choice for each tile width: with stream-k the blocks share the tiles' sums out by the number
 // of tiles, and a fixup adds the parts
 bool Mmq::split_exact(int type, int64_t w_rows) {

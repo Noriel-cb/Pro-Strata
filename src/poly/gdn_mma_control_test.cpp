@@ -36,8 +36,8 @@ void parse(const char* value, bool expected) {
 int main() {
     Restore restore;
     try {
-        for (const char* value : std::initializer_list<const char*>{nullptr, "", "0", "2", "true", "-1"}) parse(value, false);
-        for (const char* value : {"1", "01", " 1", "1suffix"}) parse(value, true);
+        for (const char* value : std::initializer_list<const char*>{"0", "00", " 0"}) parse(value, false);
+        for (const char* value : std::initializer_list<const char*>{nullptr, "", "1", "01", " 1", "1suffix", "2", "-1"}) parse(value, true);
         for (bool initially_on : {false, true}) {
             set(initially_on ? "1" : "0");
             GdnMmaControl control;

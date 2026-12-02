@@ -548,9 +548,28 @@ __global__ void conv_add_batch_kernel(const float* __restrict__ x, int ch, const
 }
 
 __global__ void conv_hist_update_kernel(const float* __restrict__ x, int ch, float* __restrict__ hist, int hs, int nc,
-                                        int rows) {
+                                        int rows, float* __restrict__ snap, size_t snap_stride, unsigned snaps) {
     const int c = (int) blockIdx.x * (int) blockDim.x + (int) threadIdx.x;
     if (c >= ch) return;
+    if (snap && snaps) {
+        unsigned mask = snaps;
+        unsigned slot = 0;
+        while (mask) {
+            const int t = __ffs((int) mask) - 1;
+            mask &= mask - 1u;
+            if (t < rows) {
+                float* dst = snap + (size_t) slot * snap_stride;
+#pragma unroll
+                for (int k = 0; k < kNcMax; ++k) {
+                    if (k < nc - 1) {
+                        const int st = (t + 1) - (nc - 1) + k;
+                        dst[(size_t) k * hs + c] = st < 0 ? hist[(size_t) (nc - 1 + st) * hs + c] : x[(size_t) st * ch + c];
+                    }
+                }
+            }
+            ++slot;
+        }
+    }
     float nw[kNcMax];
 #pragma unroll
     for (int k = 0; k < kNcMax; ++k) {
@@ -814,9 +833,36 @@ __global__ void qkv_post_batch_kernel(QkvPost p, float ksc, float vsc) {
 }
 
 __global__ void qkv_hist_update_kernel(const float* __restrict__ k, const float* __restrict__ v, int ch,
-                                       float* __restrict__ kh, float* __restrict__ vh, int hs, int nc, int rows) {
+                                       float* __restrict__ kh, float* __restrict__ vh, int hs, int nc, int rows,
+                                       float* __restrict__ k_snap, float* __restrict__ v_snap, size_t snap_stride,
+                                       unsigned snaps) {
     const int c = (int) blockIdx.x * (int) blockDim.x + (int) threadIdx.x;
     if (c >= ch) return;
+    if (snaps && (k_snap || v_snap)) {
+        unsigned mask = snaps;
+        unsigned slot = 0;
+        while (mask) {
+            const int t = __ffs((int) mask) - 1;
+            mask &= mask - 1u;
+            if (t < rows) {
+                float* kdst = k_snap ? k_snap + (size_t) slot * snap_stride : nullptr;
+                float* vdst = v_snap ? v_snap + (size_t) slot * snap_stride : nullptr;
+#pragma unroll
+                for (int j = 0; j < kNcMax; ++j) {
+                    if (j < nc - 1) {
+                        const int st = (t + 1) - (nc - 1) + j;
+                        if (kdst)
+                            kdst[(size_t) j * hs + c] =
+                                st < 0 ? kh[(size_t) (nc - 1 + st) * hs + c] : k[(size_t) st * ch + c];
+                        if (vdst)
+                            vdst[(size_t) j * hs + c] =
+                                st < 0 ? vh[(size_t) (nc - 1 + st) * hs + c] : v[(size_t) st * ch + c];
+                    }
+                }
+            }
+            ++slot;
+        }
+    }
     float nk[kNcMax], nv[kNcMax];
 #pragma unroll
     for (int j = 0; j < kNcMax; ++j) {
@@ -1256,14 +1302,16 @@ __device__ __forceinline__ void flash_load8(__half* dst, const void* code, const
         uint4 h4 = make_uint4(0, 0, 0, 0);
         if (whole) {
             const size_t at = (size_t) g * DIM + c;
-            const float d = __half2float(__ushort_as_half(scale[(size_t) crow * (n_kv * DIM / 32) + (at >> 5)]));
+            const __half2 d2 = __half2half2(__ushort_as_half(scale[(size_t) crow * (n_kv * DIM / 32) + (at >> 5)]));
             const uint2 q = *reinterpret_cast<const uint2*>(
                 reinterpret_cast<const int8_t*>(code) + (size_t) crow * n_kv * DIM + at);
-            const int8_t* b = reinterpret_cast<const int8_t*>(&q);
-            h4 = make_uint4(ink_h2((float) b[0] * d, (float) b[1] * d),
-                            ink_h2((float) b[2] * d, (float) b[3] * d),
-                            ink_h2((float) b[4] * d, (float) b[5] * d),
-                            ink_h2((float) b[6] * d, (float) b[7] * d));
+            const auto unpack2 = [&](uint32_t w, uint32_t sel) -> uint32_t {
+                uint32_t x = __byte_perm(w, 0x64646464u, sel);
+                __half2 h = __hmul2(__hsub2(*reinterpret_cast<__half2*>(&x), __float2half2_rn(1152.0f)), d2);
+                return *reinterpret_cast<uint32_t*>(&h);
+            };
+            const uint32_t w0 = q.x ^ 0x80808080u, w1 = q.y ^ 0x80808080u;
+            h4 = make_uint4(unpack2(w0, 0x4140), unpack2(w0, 0x4342), unpack2(w1, 0x4140), unpack2(w1, 0x4342));
         }
         *reinterpret_cast<uint4*>(dst) = h4;
     } else {
@@ -1641,9 +1689,10 @@ void conv_add(const float* x, int ch, const float* w, float* hist, int hist_stri
 }
 
 void conv_add_rows(const float* x, int ch, const float* w, float* hist, int hist_stride, int nc, float* cur,
-                   int cur_stride, float* save, int save_stride, int mode, int rows, void* stream) {
+                   int cur_stride, float* save, int save_stride, int mode, int rows, void* stream, float* snap,
+                   size_t snap_stride, unsigned snaps) {
     if (rows <= 0) return;
-    if (rows == 1) {
+    if (rows == 1 && !(snap && snaps)) {
         conv_add(x, ch, w, hist, hist_stride, nc, cur, cur_stride, save, save_stride, mode, stream);
         return;
     }
@@ -1653,8 +1702,8 @@ void conv_add_rows(const float* x, int ch, const float* w, float* hist, int hist
     conv_add_batch_kernel<<<grid, 128, 0, cs(stream)>>>(x, ch, w, hist, hist_stride, nc, rows, sc, cur, cur_stride,
                                                         save, save_stride, mode);
     if (nc > 1)
-        conv_hist_update_kernel<<<blocks_for((size_t) ch, 256), 256, 0, cs(stream)>>>(x, ch, hist, hist_stride, nc,
-                                                                                      rows);
+        conv_hist_update_kernel<<<blocks_for((size_t) ch, 256), 256, 0, cs(stream)>>>(
+            x, ch, hist, hist_stride, nc, rows, snap, snap_stride, snaps);
     check("conv_add_rows");
 }
 
@@ -1730,17 +1779,20 @@ void qkv_post(const QkvPost& p, void* stream) {
         st(p.k, p.k_code, p.k_scale, p.kfmt);
         st(p.v, p.v_code, p.v_scale, p.vfmt);
     };
-#if defined(__HIPCC__)
-    run_apart();
-#else
     if (p.dim > 128 || p.n_rel > 128 || p.nc < 1 || p.nc > kNcMax || rows > 65535) {
         run_apart();
         return;
     }
+#if defined(__HIPCC__)
+    // HIP runs separate launches to avoid ROCm hang on qkv_post_kernel.
+    run_apart();
+    return;
+#else
     const float ksc = 1.f / sqrtf((float) ((p.dk ? 2 : 1) * p.nc + 1));
     const float vsc = 1.f / sqrtf((float) ((p.dv ? 2 : 1) * p.nc + 1));
     const int key = p.kfmt * 3 + p.vfmt;
-    if (rows == 1) {
+    const bool has_snap = p.snaps != 0 && (p.k_snap != nullptr || p.v_snap != nullptr);
+    if (rows == 1 && !has_snap) {
         const unsigned grid = (unsigned) (2 * p.heads + 2 * p.kv_heads);
         switch (key) {
             case kF16 * 3 + kF16: qkv_post_kernel<kF16, kF16><<<grid, 128, 0, cs(stream)>>>(p, ksc, vsc); break;
@@ -1760,7 +1812,8 @@ void qkv_post(const QkvPost& p, void* stream) {
         }
         if (p.nc > 1)
             qkv_hist_update_kernel<<<blocks_for((size_t) kvd, 256), 256, 0, cs(stream)>>>(
-                p.k, p.v, kvd, p.k_hist, p.v_hist, p.hist_stride, p.nc, rows);
+                p.k, p.v, kvd, p.k_hist, p.v_hist, p.hist_stride, p.nc, rows, p.k_snap, p.v_snap, p.snap_stride,
+                p.snaps);
     }
     check("qkv_post");
 #endif
@@ -2059,70 +2112,118 @@ __global__ void dflash_attend_kernel(const float* __restrict__ q, const uint16_t
     }
 }
 
-// Parallel Split-K DFlash attention: splits context + self keys across n_splits warps per (b, h).
+// Shared-KV Parallel Split-K DFlash attention: each block handles one (kvh, sp) and up to 16 (b, h_in_grp)
+// warps, staging kDflashTile keys/values cooperatively in shared memory (cuts HBM KV reads by up to 16x).
+constexpr int kDflashTile = 8;
+constexpr int kDflashMaxWarps = 16;
+
 __global__ void dflash_part_kernel(const float* __restrict__ q, const uint16_t* __restrict__ k_ctx,
                                    const uint16_t* __restrict__ v_ctx, const float* __restrict__ k_self,
                                    const float* __restrict__ v_self, float* __restrict__ part, long long n_past,
                                    int n_block, int swa_window, int n_head, int n_kv, int head_dim, float scale,
-                                   int ring, const long long* __restrict__ at, int n_splits) {
-    const int lane = (int) threadIdx.x;
-    const int bh = (int) blockIdx.x, sp = (int) blockIdx.y;
-    const int b = bh / n_head, h = bh - b * n_head;
-    const int kvh = h / (n_head / n_kv);
+                                   int ring, const long long* __restrict__ at, int n_splits, int tiles_q) {
+    extern __shared__ __align__(16) uint16_t df_smem[];
+    const int stride_sm = head_dim;
+    uint16_t* sk = df_smem;                                          // [kDflashTile][head_dim] fp16
+    uint16_t* sv = df_smem + (size_t) kDflashTile * stride_sm;       // [kDflashTile][head_dim] fp16
+
+    const int lane = (int) threadIdx.x & 31;
+    const int warp = (int) threadIdx.x >> 5;
+    const int n_warps = (int) blockDim.x >> 5;
+    const int kvh = (int) blockIdx.x / tiles_q;
+    const int qt = (int) blockIdx.x - kvh * tiles_q;
+    const int sp = (int) blockIdx.y;
+    const int per = n_head / n_kv;
+    const int total_q = n_block * per;
+    const int q_idx = qt * kDflashMaxWarps + warp;
+    const bool active = q_idx < total_q;
+    const int b = active ? (q_idx / per) : 0;
+    const int h = active ? (kvh * per + (q_idx - b * per)) : 0;
+    const int bh = b * n_head + h;
     const int kv_stride = n_kv * head_dim;
+
     const long long np = at ? at[0] : n_past;
-    const long long p0 = swa_window > 0 && np + b + 1 > (long long) swa_window ? np + b + 1 - swa_window : 0;
-    const long long nk_ctx = np > p0 ? np - p0 : 0;
+    const long long p0_min = swa_window > 0 && np + 1 > (long long) swa_window ? np + 1 - swa_window : 0;
+    const long long p0_b = swa_window > 0 && np + b + 1 > (long long) swa_window ? np + b + 1 - swa_window : 0;
+    const long long nk_ctx = np > p0_min ? np - p0_min : 0;
     const long long nk_tot = nk_ctx + n_block;
-    const long long per = (nk_tot + n_splits - 1) / n_splits;
-    const long long k0 = (long long) sp * per;
-    const long long k1 = min(nk_tot, k0 + per);
+    const long long per_sp = (nk_tot + n_splits - 1) / n_splits;
+    const long long k0 = (long long) sp * per_sp;
+    const long long k1 = min(nk_tot, k0 + per_sp);
     const size_t part_stride = (size_t) (head_dim + 2);
-    float* dst = part + ((size_t) bh * n_splits + sp) * part_stride;
     const int iters = (head_dim + 31) >> 5;
+
     if (k0 >= k1) {
-        for (int i = 0; i < iters; ++i) {
-            const int d = i * 32 + lane;
-            if (d < head_dim) dst[d] = 0.f;
-        }
-        if (lane == 0) {
-            dst[head_dim] = neg_inf();
-            dst[head_dim + 1] = 0.f;
+        if (active) {
+            float* dst = part + ((size_t) bh * n_splits + sp) * part_stride;
+            for (int i = 0; i < iters; ++i) {
+                const int d = i * 32 + lane;
+                if (d < head_dim) dst[d] = 0.f;
+            }
+            if (lane == 0) {
+                dst[head_dim] = neg_inf();
+                dst[head_dim + 1] = 0.f;
+            }
         }
         return;
     }
-    const float* qp = q + (size_t) bh * (size_t) head_dim;
+
     float qv[8], acc[8];
 #pragma unroll
     for (int i = 0; i < 8; ++i) {
         const int d = i * 32 + lane;
-        qv[i] = d < head_dim ? qp[d] * scale : 0.f;
+        qv[i] = (active && d < head_dim) ? q[(size_t) bh * (size_t) head_dim + d] * scale : 0.f;
         acc[i] = 0.f;
     }
     float m_val = neg_inf(), l_val = 0.f;
-    for (long long idx = k0; idx < k1; ++idx) {
-        float dot = 0.f;
-        if (idx < nk_ctx) {
-            const long long p = p0 + idx;
+
+    const int tid = (int) threadIdx.x;
+    const int n_thr = n_warps * 32;
+    const long long ctx_end = min(k1, nk_ctx);
+    for (long long kb = k0; kb < ctx_end; kb += kDflashTile) {
+        const int tile_n = (int) min((long long) kDflashTile, ctx_end - kb);
+        const int total_elems = tile_n * head_dim;
+        for (int idx = tid; idx < total_elems; idx += n_thr) {
+            const int r = idx / head_dim;
+            const int d = idx - r * head_dim;
+            const long long p = p0_min + kb + r;
             const long long crow = ring > 0 ? p % ring : p;
-            const size_t off = (size_t) crow * (size_t) kv_stride + (size_t) kvh * (size_t) head_dim;
-            for (int i = 0; i < iters; ++i) {
-                const int d = i * 32 + lane;
-                if (d < head_dim) dot += qv[i] * __half2float(__ushort_as_half(k_ctx[off + d]));
+            const size_t off = (size_t) crow * (size_t) kv_stride + (size_t) kvh * (size_t) head_dim + d;
+            sk[idx] = k_ctx[off];
+            sv[idx] = v_ctx[off];
+        }
+        __syncthreads();
+        if (active) {
+            for (int r = 0; r < tile_n; ++r) {
+                const long long p = p0_min + kb + r;
+                if (p < p0_b) continue;
+                const uint16_t* kr = sk + (size_t) r * stride_sm;
+                const uint16_t* vr = sv + (size_t) r * stride_sm;
+                float dot = 0.f;
+                for (int i = 0; i < iters; ++i) {
+                    const int d = i * 32 + lane;
+                    if (d < head_dim) dot += qv[i] * __half2float(__ushort_as_half(kr[d]));
+                }
+                dot = warp_sum(dot);
+                const float m_new = fmaxf(m_val, dot);
+                const float alpha = m_val == neg_inf() ? 0.f : expf(m_val - m_new);
+                const float beta = expf(dot - m_new);
+                l_val = l_val * alpha + beta;
+                for (int i = 0; i < iters; ++i) {
+                    const int d = i * 32 + lane;
+                    if (d < head_dim) acc[i] = acc[i] * alpha + beta * __half2float(__ushort_as_half(vr[d]));
+                }
+                m_val = m_new;
             }
-            dot = warp_sum(dot);
-            const float m_new = fmaxf(m_val, dot);
-            const float alpha = m_val == neg_inf() ? 0.f : expf(m_val - m_new);
-            const float beta = expf(dot - m_new);
-            l_val = l_val * alpha + beta;
-            for (int i = 0; i < iters; ++i) {
-                const int d = i * 32 + lane;
-                if (d < head_dim) acc[i] = acc[i] * alpha + beta * __half2float(__ushort_as_half(v_ctx[off + d]));
-            }
-            m_val = m_new;
-        } else {
+        }
+        __syncthreads();
+    }
+    if (active && k1 > nk_ctx) {
+        const long long s_start = max(k0, nk_ctx);
+        for (long long idx = s_start; idx < k1; ++idx) {
             const int s = (int) (idx - nk_ctx);
             const size_t off = (size_t) s * (size_t) kv_stride + (size_t) kvh * (size_t) head_dim;
+            float dot = 0.f;
             for (int i = 0; i < iters; ++i) {
                 const int d = i * 32 + lane;
                 if (d < head_dim) dot += qv[i] * k_self[off + d];
@@ -2139,13 +2240,16 @@ __global__ void dflash_part_kernel(const float* __restrict__ q, const uint16_t* 
             m_val = m_new;
         }
     }
-    for (int i = 0; i < iters; ++i) {
-        const int d = i * 32 + lane;
-        if (d < head_dim) dst[d] = acc[i];
-    }
-    if (lane == 0) {
-        dst[head_dim] = m_val;
-        dst[head_dim + 1] = l_val;
+    if (active) {
+        float* dst = part + ((size_t) bh * n_splits + sp) * part_stride;
+        for (int i = 0; i < iters; ++i) {
+            const int d = i * 32 + lane;
+            if (d < head_dim) dst[d] = acc[i];
+        }
+        if (lane == 0) {
+            dst[head_dim] = m_val;
+            dst[head_dim + 1] = l_val;
+        }
     }
 }
 
@@ -2233,9 +2337,14 @@ void dflash_attend(const float* q, const uint16_t* k_ctx, const uint16_t* v_ctx,
     const size_t need = dflash_attend_floats(n_head, n_kv, n_block, head_dim);
     if (part && part_floats >= need) {
         const int n_splits = at ? kDsSplits : (int) std::min<int64_t>(kDsSplits, std::max<int64_t>(1, (n_past + n_block + 31) / 32));
-        dflash_part_kernel<<<dim3((unsigned) (n_block * n_head), (unsigned) n_splits), 32u, 0, cs(stream)>>>(
+        const int total_q = n_block * (n_head / n_kv);
+        const int tiles_q = (total_q + kDflashMaxWarps - 1) / kDflashMaxWarps;
+        const int warps = std::min(total_q, kDflashMaxWarps);
+        const size_t smem = (size_t) 2 * kDflashTile * (size_t) head_dim * sizeof(uint16_t);
+        dflash_part_kernel<<<dim3((unsigned) (n_kv * tiles_q), (unsigned) n_splits), (unsigned) (warps * 32), smem,
+                             cs(stream)>>>(
             q, k_ctx, v_ctx, k_self, v_self, part, (long long) n_past, n_block, swa_window, n_head, n_kv, head_dim,
-            scale, ring, at, n_splits);
+            scale, ring, at, n_splits, tiles_q);
         check("dflash_part");
         dflash_join_kernel<<<(unsigned) (n_block * n_head), (unsigned) std::max(32, head_dim), 0, cs(stream)>>>(
             part, out, head_dim, n_splits);

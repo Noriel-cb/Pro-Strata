@@ -1,0 +1,191 @@
+[
+  {
+    "machine": "deck",
+    "arm": "r2",
+    "model": "q36",
+    "label": "Qwen3.6-35B-A3B (IQ3_XXS)",
+    "load_s": 19.7,
+    "runs": [
+      {
+        "chars": 4500,
+        "prompt_tokens": 891,
+        "reused": 0,
+        "read_tokens": 891,
+        "prefill_ms": 10067,
+        "prefill_tps": 88.5,
+        "gen_tokens": 128,
+        "decode_ms": 10240,
+        "decode_tps": 12.5,
+        "wall_s": 20.35,
+        "http": 200
+      },
+      {
+        "chars": 14500,
+        "prompt_tokens": 2803,
+        "reused": 0,
+        "read_tokens": 2803,
+        "prefill_ms": 18471,
+        "prefill_tps": 151.7,
+        "gen_tokens": 128,
+        "decode_ms": 7900,
+        "decode_tps": 16.2,
+        "wall_s": 26.39,
+        "http": 200
+      }
+    ],
+    "notes": [
+      "strata-poly: q8_0 KV cache: 544 bytes a row",
+      "strata-poly: loaded in 17.1 s; 3070 of 10496 routed experts in VRAM (3.3 GiB), 4 CPU threads",
+      "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+      "strata serve: prompt 891 tokens = 0 reused + 891 read in 10067 ms (88.5 tok/s), 128 generated in 10240 ms (12.5 tok/s), drafts accepted 63 of 78",
+      "0.40.009.484 I srv       on_done: task 0: DONE produced=128 prompt=891 prompt_ms=10066.9 decode_ms=10240.1 finish=length drafts=63/78 reused=0",
+      "strata serve: prompt 2803 tokens = 0 reused + 2803 read in 18471 ms (151.7 tok/s), 128 generated in 7900 ms (16.2 tok/s), drafts accepted 67 of 91",
+      "1.06.800.054 I srv       on_done: task 1007: DONE produced=128 prompt=2803 prompt_ms=18471.3 decode_ms=7900.0 finish=length drafts=67/91 reused=0",
+      "WATCH: 23:22:33 gtt=6504M vram=263M available=5478M swap=1283M ac=1 bat=85%"
+    ],
+    "error": ""
+  },
+  {
+    "machine": "deck",
+    "arm": "r2",
+    "model": "gemma4",
+    "label": "Gemma-4-26B-A4B (Q4_K_XL)",
+    "load_s": 16.64,
+    "runs": [
+      {
+        "chars": 4500,
+        "prompt_tokens": 945,
+        "reused": 0,
+        "read_tokens": 945,
+        "prefill_ms": 9030,
+        "prefill_tps": 104.7,
+        "gen_tokens": 128,
+        "decode_ms": 21279,
+        "decode_tps": 6.0,
+        "wall_s": 30.33,
+        "http": 200
+      },
+      {
+        "chars": 14500,
+        "prompt_tokens": 2967,
+        "reused": 0,
+        "read_tokens": 2967,
+        "prefill_ms": 17828,
+        "prefill_tps": 166.4,
+        "gen_tokens": 128,
+        "decode_ms": 13806,
+        "decode_tps": 9.3,
+        "wall_s": 31.66,
+        "http": 200
+      }
+    ],
+    "notes": [
+      "strata-poly: loaded in 14.9 s; 1054 of 3840 routed experts in VRAM (3.3 GiB), 4 CPU threads",
+      "strata serve: prompt 945 tokens = 0 reused + 945 read in 9030 ms (104.7 tok/s), 128 generated in 21279 ms (6.0 tok/s), drafts accepted 52 of 69",
+      "0.46.910.665 I srv       on_done: task 0: DONE produced=128 prompt=945 prompt_ms=9029.9 decode_ms=21278.7 finish=length drafts=52/69 reused=0",
+      "strata serve: prompt 2967 tokens = 0 reused + 2967 read in 17828 ms (166.4 tok/s), 128 generated in 13806 ms (9.3 tok/s), drafts accepted 80 of 95",
+      "1.18.974.125 I srv       on_done: task 1501: DONE produced=128 prompt=2967 prompt_ms=17828.0 decode_ms=13806.5 finish=length drafts=80/95 reused=0",
+      "WATCH: 23:23:54 gtt=6432M vram=263M available=5699M swap=1503M ac=1 bat=85%"
+    ],
+    "error": ""
+  },
+  {
+    "machine": "deck",
+    "arm": "r2",
+    "model": "ink_q3",
+    "label": "Inkling-2-Mini (Q3_K_XL + DSpark)",
+    "load_s": 15.12,
+    "runs": [
+      {
+        "chars": 4500,
+        "prompt_tokens": 1034,
+        "reused": 0,
+        "read_tokens": 1034,
+        "prefill_ms": 21033,
+        "prefill_tps": 49.2,
+        "gen_tokens": 128,
+        "decode_ms": 22317,
+        "decode_tps": 5.7,
+        "wall_s": 43.37,
+        "http": 200
+      },
+      {
+        "chars": 14500,
+        "prompt_tokens": 3257,
+        "reused": 0,
+        "read_tokens": 3257,
+        "prefill_ms": 42704,
+        "prefill_tps": 76.3,
+        "gen_tokens": 128,
+        "decode_ms": 19958,
+        "decode_tps": 6.4,
+        "wall_s": 62.69,
+        "http": 200
+      }
+    ],
+    "notes": [
+      "strata-poly: Inkling 2's attention caches (KV cache): keys q8_0, values q8_0, 2176 bytes a token a layer (fp16: 4096)",
+      "strata-poly: loaded in 11.7 s; 637 of 3072 routed experts in VRAM (2.4 GiB), 4 CPU threads",
+      "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+      "strata serve: prompt 1034 tokens = 0 reused + 1034 read in 21033 ms (49.2 tok/s), 128 generated in 22317 ms (5.7 tok/s), drafts accepted 29 of 45",
+      "0.58.450.880 I srv       on_done: task 0: DONE produced=128 prompt=1034 prompt_ms=21033.1 decode_ms=22317.2 finish=length drafts=29/45 reused=0",
+      "strata serve: prompt 3257 tokens = 0 reused + 3257 read in 42704 ms (76.3 tok/s), 128 generated in 19958 ms (6.4 tok/s), drafts accepted 21 of 40",
+      "2.01.548.282 I srv       on_done: task 2147: DONE produced=128 prompt=3257 prompt_ms=42704.0 decode_ms=19958.4 finish=length drafts=21/40 reused=0",
+      "WATCH: 23:25:59 gtt=6564M vram=270M available=4743M swap=1458M ac=1 bat=85%"
+    ],
+    "error": ""
+  },
+  {
+    "machine": "deck",
+    "arm": "r2",
+    "model": "qfn",
+    "label": "Qwen3.8-Flash-Next (IQ3_XXS + MTP)",
+    "load_s": 18.16,
+    "runs": [
+      {
+        "chars": 4500,
+        "prompt_tokens": 933,
+        "reused": 0,
+        "read_tokens": 933,
+        "prefill_ms": 37454,
+        "prefill_tps": 24.9,
+        "gen_tokens": 128,
+        "decode_ms": 63374,
+        "decode_tps": 2.0,
+        "wall_s": 100.9,
+        "http": 200
+      },
+      {
+        "chars": 14500,
+        "prompt_tokens": 2845,
+        "reused": 0,
+        "read_tokens": 2845,
+        "prefill_ms": 103293,
+        "prefill_tps": 27.5,
+        "gen_tokens": 128,
+        "decode_ms": 54817,
+        "decode_tps": 2.3,
+        "wall_s": 158.14,
+        "http": 200
+      }
+    ],
+    "notes": [
+      "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+      "unbiased-strata: --draft-model <models>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3",
+      "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as <deck-bin>/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XX",
+      "strata mtp: draft layer loaded, 799 MiB of VRAM (experts 675, dense 109), files read in 0.90 s (868 MiB/s)",
+      "strata generate: expert cache auto: 2.38 GiB free, 1500 MiB reserved (+4 MiB for the draft head) -> 365 slots",
+      "strata generate: expert cache 469 slots, 0.90 GiB of VRAM; policy is",
+      "strata serve: prompt 933 tokens = 0 reused + 933 read in 37454 ms (24.9 tok/s), 128 generated in 63374 ms (2.0 tok/s), drafts accepted 88 of 94, 1 checkpoints",
+      "strata serve: decode expert cache hit rate: 40.4% (26386 hits / 65280 lookups)",
+      "1.58.984.562 I srv       on_done: task 0: DONE produced=128 prompt=933 prompt_ms=37453.8 decode_ms=63374.3 finish=length drafts=88/94 reused=0",
+      "strata serve: suffix drafts: 25 windows, 68 of 70 drafts accepted",
+      "strata serve: prompt 2845 tokens = 0 reused + 2845 read in 103293 ms (27.5 tok/s), 128 generated in 54817 ms (2.3 tok/s), drafts accepted 65 of 80, 1 checkpoints",
+      "strata serve: decode expert cache hit rate: 46.7% (32521 hits / 69600 lookups)",
+      "strata serve: suffix drafts: 4 windows, 8 of 8 drafts accepted",
+      "4.37.524.689 I srv       on_done: task 5014: DONE produced=128 prompt=2845 prompt_ms=103293.1 decode_ms=54816.7 finish=length drafts=65/80 reused=0",
+      "WATCH: 23:30:39 gtt=6943M vram=273M available=2242M swap=1464M ac=1 bat=85%"
+    ],
+    "error": ""
+  }
+]

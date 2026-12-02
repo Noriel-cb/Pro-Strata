@@ -1267,6 +1267,73 @@ __global__ void geglu_q8_kernel(const float* __restrict__ gate, const float* __r
     q8_put_k(q8, (size_t) i, h);
 }
 
+// Gemma 4 fused layer tail: r = (r + rms_norm(rms_norm(fo, post_moe) + mlp, post_ffn)) * out_scale.
+// One block per token row (sum_threads(n) threads). Reads fo, mlp, r once and writes r once.
+__global__ void gemma4_tail_kernel(const float* __restrict__ fo, const float* __restrict__ post_moe,
+                                   const float* __restrict__ mlp, const float* __restrict__ post_ffn,
+                                   float* __restrict__ r, float out_scale, int n, float eps) {
+    __shared__ float part[32];
+    const size_t base = (size_t) blockIdx.x * n;
+    const float* frow = fo + base;
+    const float* mrow = mlp + base;
+    float* rrow = r + base;
+    float ss1 = 0.0f;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float v = frow[i];
+        ss1 += v * v;
+    }
+    ss1 = block_sum(ss1, part);
+    const float s1 = 1.0f / sqrtf(ss1 / float(n) + eps);
+    float ss2 = 0.0f;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float c = frow[i] * s1 * post_moe[i] + mrow[i];
+        ss2 += c * c;
+    }
+    ss2 = block_sum(ss2, part);
+    const float s2 = 1.0f / sqrtf(ss2 / float(n) + eps);
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float c = frow[i] * s1 * post_moe[i] + mrow[i];
+        const float v = rrow[i] + c * s2 * post_ffn[i];
+        rrow[i] = out_scale != 1.0f ? v * out_scale : v;
+    }
+}
+
+// Gemma 4 fused post-attn norm + residual add + dual pre-MoE norms (rscale -> rin, pre_moe -> xn, optional Q8_1 xq).
+// One block per token row (sum_threads(n) threads). Requires n % 32 == 0 when xq != nullptr.
+__global__ void gemma4_post_attn_pre_moe_kernel(const float* __restrict__ ao, const float* __restrict__ post_attn,
+                                                float* __restrict__ r, const float* __restrict__ rscale,
+                                                float* __restrict__ rin, const float* __restrict__ pre_moe,
+                                                float* __restrict__ xn, Q81Blk* __restrict__ xq, int n, float eps) {
+    __shared__ float part[32];
+    const size_t base = (size_t) blockIdx.x * n;
+    const float* arow = ao + base;
+    float* rrow = r + base;
+    float* rin_row = rin + base;
+    float* xn_row = xn + base;
+    float ss_ao = 0.0f;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float v = arow[i];
+        ss_ao += v * v;
+    }
+    ss_ao = block_sum(ss_ao, part);
+    const float s_ao = 1.0f / sqrtf(ss_ao / float(n) + eps);
+    float ss_r = 0.0f;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float rn = rrow[i] + arow[i] * s_ao * post_attn[i];
+        rrow[i] = rn;
+        ss_r += rn * rn;
+    }
+    ss_r = block_sum(ss_r, part);
+    const float s_r = 1.0f / sqrtf(ss_r / float(n) + eps);
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float rn = rrow[i] * s_r;
+        rin_row[i] = rn * rscale[i];
+        const float xv = rn * pre_moe[i];
+        xn_row[i] = xv;
+        if (xq) q8_put_k(xq, base + (size_t) i, xv);
+    }
+}
+
 // A warp a token, a lane every 32nd expert.  The pick is the host's: the n_used largest of the probabilities plus
 // the bias, the lower expert first among equals, one after the other.
 constexpr int ROUTE_PER = 16;   // experts a lane: up to 512
@@ -1424,19 +1491,19 @@ __global__ void head_norm_rope_kernel(const float* __restrict__ x, int x_stride,
     const int tok = blockIdx.x / heads;
     const float own = float((at ? *at : pos) + tok);
     const int half = n_rot / 2;
-    for (int i = threadIdx.x; i < dim; i += blockDim.x) {
-        if (i >= n_rot) {
-            yr[i] = w ? xr[i] * scale * w[i] : xr[i] * scale;
-            continue;
-        }
-        const int j = i < half ? i : i - half;
+    for (int j = threadIdx.x; j < half; j += blockDim.x) {
         const float p = axes ? float(axes[size_t(tok) * 3 + (j % sections) % 3]) : own;
         const float turn = p * powf(theta_scale, float(j));
         const float theta = freq ? turn / freq[j] : turn;
+        float s, c;
+        sincosf(theta, &s, &c);
         const float x0 = w ? xr[j] * scale * w[j] : xr[j] * scale;
         const float x1 = w ? xr[j + half] * scale * w[j + half] : xr[j + half] * scale;
-        yr[i] = i < half ? x0 * cosf(theta) - x1 * sinf(theta) : x0 * sinf(theta) + x1 * cosf(theta);
+        yr[j] = x0 * c - x1 * s;
+        yr[j + half] = x0 * s + x1 * c;
     }
+    for (int i = n_rot + threadIdx.x; i < dim; i += blockDim.x)
+        yr[i] = w ? xr[i] * scale * w[i] : xr[i] * scale;
 }
 
 // A launch's `last` as attn_rows() takes it: -2 is a whole call of one launch whose position is on the card (attend()),
@@ -3546,6 +3613,20 @@ void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, 
     geglu_rows_q8_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(gate_up, out, (Q81Blk*) q8, n);
 }
 
+void gemma4_tail(const float* fo, const float* post_moe, const float* mlp, const float* post_ffn, float* r,
+                 float out_scale, int n, int rows, float eps, void* stream) {
+    if (rows <= 0) return;
+    gemma4_tail_kernel<<<rows, sum_threads(n), 0, cs(stream)>>>(fo, post_moe, mlp, post_ffn, r, out_scale, n, eps);
+}
+
+void gemma4_post_attn_pre_moe(const float* ao, const float* post_attn, float* r, const float* rscale, float* rin,
+                              const float* pre_moe, float* xn, void* xq, int n, int rows, float eps, void* stream) {
+    if (rows <= 0) return;
+    if (xq && (n & 31) != 0) throw std::invalid_argument("gemma4_post_attn_pre_moe: n is not a multiple of 32");
+    gemma4_post_attn_pre_moe_kernel<<<rows, sum_threads(n), 0, cs(stream)>>>(ao, post_attn, r, rscale, rin, pre_moe, xn,
+                                                                             (Q81Blk*) xq, n, eps);
+}
+
 void route_rows(const float* logits, int n_expert, int n_used, int rows, int gate, float in_scale, const float* bias,
                 const float* escale, bool norm, float w_scale, int32_t* ids, float* w, void* stream) {
     if (rows <= 0) return;
@@ -3626,10 +3707,24 @@ void attend(const float* q, const uint16_t* kcache, const uint16_t* vcache, int6
     const int fit = (int) std::min<size_t>(chunk, score_floats / (size_t(n_head) * most * (dim + 2)));
     const bool split64 = dim == 64 && per == 4, split128 = dim == 128 && per == 8;
 #if defined(STRATA_USE_HIP)
-    // STRATA_HIP_SPLIT_ATTEND=1 (opt-in): up to 4 tokens over a long q8_0 cache, heads of 256 values in groups of 8, in one flash-decoding pass that
+    // STRATA_HIP_SPLIT_ATTEND=1 (default on gfx1033): up to 4 tokens over a long q8_0 cache, heads of 256 values in groups of 8, in one flash-decoding pass that
     // reads each key and value once for all the tokens (hip_split_attend.cuh).  `part_floats` of `score` hold its partial sums.
-    if (kq && vq && !kq8.q4 && !vq8.q4 && part_floats > 0 &&
-        hip_split_attend::requested(std::getenv("STRATA_HIP_SPLIT_ATTEND"))) {
+    const auto hip_is_gfx1033 = []() -> bool {
+        static int cached = -1;
+        if (cached < 0) {
+            cudaDeviceProp p{};
+            int dev = 0;
+            cached = (cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
+                      std::strncmp(p.gcnArchName, "gfx1033", 7) == 0 &&
+                      (p.gcnArchName[7] == '\0' || p.gcnArchName[7] == ':'))
+                         ? 1
+                         : 0;
+        }
+        return cached == 1;
+    };
+    const char* sa_env = std::getenv("STRATA_HIP_SPLIT_ATTEND");
+    const int sa_mode = sa_env ? hip_split_attend::mode(sa_env) : (hip_is_gfx1033() ? 1 : 0);
+    if (kq && vq && !kq8.q4 && !vq8.q4 && part_floats > 0 && sa_mode != 0) {
         const int all = int(at ? room : pos + rows);
         if (all >= 4096 && hip_split_attend::fits(dim, n_head, kv_heads, all, std::min(rows, hip_split_attend::kMaxRows), window, ring, whole,
                                                   sinks != nullptr, part_floats)) {
@@ -3638,7 +3733,7 @@ void attend(const float* q, const uint16_t* kcache, const uint16_t* vcache, int6
                 const int keys = int(at ? room : pos + first + c);
                 hip_split_attend::run(q, kq8.codes, kq8.scales, vq8.codes, vq8.scales, score, out, n_head, kv_heads, (long long) pos, first, c,
                                       scale, (keys + hip_split_attend::kKeys - 1) / hip_split_attend::kKeys, at, (hipStream_t) cs(stream),
-                                      hip_split_attend::mode(std::getenv("STRATA_HIP_SPLIT_ATTEND")));
+                                      sa_mode);
             }
             return;
         }
@@ -4432,7 +4527,22 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
     // take half of what is left each.
     // =2: our own kernels (hip_prefill_gemm.cuh) read the q8 cache as it lies, with no FP32 copy of it and no workspace.
     const char* fp32_env = std::getenv("STRATA_HIP_PREFILL_FP32");
-    const int level = fp32_env && !fp32_env[1] && (fp32_env[0] == '1' || fp32_env[0] == '2') ? fp32_env[0] - '0' : 0;
+    int level = 0;
+    if (fp32_env) {
+        level = !fp32_env[1] && (fp32_env[0] == '1' || fp32_env[0] == '2') ? fp32_env[0] - '0' : 0;
+    } else {
+        static int cached_1033 = -1;
+        if (cached_1033 < 0) {
+            cudaDeviceProp p{};
+            int dev = 0;
+            cached_1033 = (cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
+                           std::strncmp(p.gcnArchName, "gfx1033", 7) == 0 &&
+                           (p.gcnArchName[7] == '\0' || p.gcnArchName[7] == ':'))
+                              ? 1
+                              : 0;
+        }
+        level = cached_1033 == 1 ? 2 : 0;
+    }
     const size_t qres = std::max<size_t>(kAttendResults / sizeof(float), size_t(16) * n_head * dim);
     const int work_rows_f = width > 0 ? (int) std::min<size_t>(work_halves / 2 / (size_t) width, (size_t) INT_MAX) : 0;
     const size_t chunk_max = std::max<size_t>(16, kAttendResults / (size_t(n_head) * dim * sizeof(float)));

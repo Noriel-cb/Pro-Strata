@@ -1,0 +1,2015 @@
+{
+  "provenance": {
+    "generated_at": "2026-12-02T09:08:29.076277+00:00",
+    "platform": "wsl",
+    "os": "Linux 6.18.58.1-microsoft-standard-WSL2",
+    "gpu": "NVIDIA GeForce RTX 3080, 20480 MiB, 616.56",
+    "nvcc": "Build cuda_12.4.r12.4/compiler.34097967_0",
+    "r3_bin_dir": "$HOME/build-prefill-1k/bin",
+    "base_bin_dir": "$HOME/bin-v4fix",
+    "binaries_sha256": {
+      "r3_unbiased_strata": "00abfacd03276fe06ea2f7d6ca1089e695e8bbd27574486205c5c50a142879f0",
+      "r3_strata_poly": "81db9f43a8e9986610c34c44bcf0e798b5e4cce4aac1eef09b6c37ccfda64849",
+      "r3_strata": "bbc48d7bb4ac750fed90e5f977b5ec5baba87e95b5d3e46434f548461d81c981",
+      "base_unbiased_strata": "213855abd77a4ed4b89b21e4aec307a66a77982454e92c2beba80f5dc726eea9",
+      "base_strata_poly": "0199c4b45aad5e86ede08ec246f4bf743119134c9c270ba68fd5f4884e93e3e5",
+      "base_strata": "409acc1f2525233c40329bf84f69f34d032127ade63c5606701367fe9a072bc8"
+    },
+    "prompts_sha256": {
+      "prompt_1k": "a335569da7f6bf7f42c2b806842def26b612bfd388b0c7d5b7fd029baee47724",
+      "prompt_2k": "f661c53119ba7885bcfb94db6bf8cb75efd428eb47e8d17d7295bae2e5524bc6",
+      "prompt_parity": "2083cd9e848f0c1396863252a49886fb19dbd3f66cc21f8cef83eb5015991620"
+    },
+    "tiers_gb": [
+      20,
+      16,
+      12,
+      8
+    ],
+    "trials": 2
+  },
+  "greedy_parity": [
+    {
+      "model": "qwen36",
+      "tier_gb": 20,
+      "exact": true,
+      "match_chars": 269,
+      "total_chars": 269,
+      "first_diff": -1,
+      "ref_sha256": "11afba48f793847a8a95e770813cd2988a81f23eca7c5d6f09bbb3329dc1b4e4",
+      "r3_sha256": "11afba48f793847a8a95e770813cd2988a81f23eca7c5d6f09bbb3329dc1b4e4",
+      "ref_ok": true,
+      "r3_ok": true,
+      "error": null
+    },
+    {
+      "model": "qwen36",
+      "tier_gb": 12,
+      "exact": true,
+      "match_chars": 269,
+      "total_chars": 269,
+      "first_diff": -1,
+      "ref_sha256": "11afba48f793847a8a95e770813cd2988a81f23eca7c5d6f09bbb3329dc1b4e4",
+      "r3_sha256": "11afba48f793847a8a95e770813cd2988a81f23eca7c5d6f09bbb3329dc1b4e4",
+      "ref_ok": true,
+      "r3_ok": true,
+      "error": null
+    },
+    {
+      "model": "qfn80b",
+      "tier_gb": 20,
+      "exact": false,
+      "match_chars": 216,
+      "total_chars": 385,
+      "first_diff": 216,
+      "ref_sha256": "218d7186381b8cfa250974d024aca6e4a445a2cf48b6574f0e60c5492c54c1ca",
+      "r3_sha256": "98025f687827c5aefd6d0d39d7180e7feb66dda6f7f6ade1943ddc364f5424b0",
+      "ref_ok": true,
+      "r3_ok": true,
+      "error": null
+    },
+    {
+      "model": "qfn80b",
+      "tier_gb": 12,
+      "exact": true,
+      "match_chars": 385,
+      "total_chars": 385,
+      "first_diff": -1,
+      "ref_sha256": "218d7186381b8cfa250974d024aca6e4a445a2cf48b6574f0e60c5492c54c1ca",
+      "r3_sha256": "218d7186381b8cfa250974d024aca6e4a445a2cf48b6574f0e60c5492c54c1ca",
+      "ref_ok": true,
+      "r3_ok": true,
+      "error": null
+    }
+  ],
+  "benchmarks": [
+    {
+      "model": "qwen36",
+      "label": "Qwen3.6-35B-A3B (IQ3_XXS, WSL disk)",
+      "tier_gb": 20,
+      "reserve_mib": null,
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 2201.15,
+                "prompt_tps_min": 2140.7,
+                "prompt_tps_max": 2261.6,
+                "pred_tps_median": 231.41,
+                "pred_tps_min": 230.13,
+                "pred_tps_max": 232.68
+              }
+            ],
+            "peak_vram_mib_max": 16226,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 6.2 s; 10496 of 10496 routed experts in VRAM (11.2 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "0.06.359.807 I engine info: batch_slots=0",
+              "0.06.359.824 I engine info: conversation_cache_mib=0",
+              "0.06.359.824 I engine info: conversation_cache_min_free_mib=2560",
+              "0.06.359.824 I engine info: conversation_cache_slots=4",
+              "0.06.359.824 I engine info: expert_cache_mib=11503",
+              "0.06.359.824 I engine info: expert_slots=10496",
+              "0.06.359.827 I engine info: vram_elastic=1",
+              "0.06.359.827 I engine info: vram_free_mib=4054"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1",
+              "peak_vram_mib": 16194,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 6.2 s; 10496 of 10496 routed experts in VRAM (11.2 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.06.359.807 I engine info: batch_slots=0",
+                "0.06.359.824 I engine info: conversation_cache_mib=0",
+                "0.06.359.824 I engine info: conversation_cache_min_free_mib=2560",
+                "0.06.359.824 I engine info: conversation_cache_slots=4",
+                "0.06.359.824 I engine info: expert_cache_mib=11503",
+                "0.06.359.824 I engine info: expert_slots=10496",
+                "0.06.359.827 I engine info: vram_elastic=1",
+                "0.06.359.827 I engine info: vram_free_mib=4054"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 759.1,
+                  "prompt_tps": 2140.7,
+                  "pred_n": 128,
+                  "pred_ms": 545.8,
+                  "pred_tps": 232.68,
+                  "draft_accepted": 97,
+                  "draft_total": 105,
+                  "wall_s": 1.31,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1",
+              "peak_vram_mib": 16226,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 5.8 s; 10496 of 10496 routed experts in VRAM (11.2 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.05.926.993 I engine info: batch_slots=0",
+                "0.05.927.009 I engine info: conversation_cache_mib=0",
+                "0.05.927.010 I engine info: conversation_cache_min_free_mib=2560",
+                "0.05.927.010 I engine info: conversation_cache_slots=4",
+                "0.05.927.010 I engine info: expert_cache_mib=11503",
+                "0.05.927.010 I engine info: expert_slots=10496",
+                "0.05.927.013 I engine info: vram_elastic=1",
+                "0.05.927.013 I engine info: vram_free_mib=4050"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 718.5,
+                  "prompt_tps": 2261.6,
+                  "pred_n": 128,
+                  "pred_ms": 551.9,
+                  "pred_tps": 230.13,
+                  "draft_accepted": 98,
+                  "draft_total": 104,
+                  "wall_s": 1.28,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 2393.8,
+                "prompt_tps_min": 2308.5,
+                "prompt_tps_max": 2479.1,
+                "pred_tps_median": 252.17,
+                "pred_tps_min": 250.21,
+                "pred_tps_max": 254.13
+              }
+            ],
+            "peak_vram_mib_max": 16234,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 5.4 s; 10496 of 10496 routed experts in VRAM (11.2 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "0.05.555.598 I engine info: batch_slots=0",
+              "0.05.555.614 I engine info: conversation_cache_mib=0",
+              "0.05.555.614 I engine info: conversation_cache_min_free_mib=2560",
+              "0.05.555.614 I engine info: conversation_cache_slots=4",
+              "0.05.555.614 I engine info: expert_cache_mib=11503",
+              "0.05.555.614 I engine info: expert_slots=10496",
+              "0.05.555.727 I engine info: vram_elastic=1",
+              "0.05.555.727 I engine info: vram_free_mib=4050"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1",
+              "peak_vram_mib": 16234,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 5.4 s; 10496 of 10496 routed experts in VRAM (11.2 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.05.555.598 I engine info: batch_slots=0",
+                "0.05.555.614 I engine info: conversation_cache_mib=0",
+                "0.05.555.614 I engine info: conversation_cache_min_free_mib=2560",
+                "0.05.555.614 I engine info: conversation_cache_slots=4",
+                "0.05.555.614 I engine info: expert_cache_mib=11503",
+                "0.05.555.614 I engine info: expert_slots=10496",
+                "0.05.555.727 I engine info: vram_elastic=1",
+                "0.05.555.727 I engine info: vram_free_mib=4050"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 703.9,
+                  "prompt_tps": 2308.5,
+                  "pred_n": 128,
+                  "pred_ms": 507.6,
+                  "pred_tps": 250.21,
+                  "draft_accepted": 100,
+                  "draft_total": 107,
+                  "wall_s": 1.43,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1",
+              "peak_vram_mib": 16166,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 4.1 s; 10496 of 10496 routed experts in VRAM (11.2 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.04.178.197 I engine info: batch_slots=0",
+                "0.04.178.217 I engine info: conversation_cache_mib=0",
+                "0.04.178.217 I engine info: conversation_cache_min_free_mib=2560",
+                "0.04.178.217 I engine info: conversation_cache_slots=4",
+                "0.04.178.217 I engine info: expert_cache_mib=11503",
+                "0.04.178.218 I engine info: expert_slots=10496",
+                "0.04.178.393 I engine info: vram_elastic=1",
+                "0.04.178.393 I engine info: vram_free_mib=4054"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 655.5,
+                  "prompt_tps": 2479.1,
+                  "pred_n": 128,
+                  "pred_ms": 499.7,
+                  "pred_tps": 254.13,
+                  "draft_accepted": 99,
+                  "draft_total": 107,
+                  "wall_s": 1.24,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qwen36",
+      "label": "Qwen3.6-35B-A3B (IQ3_XXS, WSL disk)",
+      "tier_gb": 16,
+      "reserve_mib": "5376",
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 1674.65,
+                "prompt_tps_min": 1521.4,
+                "prompt_tps_max": 1827.9,
+                "pred_tps_median": 170.35,
+                "pred_tps_min": 160.86,
+                "pred_tps_max": 179.83
+              }
+            ],
+            "peak_vram_mib_max": 15981,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 5.1 s; 10250 of 10496 routed experts in VRAM (11.0 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "0.05.244.243 I engine info: batch_slots=0",
+              "0.05.244.260 I engine info: conversation_cache_mib=0",
+              "0.05.244.260 I engine info: conversation_cache_min_free_mib=2560",
+              "0.05.244.260 I engine info: conversation_cache_slots=4",
+              "0.05.244.260 I engine info: expert_cache_mib=11234",
+              "0.05.244.260 I engine info: expert_slots=10250",
+              "0.05.244.406 I engine info: vram_elastic=1",
+              "0.05.244.406 I engine info: vram_free_mib=4454"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 5376"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 5376",
+              "peak_vram_mib": 15981,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 5.1 s; 10250 of 10496 routed experts in VRAM (11.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.05.244.243 I engine info: batch_slots=0",
+                "0.05.244.260 I engine info: conversation_cache_mib=0",
+                "0.05.244.260 I engine info: conversation_cache_min_free_mib=2560",
+                "0.05.244.260 I engine info: conversation_cache_slots=4",
+                "0.05.244.260 I engine info: expert_cache_mib=11234",
+                "0.05.244.260 I engine info: expert_slots=10250",
+                "0.05.244.406 I engine info: vram_elastic=1",
+                "0.05.244.406 I engine info: vram_free_mib=4454"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 1068.1,
+                  "prompt_tps": 1521.4,
+                  "pred_n": 128,
+                  "pred_ms": 789.5,
+                  "pred_tps": 160.86,
+                  "draft_accepted": 98,
+                  "draft_total": 107,
+                  "wall_s": 2.17,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 5376",
+              "peak_vram_mib": 15964,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 4.8 s; 10250 of 10496 routed experts in VRAM (11.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.04.845.879 I engine info: batch_slots=0",
+                "0.04.845.896 I engine info: conversation_cache_mib=0",
+                "0.04.845.896 I engine info: conversation_cache_min_free_mib=2560",
+                "0.04.845.896 I engine info: conversation_cache_slots=4",
+                "0.04.845.896 I engine info: expert_cache_mib=11234",
+                "0.04.845.896 I engine info: expert_slots=10250",
+                "0.04.845.900 I engine info: vram_elastic=1",
+                "0.04.845.900 I engine info: vram_free_mib=4454"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 889.0,
+                  "prompt_tps": 1827.9,
+                  "pred_n": 128,
+                  "pred_ms": 706.2,
+                  "pred_tps": 179.83,
+                  "draft_accepted": 101,
+                  "draft_total": 108,
+                  "wall_s": 1.6,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 1417.0,
+                "prompt_tps_min": 917.4,
+                "prompt_tps_max": 1916.6,
+                "pred_tps_median": 160.33,
+                "pred_tps_min": 142.86,
+                "pred_tps_max": 177.8
+              }
+            ],
+            "peak_vram_mib_max": 16360,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 95.6 s; 10302 of 10496 routed experts in VRAM (11.0 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "1.35.681.077 I engine info: batch_slots=0",
+              "1.35.681.094 I engine info: conversation_cache_mib=0",
+              "1.35.681.095 I engine info: conversation_cache_min_free_mib=2560",
+              "1.35.681.095 I engine info: conversation_cache_slots=4",
+              "1.35.681.095 I engine info: expert_cache_mib=11234",
+              "1.35.681.095 I engine info: expert_slots=10302",
+              "1.35.681.113 I engine info: vram_elastic=1",
+              "1.35.681.113 I engine info: vram_free_mib=4199"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 5376"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 5376",
+              "peak_vram_mib": 16360,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 95.6 s; 10302 of 10496 routed experts in VRAM (11.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "1.35.681.077 I engine info: batch_slots=0",
+                "1.35.681.094 I engine info: conversation_cache_mib=0",
+                "1.35.681.095 I engine info: conversation_cache_min_free_mib=2560",
+                "1.35.681.095 I engine info: conversation_cache_slots=4",
+                "1.35.681.095 I engine info: expert_cache_mib=11234",
+                "1.35.681.095 I engine info: expert_slots=10302",
+                "1.35.681.113 I engine info: vram_elastic=1",
+                "1.35.681.113 I engine info: vram_free_mib=4199"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 1771.4,
+                  "prompt_tps": 917.4,
+                  "pred_n": 128,
+                  "pred_ms": 714.3,
+                  "pred_tps": 177.8,
+                  "draft_accepted": 99,
+                  "draft_total": 110,
+                  "wall_s": 2.5,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 5376",
+              "peak_vram_mib": 16339,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 70.9 s; 10302 of 10496 routed experts in VRAM (11.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "1.11.065.726 I engine info: batch_slots=0",
+                "1.11.065.744 I engine info: conversation_cache_mib=0",
+                "1.11.065.744 I engine info: conversation_cache_min_free_mib=2560",
+                "1.11.065.745 I engine info: conversation_cache_slots=4",
+                "1.11.065.745 I engine info: expert_cache_mib=11234",
+                "1.11.065.745 I engine info: expert_slots=10302",
+                "1.11.065.748 I engine info: vram_elastic=1",
+                "1.11.065.748 I engine info: vram_free_mib=5375"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 847.9,
+                  "prompt_tps": 1916.6,
+                  "pred_n": 128,
+                  "pred_ms": 889.0,
+                  "pred_tps": 142.86,
+                  "draft_accepted": 96,
+                  "draft_total": 106,
+                  "wall_s": 1.74,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qwen36",
+      "label": "Qwen3.6-35B-A3B (IQ3_XXS, WSL disk)",
+      "tier_gb": 12,
+      "reserve_mib": "9472",
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 738.75,
+                "prompt_tps_min": 375.3,
+                "prompt_tps_max": 1102.2,
+                "pred_tps_median": 101.44,
+                "pred_tps_min": 89.95,
+                "pred_tps_max": 112.93
+              }
+            ],
+            "peak_vram_mib_max": 12083,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 3.8 s; 6513 of 10496 routed experts in VRAM (7.0 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "0.03.934.407 I engine info: batch_slots=0",
+              "0.03.934.424 I engine info: conversation_cache_mib=0",
+              "0.03.934.424 I engine info: conversation_cache_min_free_mib=2560",
+              "0.03.934.424 I engine info: conversation_cache_slots=4",
+              "0.03.934.425 I engine info: expert_cache_mib=7138",
+              "0.03.934.425 I engine info: expert_slots=6513",
+              "0.03.934.540 I engine info: vram_elastic=1",
+              "0.03.934.540 I engine info: vram_free_mib=9471"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 9472"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 9472",
+              "peak_vram_mib": 12007,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 3.8 s; 6513 of 10496 routed experts in VRAM (7.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.03.934.407 I engine info: batch_slots=0",
+                "0.03.934.424 I engine info: conversation_cache_mib=0",
+                "0.03.934.424 I engine info: conversation_cache_min_free_mib=2560",
+                "0.03.934.424 I engine info: conversation_cache_slots=4",
+                "0.03.934.425 I engine info: expert_cache_mib=7138",
+                "0.03.934.425 I engine info: expert_slots=6513",
+                "0.03.934.540 I engine info: vram_elastic=1",
+                "0.03.934.540 I engine info: vram_free_mib=9471"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 4329.4,
+                  "prompt_tps": 375.3,
+                  "pred_n": 128,
+                  "pred_ms": 1124.6,
+                  "pred_tps": 112.93,
+                  "draft_accepted": 84,
+                  "draft_total": 94,
+                  "wall_s": 5.75,
+                  "text_sha256": "299db957878ebbd61cdae7c2b4e16796a84a60fd28189d2f5d469ac1455e39b0"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 9472",
+              "peak_vram_mib": 12083,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 4.1 s; 6513 of 10496 routed experts in VRAM (7.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.04.158.700 I engine info: batch_slots=0",
+                "0.04.158.720 I engine info: conversation_cache_mib=0",
+                "0.04.158.720 I engine info: conversation_cache_min_free_mib=2560",
+                "0.04.158.720 I engine info: conversation_cache_slots=4",
+                "0.04.158.721 I engine info: expert_cache_mib=7138",
+                "0.04.158.721 I engine info: expert_slots=6513",
+                "0.04.158.866 I engine info: vram_elastic=1",
+                "0.04.158.866 I engine info: vram_free_mib=9471"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 1474.4,
+                  "prompt_tps": 1102.2,
+                  "pred_n": 128,
+                  "pred_ms": 1411.8,
+                  "pred_tps": 89.95,
+                  "draft_accepted": 89,
+                  "draft_total": 103,
+                  "wall_s": 3.19,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 681.3,
+                "prompt_tps_min": 256.2,
+                "prompt_tps_max": 1106.4,
+                "pred_tps_median": 109.09,
+                "pred_tps_min": 93.81,
+                "pred_tps_max": 124.36
+              }
+            ],
+            "peak_vram_mib_max": 12231,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 46.0 s; 6575 of 10496 routed experts in VRAM (7.0 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "0.46.138.198 I engine info: batch_slots=0",
+              "0.46.138.214 I engine info: conversation_cache_mib=0",
+              "0.46.138.214 I engine info: conversation_cache_min_free_mib=2560",
+              "0.46.138.214 I engine info: conversation_cache_slots=4",
+              "0.46.138.215 I engine info: expert_cache_mib=7138",
+              "0.46.138.215 I engine info: expert_slots=6575",
+              "0.46.138.218 I engine info: vram_elastic=1",
+              "0.46.138.218 I engine info: vram_free_mib=9471"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 9472"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 9472",
+              "peak_vram_mib": 12003,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 46.0 s; 6575 of 10496 routed experts in VRAM (7.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.46.138.198 I engine info: batch_slots=0",
+                "0.46.138.214 I engine info: conversation_cache_mib=0",
+                "0.46.138.214 I engine info: conversation_cache_min_free_mib=2560",
+                "0.46.138.214 I engine info: conversation_cache_slots=4",
+                "0.46.138.215 I engine info: expert_cache_mib=7138",
+                "0.46.138.215 I engine info: expert_slots=6575",
+                "0.46.138.218 I engine info: vram_elastic=1",
+                "0.46.138.218 I engine info: vram_free_mib=9471"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 1468.8,
+                  "prompt_tps": 1106.4,
+                  "pred_n": 128,
+                  "pred_ms": 1021.3,
+                  "pred_tps": 124.36,
+                  "draft_accepted": 91,
+                  "draft_total": 105,
+                  "wall_s": 2.5,
+                  "text_sha256": "992c036f399fbf6c58823c93f1bb8b5e7d478bb7f1866ed95273c1e0fc9c9884"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 9472",
+              "peak_vram_mib": 12231,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 6.9 s; 6575 of 10496 routed experts in VRAM (7.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.07.009.908 I engine info: batch_slots=0",
+                "0.07.009.941 I engine info: conversation_cache_mib=0",
+                "0.07.009.941 I engine info: conversation_cache_min_free_mib=2560",
+                "0.07.009.941 I engine info: conversation_cache_slots=4",
+                "0.07.009.942 I engine info: expert_cache_mib=7138",
+                "0.07.009.942 I engine info: expert_slots=6575",
+                "0.07.010.097 I engine info: vram_elastic=1",
+                "0.07.010.097 I engine info: vram_free_mib=9471"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 6341.5,
+                  "prompt_tps": 256.2,
+                  "pred_n": 128,
+                  "pred_ms": 1353.8,
+                  "pred_tps": 93.81,
+                  "draft_accepted": 90,
+                  "draft_total": 102,
+                  "wall_s": 7.98,
+                  "text_sha256": "d5acd35e9c30db0eb2ca6129b562f018aeb4ef5e102e5089b3146b27efc56789"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qwen36",
+      "label": "Qwen3.6-35B-A3B (IQ3_XXS, WSL disk)",
+      "tier_gb": 8,
+      "reserve_mib": "13568",
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 231.55,
+                "prompt_tps_min": 160.2,
+                "prompt_tps_max": 302.9,
+                "pred_tps_median": 62.42,
+                "pred_tps_min": 43.3,
+                "pred_tps_max": 81.54
+              }
+            ],
+            "peak_vram_mib_max": 7939,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 9.6 s; 2776 of 10496 routed experts in VRAM (3.0 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "0.09.668.838 I engine info: batch_slots=0",
+              "0.09.668.851 I engine info: conversation_cache_mib=0",
+              "0.09.668.851 I engine info: conversation_cache_min_free_mib=2560",
+              "0.09.668.851 I engine info: conversation_cache_slots=4",
+              "0.09.668.851 I engine info: expert_cache_mib=3042",
+              "0.09.668.851 I engine info: expert_slots=2776",
+              "0.09.668.855 I engine info: vram_elastic=1",
+              "0.09.668.855 I engine info: vram_free_mib=13567"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 13568"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 7939,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 9.6 s; 2776 of 10496 routed experts in VRAM (3.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.09.668.838 I engine info: batch_slots=0",
+                "0.09.668.851 I engine info: conversation_cache_mib=0",
+                "0.09.668.851 I engine info: conversation_cache_min_free_mib=2560",
+                "0.09.668.851 I engine info: conversation_cache_slots=4",
+                "0.09.668.851 I engine info: expert_cache_mib=3042",
+                "0.09.668.851 I engine info: expert_slots=2776",
+                "0.09.668.855 I engine info: vram_elastic=1",
+                "0.09.668.855 I engine info: vram_free_mib=13567"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 10145.6,
+                  "prompt_tps": 160.2,
+                  "pred_n": 128,
+                  "pred_ms": 2932.7,
+                  "pred_tps": 43.3,
+                  "draft_accepted": 51,
+                  "draft_total": 70,
+                  "wall_s": 13.08,
+                  "text_sha256": "3a48df3410f8d17ab56c836d1ee4201f375c10bdfa406f9933e42a5b53a5d9af"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 7714,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 15.1 s; 2776 of 10496 routed experts in VRAM (3.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.15.211.322 I engine info: batch_slots=0",
+                "0.15.211.340 I engine info: conversation_cache_mib=0",
+                "0.15.211.340 I engine info: conversation_cache_min_free_mib=2560",
+                "0.15.211.341 I engine info: conversation_cache_slots=4",
+                "0.15.211.341 I engine info: expert_cache_mib=3042",
+                "0.15.211.341 I engine info: expert_slots=2776",
+                "0.15.211.343 I engine info: vram_elastic=1",
+                "0.15.211.344 I engine info: vram_free_mib=13567"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 5364.0,
+                  "prompt_tps": 302.9,
+                  "pred_n": 128,
+                  "pred_ms": 1557.5,
+                  "pred_tps": 81.54,
+                  "draft_accepted": 59,
+                  "draft_total": 79,
+                  "wall_s": 6.93,
+                  "text_sha256": "60b02875630f32a9d07916071af8757d65aa5c0afd862487dc147ddc2d1e8c61"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1625,
+                "pred_n": 128,
+                "prompt_tps_median": 136.85,
+                "prompt_tps_min": 103.4,
+                "prompt_tps_max": 170.3,
+                "pred_tps_median": 43.85,
+                "pred_tps_min": 30.87,
+                "pred_tps_max": 56.83
+              }
+            ],
+            "peak_vram_mib_max": 8114,
+            "telemetry": [
+              "strata-poly: q8_0 KV cache: 544 bytes a row",
+              "strata-poly: loaded in 2.4 s; 2776 of 10496 routed experts in VRAM (3.0 GiB), 10 CPU threads",
+              "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+              "0.02.559.872 I engine info: batch_slots=0",
+              "0.02.559.883 I engine info: conversation_cache_mib=0",
+              "0.02.559.884 I engine info: conversation_cache_min_free_mib=2560",
+              "0.02.559.884 I engine info: conversation_cache_slots=4",
+              "0.02.559.885 I engine info: expert_cache_mib=3042",
+              "0.02.559.885 I engine info: expert_slots=2776",
+              "0.02.559.890 I engine info: vram_elastic=1",
+              "0.02.559.890 I engine info: vram_free_mib=13567"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 13568"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 8114,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 2.4 s; 2776 of 10496 routed experts in VRAM (3.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.02.559.872 I engine info: batch_slots=0",
+                "0.02.559.883 I engine info: conversation_cache_mib=0",
+                "0.02.559.884 I engine info: conversation_cache_min_free_mib=2560",
+                "0.02.559.884 I engine info: conversation_cache_slots=4",
+                "0.02.559.885 I engine info: expert_cache_mib=3042",
+                "0.02.559.885 I engine info: expert_slots=2776",
+                "0.02.559.890 I engine info: vram_elastic=1",
+                "0.02.559.890 I engine info: vram_free_mib=13567"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 15716.1,
+                  "prompt_tps": 103.4,
+                  "pred_n": 128,
+                  "pred_ms": 4114.6,
+                  "pred_tps": 30.87,
+                  "draft_accepted": 79,
+                  "draft_total": 95,
+                  "wall_s": 19.84,
+                  "text_sha256": "60b02875630f32a9d07916071af8757d65aa5c0afd862487dc147ddc2d1e8c61"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models-q36/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 7754,
+              "telemetry": [
+                "strata-poly: q8_0 KV cache: 544 bytes a row",
+                "strata-poly: loaded in 9.3 s; 2776 of 10496 routed experts in VRAM (3.0 GiB), 10 CPU threads",
+                "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+                "0.09.397.048 I engine info: batch_slots=0",
+                "0.09.397.065 I engine info: conversation_cache_mib=0",
+                "0.09.397.066 I engine info: conversation_cache_min_free_mib=2560",
+                "0.09.397.066 I engine info: conversation_cache_slots=4",
+                "0.09.397.066 I engine info: expert_cache_mib=3042",
+                "0.09.397.066 I engine info: expert_slots=2776",
+                "0.09.397.069 I engine info: vram_elastic=1",
+                "0.09.397.069 I engine info: vram_free_mib=13567"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1625,
+                  "prompt_ms": 9544.2,
+                  "prompt_tps": 170.3,
+                  "pred_n": 128,
+                  "pred_ms": 2234.8,
+                  "pred_tps": 56.83,
+                  "draft_accepted": 54,
+                  "draft_total": 69,
+                  "wall_s": 11.78,
+                  "text_sha256": "60b02875630f32a9d07916071af8757d65aa5c0afd862487dc147ddc2d1e8c61"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qfn80b",
+      "label": "Qwen3.8-Flash-Next-80B (IQ3_XXS + MTP, WSL disk)",
+      "tier_gb": 20,
+      "reserve_mib": "1024",
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 157.7,
+                "prompt_tps_min": 150.4,
+                "prompt_tps_max": 165.0,
+                "pred_tps_median": 17.29,
+                "pred_tps_min": 16.72,
+                "pred_tps_max": 17.85
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 384.5,
+                "prompt_tps_min": 381.4,
+                "prompt_tps_max": 387.6,
+                "pred_tps_median": 38.8,
+                "pred_tps_min": 36.58,
+                "pred_tps_max": 41.02
+              }
+            ],
+            "peak_vram_mib_max": 19752,
+            "telemetry": [
+              "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 1024 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+              "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+              "strata auto: RAM 13082 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 1024 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.5 s)"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 1024"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 1024",
+              "peak_vram_mib": 19752,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 1024 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13082 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 1024 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.5 s)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 10102.9,
+                  "prompt_tps": 165.0,
+                  "pred_n": 96,
+                  "pred_ms": 5680.9,
+                  "pred_tps": 16.72,
+                  "draft_accepted": 46,
+                  "draft_total": 62,
+                  "wall_s": 15.89,
+                  "text_sha256": "4d19c821396f3aae05eedad2bf561a501e0e801c5385ded302541f6951803052"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 7515.0,
+                  "prompt_tps": 381.4,
+                  "pred_n": 96,
+                  "pred_ms": 2315.8,
+                  "pred_tps": 41.02,
+                  "draft_accepted": 47,
+                  "draft_total": 58,
+                  "wall_s": 9.87,
+                  "text_sha256": "689b30cd2a748f5221d567e7e772484dc12ef04d9a3d06e07245677094f40371"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 1024",
+              "peak_vram_mib": 19750,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 1024 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 2.3 GiB, reclaimable cache credited 0.0 GiB; available 11.4 GiB (MemAvailable 11.4 GiB), floor 2560 MiB",
+                "strata auto: RAM 11836 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 1024 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 11083.5,
+                  "prompt_tps": 150.4,
+                  "pred_n": 96,
+                  "pred_ms": 5323.4,
+                  "pred_tps": 17.85,
+                  "draft_accepted": 44,
+                  "draft_total": 59,
+                  "wall_s": 16.42,
+                  "text_sha256": "cb084790e97778c58dde39191df9a4d88f8dcef9de332700c92acacea285480c"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 7393.4,
+                  "prompt_tps": 387.6,
+                  "pred_n": 96,
+                  "pred_ms": 2597.3,
+                  "pred_tps": 36.58,
+                  "draft_accepted": 57,
+                  "draft_total": 69,
+                  "wall_s": 10.02,
+                  "text_sha256": "d285e7ff9cd7359571347ba76b7e9636845dd44c78266c867a40da44ea3b0516"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 185.7,
+                "prompt_tps_min": 183.6,
+                "prompt_tps_max": 187.8,
+                "pred_tps_median": 33.61,
+                "pred_tps_min": 31.1,
+                "pred_tps_max": 36.11
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 380.05,
+                "prompt_tps_min": 374.8,
+                "prompt_tps_max": 385.3,
+                "pred_tps_median": 59.89,
+                "pred_tps_min": 55.89,
+                "pred_tps_max": 63.9
+              }
+            ],
+            "peak_vram_mib_max": 19768,
+            "telemetry": [
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 1024 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+              "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 2.0 GiB, reclaimable cache credited 0.0 GiB; available 11.6 GiB (MemAvailable 11.6 GiB), floor 2560 MiB",
+              "strata auto: RAM 12086 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 1024 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+              "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.5 s (303 canonical tensors skipped: served natively)"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 1024"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 1024",
+              "peak_vram_mib": 19704,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 1024 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 2.0 GiB, reclaimable cache credited 0.0 GiB; available 11.6 GiB (MemAvailable 11.6 GiB), floor 2560 MiB",
+                "strata auto: RAM 12086 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 1024 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.5 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 8875.3,
+                  "prompt_tps": 187.8,
+                  "pred_n": 96,
+                  "pred_ms": 2631.1,
+                  "pred_tps": 36.11,
+                  "draft_accepted": 49,
+                  "draft_total": 61,
+                  "wall_s": 11.52,
+                  "text_sha256": "b997844f35f40678974d2cd933c2ef86e48588cf1f639be254fd2fa2e70e6856"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 7438.7,
+                  "prompt_tps": 385.3,
+                  "pred_n": 96,
+                  "pred_ms": 1486.6,
+                  "pred_tps": 63.9,
+                  "draft_accepted": 44,
+                  "draft_total": 54,
+                  "wall_s": 8.95,
+                  "text_sha256": "d6c6034d08518ad39112a66e75553710460507075c03cf1239c7e42c9b61bb62"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 1024",
+              "peak_vram_mib": 19768,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 1024 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 3.4 GiB, reclaimable cache credited 0.0 GiB; available 10.2 GiB (MemAvailable 10.2 GiB), floor 2560 MiB",
+                "strata auto: RAM 10704 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 1024 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.5 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.7 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 9079.9,
+                  "prompt_tps": 183.6,
+                  "pred_n": 96,
+                  "pred_ms": 3054.3,
+                  "pred_tps": 31.1,
+                  "draft_accepted": 51,
+                  "draft_total": 62,
+                  "wall_s": 12.14,
+                  "text_sha256": "31b1d56439afb36ec22dca9e6cf66338a84b57414f62fc817af6d1dad4cf605b"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 7646.0,
+                  "prompt_tps": 374.8,
+                  "pred_n": 96,
+                  "pred_ms": 1699.8,
+                  "pred_tps": 55.89,
+                  "draft_accepted": 47,
+                  "draft_total": 53,
+                  "wall_s": 9.36,
+                  "text_sha256": "c25740bf2c9cc3677194e4512835d44284214538725ca1a4c2e552e88e4411e5"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qfn80b",
+      "label": "Qwen3.8-Flash-Next-80B (IQ3_XXS + MTP, WSL disk)",
+      "tier_gb": 16,
+      "reserve_mib": "5376",
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 140.75,
+                "prompt_tps_min": 139.5,
+                "prompt_tps_max": 142.0,
+                "pred_tps_median": 13.85,
+                "pred_tps_min": 12.87,
+                "pred_tps_max": 14.83
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 340.05,
+                "prompt_tps_min": 339.7,
+                "prompt_tps_max": 340.4,
+                "pred_tps_median": 28.15,
+                "pred_tps_min": 27.19,
+                "pred_tps_max": 29.11
+              }
+            ],
+            "peak_vram_mib_max": 16139,
+            "telemetry": [
+              "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 5376 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+              "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 3.3 GiB, reclaimable cache credited 0.0 GiB; available 10.4 GiB (MemAvailable 10.4 GiB), floor 2560 MiB",
+              "strata auto: RAM 10825 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 5376 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 5376"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 5376",
+              "peak_vram_mib": 16046,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 5376 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 3.3 GiB, reclaimable cache credited 0.0 GiB; available 10.4 GiB (MemAvailable 10.4 GiB), floor 2560 MiB",
+                "strata auto: RAM 10825 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 5376 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 11947.7,
+                  "prompt_tps": 139.5,
+                  "pred_n": 96,
+                  "pred_ms": 6404.5,
+                  "pred_tps": 14.83,
+                  "draft_accepted": 47,
+                  "draft_total": 60,
+                  "wall_s": 18.37,
+                  "text_sha256": "5cc58b927b9690fb59f09514d2a247b803c3d8064628e711bdf4d96d70526572"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 8435.9,
+                  "prompt_tps": 339.7,
+                  "pred_n": 96,
+                  "pred_ms": 3493.7,
+                  "pred_tps": 27.19,
+                  "draft_accepted": 48,
+                  "draft_total": 58,
+                  "wall_s": 11.94,
+                  "text_sha256": "4a3a4f1d7e3d1773329c2c505de7710a04b27587a7c097d03998fc493359306c"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 5376",
+              "peak_vram_mib": 16139,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 5376 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 1.2 GiB, reclaimable cache credited 0.0 GiB; available 12.4 GiB (MemAvailable 12.4 GiB), floor 2560 MiB",
+                "strata auto: RAM 12912 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 5376 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 11739.1,
+                  "prompt_tps": 142.0,
+                  "pred_n": 96,
+                  "pred_ms": 7384.0,
+                  "pred_tps": 12.87,
+                  "draft_accepted": 47,
+                  "draft_total": 60,
+                  "wall_s": 19.14,
+                  "text_sha256": "5cc58b927b9690fb59f09514d2a247b803c3d8064628e711bdf4d96d70526572"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 8419.4,
+                  "prompt_tps": 340.4,
+                  "pred_n": 96,
+                  "pred_ms": 3263.0,
+                  "pred_tps": 29.11,
+                  "draft_accepted": 52,
+                  "draft_total": 60,
+                  "wall_s": 11.7,
+                  "text_sha256": "cebaf6e9c4ef1053f35ae36c957332829553cc303f77bea7ae41f6214f3b54bb"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 166.25,
+                "prompt_tps_min": 164.7,
+                "prompt_tps_max": 167.8,
+                "pred_tps_median": 26.2,
+                "pred_tps_min": 25.14,
+                "pred_tps_max": 27.27
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 342.85,
+                "prompt_tps_min": 342.7,
+                "prompt_tps_max": 343.0,
+                "pred_tps_median": 41.08,
+                "pred_tps_min": 38.65,
+                "pred_tps_max": 43.5
+              }
+            ],
+            "peak_vram_mib_max": 16312,
+            "telemetry": [
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 5376 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+              "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.7 GiB (MemAvailable 12.7 GiB), floor 2560 MiB",
+              "strata auto: RAM 13108 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 5376 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+              "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.7 s (303 canonical tensors skipped: served natively)"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 5376"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 5376",
+              "peak_vram_mib": 15934,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 5376 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.7 GiB (MemAvailable 12.7 GiB), floor 2560 MiB",
+                "strata auto: RAM 13108 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 5376 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.7 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 9935.8,
+                  "prompt_tps": 167.8,
+                  "pred_n": 96,
+                  "pred_ms": 3483.7,
+                  "pred_tps": 27.27,
+                  "draft_accepted": 45,
+                  "draft_total": 57,
+                  "wall_s": 13.43,
+                  "text_sha256": "df1f7b4e0de8f03369cbae063c707b93605f7f2930a6ab3e894abd1bb786d67b"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 8355.6,
+                  "prompt_tps": 343.0,
+                  "pred_n": 96,
+                  "pred_ms": 2184.0,
+                  "pred_tps": 43.5,
+                  "draft_accepted": 43,
+                  "draft_total": 57,
+                  "wall_s": 10.58,
+                  "text_sha256": "23ae78270747b1808a08bfe6beeb1ea5ed177033a40068bcdd88c7114a44eb80"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 5376",
+              "peak_vram_mib": 16312,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 5376 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 1.1 GiB, reclaimable cache credited 0.0 GiB; available 12.5 GiB (MemAvailable 12.5 GiB), floor 2560 MiB",
+                "strata auto: RAM 13031 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 5376 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.6 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 10122.3,
+                  "prompt_tps": 164.7,
+                  "pred_n": 96,
+                  "pred_ms": 3778.9,
+                  "pred_tps": 25.14,
+                  "draft_accepted": 45,
+                  "draft_total": 57,
+                  "wall_s": 13.91,
+                  "text_sha256": "df1f7b4e0de8f03369cbae063c707b93605f7f2930a6ab3e894abd1bb786d67b"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 8362.8,
+                  "prompt_tps": 342.7,
+                  "pred_n": 96,
+                  "pred_ms": 2457.7,
+                  "pred_tps": 38.65,
+                  "draft_accepted": 42,
+                  "draft_total": 58,
+                  "wall_s": 10.83,
+                  "text_sha256": "983bba61d22c8ded5417c35b1d7626c47654f25234f5e2640f060ee60f3d0231"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qfn80b",
+      "label": "Qwen3.8-Flash-Next-80B (IQ3_XXS + MTP, WSL disk)",
+      "tier_gb": 12,
+      "reserve_mib": "9472",
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 140.8,
+                "prompt_tps_min": 139.7,
+                "prompt_tps_max": 141.9,
+                "pred_tps_median": 11.43,
+                "pred_tps_min": 11.38,
+                "pred_tps_max": 11.48
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 305.1,
+                "prompt_tps_min": 304.7,
+                "prompt_tps_max": 305.5,
+                "pred_tps_median": 19.0,
+                "pred_tps_min": 18.99,
+                "pred_tps_max": 19.02
+              }
+            ],
+            "peak_vram_mib_max": 12163,
+            "telemetry": [
+              "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 9472 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+              "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 3.3 GiB, reclaimable cache credited 0.0 GiB; available 10.3 GiB (MemAvailable 10.3 GiB), floor 2560 MiB",
+              "strata auto: RAM 10769 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 9472 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 9472"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 9472",
+              "peak_vram_mib": 12163,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 9472 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 3.3 GiB, reclaimable cache credited 0.0 GiB; available 10.3 GiB (MemAvailable 10.3 GiB), floor 2560 MiB",
+                "strata auto: RAM 10769 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 9472 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 11746.7,
+                  "prompt_tps": 141.9,
+                  "pred_n": 96,
+                  "pred_ms": 8347.8,
+                  "pred_tps": 11.38,
+                  "draft_accepted": 52,
+                  "draft_total": 64,
+                  "wall_s": 20.11,
+                  "text_sha256": "01431b344b33640e7a012aaf71b4b9a2b9238bde46428faff0b34fefc5b52167"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 9381.0,
+                  "prompt_tps": 305.5,
+                  "pred_n": 96,
+                  "pred_ms": 5002.3,
+                  "pred_tps": 18.99,
+                  "draft_accepted": 50,
+                  "draft_total": 58,
+                  "wall_s": 14.4,
+                  "text_sha256": "1b068fd27f3dcf9e22439fcc8d532e2ad57a21639f1a325967ef9b9673a7d4de"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 9472",
+              "peak_vram_mib": 11660,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 9472 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.8 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13126 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 9472 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.5 s)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 11932.2,
+                  "prompt_tps": 139.7,
+                  "pred_n": 96,
+                  "pred_ms": 8272.1,
+                  "pred_tps": 11.48,
+                  "draft_accepted": 52,
+                  "draft_total": 64,
+                  "wall_s": 20.22,
+                  "text_sha256": "01431b344b33640e7a012aaf71b4b9a2b9238bde46428faff0b34fefc5b52167"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 9406.8,
+                  "prompt_tps": 304.7,
+                  "pred_n": 96,
+                  "pred_ms": 4996.0,
+                  "pred_tps": 19.02,
+                  "draft_accepted": 50,
+                  "draft_total": 58,
+                  "wall_s": 14.42,
+                  "text_sha256": "1b068fd27f3dcf9e22439fcc8d532e2ad57a21639f1a325967ef9b9673a7d4de"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 154.25,
+                "prompt_tps_min": 150.5,
+                "prompt_tps_max": 158.0,
+                "pred_tps_median": 15.99,
+                "pred_tps_min": 14.95,
+                "pred_tps_max": 17.04
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 302.65,
+                "prompt_tps_min": 302.6,
+                "prompt_tps_max": 302.7,
+                "pred_tps_median": 20.03,
+                "pred_tps_min": 19.57,
+                "pred_tps_max": 20.49
+              }
+            ],
+            "peak_vram_mib_max": 12178,
+            "telemetry": [
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 9472 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+              "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+              "strata auto: RAM 13102 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 9472 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+              "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.8 s (303 canonical tensors skipped: served natively)"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 9472"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 9472",
+              "peak_vram_mib": 12178,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 9472 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13102 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 9472 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.8 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 11075.2,
+                  "prompt_tps": 150.5,
+                  "pred_n": 96,
+                  "pred_ms": 6352.5,
+                  "pred_tps": 14.95,
+                  "draft_accepted": 46,
+                  "draft_total": 57,
+                  "wall_s": 17.44,
+                  "text_sha256": "d0d50c75d57d90c5f4251f037d101dff48be4c24f367c9f6b4d2471ca4768ef2"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 9469.0,
+                  "prompt_tps": 302.7,
+                  "pred_n": 96,
+                  "pred_ms": 4854.0,
+                  "pred_tps": 19.57,
+                  "draft_accepted": 44,
+                  "draft_total": 54,
+                  "wall_s": 14.35,
+                  "text_sha256": "369538414df6b3798c487cf15056aa822079e6a7b44de7bf4ab97dfeadbf4e69"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 16384 --kv q8_0 --cache-bias 1 --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --vram-reserve-mib 9472",
+              "peak_vram_mib": 11849,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: --draft-model $HOME/models/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 (about 840 MiB of GPU memory, which comes out of the expert cache)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 16384 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv int8 --spec 3 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 9472 --mmap-experts --resident-budget-gib 2 --mtp $HOME/.cache/pro-strata/mtp/mtp-Qwen3.8-Flash-Next-Q4_K_M-ac3b67f6 --mtp-hnorm stream --spec-min-p 0.5",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.8 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13116 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 9472 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.6 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 10551.3,
+                  "prompt_tps": 158.0,
+                  "pred_n": 96,
+                  "pred_ms": 5576.3,
+                  "pred_tps": 17.04,
+                  "draft_accepted": 46,
+                  "draft_total": 57,
+                  "wall_s": 16.13,
+                  "text_sha256": "d0d50c75d57d90c5f4251f037d101dff48be4c24f367c9f6b4d2471ca4768ef2"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 9471.7,
+                  "prompt_tps": 302.6,
+                  "pred_n": 96,
+                  "pred_ms": 4635.9,
+                  "pred_tps": 20.49,
+                  "draft_accepted": 44,
+                  "draft_total": 54,
+                  "wall_s": 14.13,
+                  "text_sha256": "369538414df6b3798c487cf15056aa822079e6a7b44de7bf4ab97dfeadbf4e69"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qfn80b",
+      "label": "Qwen3.8-Flash-Next-80B (IQ3_XXS + MTP, WSL disk)",
+      "tier_gb": 8,
+      "reserve_mib": "13568",
+      "arms": {
+        "baseline_v4fix": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 60.25,
+                "prompt_tps_min": 60.2,
+                "prompt_tps_max": 60.3,
+                "pred_tps_median": 7.66,
+                "pred_tps_min": 7.49,
+                "pred_tps_max": 7.83
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 71.15,
+                "prompt_tps_min": 71.0,
+                "prompt_tps_max": 71.3,
+                "pred_tps_median": 9.56,
+                "pred_tps_min": 9.47,
+                "pred_tps_max": 9.65
+              }
+            ],
+            "peak_vram_mib_max": 7482,
+            "telemetry": [
+              "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv q4_0 --spec 2 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 13568 --mmap-experts --resident-budget-gib 2",
+              "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+              "strata auto: RAM 13042 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 13568 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+              "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.6 s (303 canonical tensors skipped: served natively)"
+            ],
+            "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 8192 --kv q4_0 --cache-bias 1 --vram-reserve-mib 13568"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 8192 --kv q4_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 7482,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv q4_0 --spec 2 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 13568 --mmap-experts --resident-budget-gib 2",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13042 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 13568 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.6 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 27692.8,
+                  "prompt_tps": 60.2,
+                  "pred_n": 96,
+                  "pred_ms": 12690.8,
+                  "pred_tps": 7.49,
+                  "draft_accepted": 8,
+                  "draft_total": 12,
+                  "wall_s": 40.43,
+                  "text_sha256": "7b2a27c1b72ca47c1e005cb4979c92402c878f593cd0d8bebe86d5b4770a3271"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 40373.3,
+                  "prompt_tps": 71.0,
+                  "pred_n": 96,
+                  "pred_ms": 10036.6,
+                  "pred_tps": 9.47,
+                  "draft_accepted": 3,
+                  "draft_total": 6,
+                  "wall_s": 50.68,
+                  "text_sha256": "df714d32726bba9864bcacaf88075b39f8a6de7ab07caa507416fe6f98cb29f2"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/bin-v4fix/unbiased-strata --engine $HOME/bin-v4fix/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 8192 --kv q4_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 7425,
+              "telemetry": [
+                "unbiased-strata: no expert profile of this model's shape (48 x 512) is beside the programs: a plain one ($HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin), and the engine learns the rest as it runs",
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/bin-v4fix/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv q4_0 --spec 2 --prefill auto --expert-profile $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b/expert-profile-plain.bin --expert-cache auto --vram-reserve-mib 13568 --mmap-experts --resident-budget-gib 2",
+                "strata: sm_86 (Ampere): 11 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.8 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13130 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 13568 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.5 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 1.1 s (303 canonical tensors skipped: served natively)"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 27668.0,
+                  "prompt_tps": 60.3,
+                  "pred_n": 96,
+                  "pred_ms": 12133.8,
+                  "pred_tps": 7.83,
+                  "draft_accepted": 8,
+                  "draft_total": 12,
+                  "wall_s": 39.83,
+                  "text_sha256": "75d5cb4e66a4f714a4ff310b3918381c01d06af9145c1d9b8f76daeea97b6d9d"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 40206.7,
+                  "prompt_tps": 71.3,
+                  "pred_n": 96,
+                  "pred_ms": 9845.7,
+                  "pred_tps": 9.65,
+                  "draft_accepted": 3,
+                  "draft_total": 3,
+                  "wall_s": 50.07,
+                  "text_sha256": "832abef7b9653170f6b1a69e6ea1a0f61037b2ef0dc6f91c08b9b117829a66b4"
+                }
+              ]
+            }
+          ]
+        },
+        "round3": {
+          "ok": true,
+          "summary": {
+            "turns": [
+              {
+                "prompt_n": 1667,
+                "pred_n": 96,
+                "prompt_tps_median": 103.4,
+                "prompt_tps_min": 103.0,
+                "prompt_tps_max": 103.8,
+                "pred_tps_median": 8.54,
+                "pred_tps_min": 8.46,
+                "pred_tps_max": 8.61
+              },
+              {
+                "prompt_n": 2866,
+                "pred_n": 96,
+                "prompt_tps_median": 129.15,
+                "prompt_tps_min": 128.1,
+                "prompt_tps_max": 130.2,
+                "pred_tps_median": 9.65,
+                "pred_tps_min": 9.36,
+                "pred_tps_max": 9.94
+              }
+            ],
+            "peak_vram_mib_max": 7561,
+            "telemetry": [
+              "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+              "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+              "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+              "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv q4_0 --spec 2 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 13568 --mmap-experts --resident-budget-gib 2",
+              "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+              "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+              "strata auto: RAM 13105 MiB available; the experts read from the model file (--mmap-experts)",
+              "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+              "strata auto: the VRAM reserve stays 13568 MiB (as given)",
+              "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+              "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 1.0 s (303 canonical tensors skipped: served natively)",
+              "strata generate: profile $HOME/build-prefill-1k/data/expert-profile.bin: 24576 ranked pairs, built for 24576 slots"
+            ],
+            "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 8192 --kv q4_0 --cache-bias 1 --vram-reserve-mib 13568"
+          },
+          "trials": [
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 8192 --kv q4_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 7561,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv q4_0 --spec 2 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 13568 --mmap-experts --resident-budget-gib 2",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.9 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13105 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 13568 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 1.0 s (303 canonical tensors skipped: served natively)",
+                "strata generate: profile $HOME/build-prefill-1k/data/expert-profile.bin: 24576 ranked pairs, built for 24576 slots"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 16059.0,
+                  "prompt_tps": 103.8,
+                  "pred_n": 96,
+                  "pred_ms": 11231.5,
+                  "pred_tps": 8.46,
+                  "draft_accepted": 9,
+                  "draft_total": 15,
+                  "wall_s": 27.31,
+                  "text_sha256": "6225e755cb5c754556691ead393db606a1d4f684e1244d0b97b47a3770cfe6ba"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 22017.8,
+                  "prompt_tps": 130.2,
+                  "pred_n": 96,
+                  "pred_ms": 10154.2,
+                  "pred_tps": 9.36,
+                  "draft_accepted": 6,
+                  "draft_total": 6,
+                  "wall_s": 32.19,
+                  "text_sha256": "d669396a72d7f77a8d4c957ac1d6d97ff1c6019249804ed7bd86cf5401b7227b"
+                }
+              ]
+            },
+            {
+              "ok": true,
+              "exact_cli": "$HOME/build-prefill-1k/bin/unbiased-strata --engine $HOME/build-prefill-1k/bin/strata-poly -m $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --host 127.0.0.1 --port 8196 --threads 10 --offline -- --model $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --threads 10 --max-context 8192 --kv q4_0 --cache-bias 1 --vram-reserve-mib 13568",
+              "peak_vram_mib": 7378,
+              "telemetry": [
+                "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+                "unbiased-strata: the experts are read from the disk, so a prompt chunk under 5120 tokens reads only the experts its tokens use (STRATA_PREFILL_STREAM_MIN=5120; set it to choose otherwise)",
+                "unbiased-strata: the experts are read from the disk, so the prompt's expert reads go unbuffered and up to 2 GiB of the most used experts stay in RAM (--resident-budget-gib 2, STRATA_PROMPT_DIRECT=1; strata keeps less, or none, where memory is short; set STRATA_PROMPT_DIRECT to choose otherwise)",
+                "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as $HOME/build-prefill-1k/bin/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b --native $HOME/models/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf --kv q4_0 --spec 2 --prefill auto --expert-profile $HOME/build-prefill-1k/data/expert-profile.bin --expert-cache auto --vram-reserve-mib 13568 --mmap-experts --resident-budget-gib 2",
+                "strata: sm_86 (Ampere): 15 exact speed switches on by default (STRATA_SM86_PERF=0 turns them off; a switch you set is kept): CPU_IQ_ALL_EXACT1 SIDE_MIXER ATTN_DAILY GR_UP75 QSA_ROWS LFUSE PF_FUSED_KQ HC_UPMIX EXPDEC GDN_SPLIT QIL FUSE_HITS PLE_BATCH PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX",
+                "strata generate: memory guard: limit 13.7 GiB (source: meminfo), current 0.8 GiB, reclaimable cache credited 0.0 GiB; available 12.8 GiB (MemAvailable 12.8 GiB), floor 2560 MiB",
+                "strata auto: RAM 13111 MiB available; the experts read from the model file (--mmap-experts)",
+                "strata auto: STRATA_IO_PREFETCH=1 STRATA_IO_PF_AHEAD=0 (the experts are read from storage: whole-expert reads on I/O threads, not page faults (Steam Deck: 1.04 -> 1.58 tok/s, the same answer))",
+                "strata auto: the VRAM reserve stays 13568 MiB (as given)",
+                "strata generate: native pack: $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b experts (largest blob 2.66 MB), token embedding Q6_K in mapped host memory (497 MiB, 0.4 s)",
+                "strata generate: 1416 MiB of weights loaded from $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XXS-4cfa383b in 0.7 s (303 canonical tensors skipped: served natively)",
+                "strata generate: profile $HOME/build-prefill-1k/data/expert-profile.bin: 24576 ranked pairs, built for 24576 slots"
+              ],
+              "turns": [
+                {
+                  "prompt_n": 1667,
+                  "prompt_ms": 16189.9,
+                  "prompt_tps": 103.0,
+                  "pred_n": 96,
+                  "pred_ms": 11031.2,
+                  "pred_tps": 8.61,
+                  "draft_accepted": 8,
+                  "draft_total": 12,
+                  "wall_s": 27.24,
+                  "text_sha256": "6c6ca8e25aebec7ec0a4613348c6ddc4add8c6a6d9515a9abfd1f794cbbb5dd7"
+                },
+                {
+                  "prompt_n": 2866,
+                  "prompt_ms": 22366.0,
+                  "prompt_tps": 128.1,
+                  "pred_n": 96,
+                  "pred_ms": 9561.8,
+                  "pred_tps": 9.94,
+                  "draft_accepted": 9,
+                  "draft_total": 9,
+                  "wall_s": 31.95,
+                  "text_sha256": "7d4e777ce56b504b25a4d217572a05bea50f49091d6f30ce14d7eab991ad7b7b"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

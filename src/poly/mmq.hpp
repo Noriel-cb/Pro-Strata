@@ -23,6 +23,8 @@ public:
     static size_t q8_bytes(int64_t rows, int64_t cols);
     /// quantize() keeps the rows' block sums in halves for a matrix of ggml_type (guard_half_sums()).
     static bool half_sums(int ggml_type);
+    /// Layout class of quantize()'s output for ggml_type: matrices with the same class share one quantize() call.
+    static int q8_layout(int ggml_type);
     /// A row's product with a matrix of ggml_type is the same to the bit however the rows are split between
     /// launches.  Not on a card where llama.cpp splits a tile's sum between blocks by the launch's tile count
     /// (stream-k: NVIDIA from Volta, AMD CDNA): there another split adds the partial sums in another order.

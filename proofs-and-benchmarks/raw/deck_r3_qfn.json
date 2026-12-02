@@ -1,0 +1,55 @@
+[
+  {
+    "machine": "deck",
+    "arm": "r3_qfn",
+    "model": "qfn",
+    "label": "Qwen3.8-Flash-Next (IQ3_XXS + MTP)",
+    "load_s": 15.14,
+    "runs": [
+      {
+        "chars": 4500,
+        "prompt_tokens": 933,
+        "reused": 0,
+        "read_tokens": 933,
+        "prefill_ms": 36189,
+        "prefill_tps": 25.8,
+        "gen_tokens": 128,
+        "decode_ms": 65598,
+        "decode_tps": 2.0,
+        "wall_s": 101.81,
+        "http": 200
+      },
+      {
+        "chars": 14500,
+        "prompt_tokens": 2845,
+        "reused": 0,
+        "read_tokens": 2845,
+        "prefill_ms": 96482,
+        "prefill_tps": 29.5,
+        "gen_tokens": 128,
+        "decode_ms": 57321,
+        "decode_tps": 2.2,
+        "wall_s": 153.83,
+        "http": 200
+      }
+    ],
+    "notes": [
+      "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+      "unbiased-strata: --draft-model <models>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in $HOME/.cache/pro-strata/mtp/mtp-Qwen3",
+      "unbiased-strata: a qwen4exp model, which strata-poly does not run: started as <deck-bin>/strata --max-context 8192 --pack $HOME/.cache/pro-strata/packs/Qwen3.8-Flash-Next-UD-IQ3_XX",
+      "strata mtp: draft layer loaded, 799 MiB of VRAM (experts 675, dense 109), files read in 0.88 s (895 MiB/s)",
+      "strata generate: expert cache auto: 2.38 GiB free, 1500 MiB reserved (+4 MiB for the draft head) -> 365 slots",
+      "strata generate: expert cache 469 slots, 0.90 GiB of VRAM; policy is",
+      "strata serve: prompt 933 tokens = 0 reused + 933 read in 36189 ms (25.8 tok/s), 128 generated in 65598 ms (2.0 tok/s), drafts accepted 72 of 86, 1 checkpoints",
+      "strata serve: decode expert cache hit rate: 42.1% (29070 hits / 69120 lookups)",
+      "1.56.891.015 I srv       on_done: task 0: DONE produced=128 prompt=933 prompt_ms=36188.7 decode_ms=65598.5 finish=length drafts=72/86 reused=0",
+      "strata serve: suffix drafts: 4 windows, 14 of 15 drafts accepted",
+      "strata serve: prompt 2845 tokens = 0 reused + 2845 read in 96482 ms (29.5 tok/s), 128 generated in 57321 ms (2.2 tok/s), drafts accepted 76 of 88, 1 checkpoints",
+      "strata serve: decode expert cache hit rate: 44.6% (30188 hits / 67680 lookups)",
+      "4.31.121.144 I srv       on_done: task 5064: DONE produced=128 prompt=2845 prompt_ms=96482.4 decode_ms=57321.1 finish=length drafts=76/88 reused=0",
+      "strata serve: suffix drafts: 3 windows, 5 of 6 drafts accepted",
+      "WATCH: 17:16:22 gtt=6945M vram=272M available=2167M swap=1428M ac=1 bat=84%"
+    ],
+    "error": ""
+  }
+]
