@@ -8,7 +8,7 @@
 # below refuses anything older: silently building for a pre-Ampere arch would produce a binary that runs
 # and is wrong about its own performance, which is the worst of both outcomes.
 cmake_minimum_required(VERSION 3.24)
-project(strata VERSION 0.1.45 LANGUAGES CXX)
+project(strata VERSION 0.1.0 LANGUAGES CXX)
 # Pro-Strata does not carry upstream's Intel Arc (SYCL) port (sycl/, PR #423 by maxfridbe); a configure that asks
 # for it stops here rather than silently building something else.
 if(STRATA_ENABLE_SYCL)

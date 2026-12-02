@@ -573,6 +573,21 @@ CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one R
 - **Not run:** the Steam Deck (HIP) and the GTX 1650 under Linux since these changes; Unsloth's own layout (`inkling2`)
   since the mainline change; fp8 caches. Inkling 2 has no MTP block.
 
+### Pro-Strata's own version number, 0.1.0 (2 December 2026)
+
+`CMakeLists.txt` line 11 now reads `project(strata VERSION 0.1.0 ...)`, for Pro-Strata's first release, v0.1.0. It
+read 0.1.45, the PolyStrata engine version this fork started from, so every program printed upstream's number. The
+value becomes `STRATA_VERSION`: what `strata --version` and `strata-dsv41 --version` print, and the `engine=` field of
+`strata-poly`'s and `strata`'s start lines.
+
+- **Saved conversations.** The version is part of a saved conversation's fingerprint (`session_config_fingerprint` in
+  `src/core/conversation_file.cpp`; `slot_identity` in `src/dsv41/ds4_model.cu`). A file saved by a 0.1.45 build is
+  refused by a 0.1.0 build with "saved with another engine configuration (config fingerprint differs)", and the engine
+  keeps serving. That is the same rule as at every upstream version change.
+- **Version numbers elsewhere.** The 0.1.4 to 0.1.45 in code comments and in `docs/` are upstream's releases, where a
+  default or a measurement changed. They stay as written, so from here on an 0.1.x number in the tree means
+  upstream's release unless it says Pro-Strata.
+
 ## UnbiasedStrata
 
 ## Sources
