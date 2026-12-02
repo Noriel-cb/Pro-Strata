@@ -8,6 +8,7 @@
 #include "literals.hpp"
 #include "picture_cache.hpp"
 #include "picture_placeholder.hpp"
+#include "prompt_timing.hpp"
 #include "inkling_media.hpp"
 #include "reasoning_cap.hpp"
 #include "request_start.hpp"
@@ -88,10 +89,13 @@ struct Slot {
     int gens = 0;                      // GEN lines sent for this reply
     long long drafts_offered = 0, drafts_accepted = 0;   // over every GEN line
 
-    // print_timing(): the last speed line (us), the engine's last PP (prompt tokens read, of how many), and the
-    // answer's (time in us, tokens) at each line written, for the speed over the last 3 seconds
+    // print_timing(): the last speed line (us), the engine's last PP (prompt tokens read, of how many, its own speed,
+    // -1 when the line had none, and whether one came for this request), and the answer's (time in us, tokens) at each
+    // line written, for the speed over the last 3 seconds
     int64_t   t_print_last = 0;
     long long pp_done = 0, pp_total = 0;
+    double    pp_tps  = -1;
+    bool      pp_seen = false;
     std::deque<std::pair<int64_t, uint64_t>> gen_marks;
 
     bool active() const { return task != nullptr; }
@@ -344,8 +348,13 @@ struct strata_context_impl {
             const long long read   = std::max(0LL, at - cached);
             const double    t      = (now - slot.stats.t_start) / 1e6;
             slot.t_print_last = now;
-            LOG_INF("slot print_timing: id %2d | task %d | prompt processing, n_tokens = %6lld, progress = %.2f, t = %6.2f s / %.2f tokens per second\n",
-                    0, task_id, read, total > 0 ? (double) at / (double) total : 0.0, t, t > 0.0 ? (double) read / t : 0.0);
+            strata_frontend::PromptTiming p;
+            p.pp_seen    = slot.pp_seen;
+            p.read       = read;
+            p.progress   = total > 0 ? (double) at / (double) total : 0.0;
+            p.t          = t;
+            p.engine_tps = slot.pp_tps;
+            LOG_INF("%s\n", strata_frontend::prompt_timing_line(0, task_id, p).c_str());
             return;
         }
         if (now - slot.stats.t_prompt_last < 1000000) {
@@ -850,6 +859,8 @@ struct strata_context_impl {
                 }
                 slot.pp_done  = line.pp_done;
                 slot.pp_total = line.pp_total;
+                slot.pp_tps   = line.pp_tps;
+                slot.pp_seen  = true;
                 if (!slot.cancelled && slot.task->params.stream && slot.task->params.return_progress) {
                     send_partial_response(completion_token_output{}, /* is_progress */ true, false, line.pp_done);
                 }

@@ -10,7 +10,8 @@
 //   QUIT       it leaves (exit 0); so does the end of stdin, unless FAKE_IGNORE_EOF=1 (it then sleeps until killed)
 // Environment: FAKE_N_TOKENS=n: n tokens of id 100 in place of the prompt's; FAKE_DELAY_MS: the pause between tokens;
 // FAKE_ERR=text: every request is answered `ERR text`; FAKE_DIE_AFTER=k: exit code k after k tokens; FAKE_PROMPT_N=n:
-// DONE reports n as the prompt size. Started with --plan it prints `plan: model fake strata-poly` and exits with
+// DONE reports n as the prompt size; FAKE_PP=line;line...: those lines (`PP ...`) first, as an engine's prompt progress.
+// Started with --plan it prints `plan: model fake strata-poly` and exits with
 // FAKE_PLAN_EXIT (0 when unset). Every line is flushed; stdin is read on its own thread so STOP is seen mid-request.
 #include <atomic>
 #include <chrono>
@@ -128,6 +129,13 @@ void request(const std::string & line) {
     const long delay_ms = env_num("FAKE_DELAY_MS", 0);
     const long die_after = env_num("FAKE_DIE_AFTER", -1);
     const long prompt_n = env_num("FAKE_PROMPT_N", (long) ids.size());
+    if (const char * pp = std::getenv("FAKE_PP")) {
+        for (const std::string & l : split(pp, ';')) {
+            if (!l.empty()) {
+                say(l);
+            }
+        }
+    }
     const long have = n_tokens >= 0 ? n_tokens : (long) ids.size();
     const long count = have < max_new ? have : max_new;
     std::string finish = have > max_new ? "length" : "stop";
