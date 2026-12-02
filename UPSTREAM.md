@@ -573,6 +573,47 @@ CUDA 12.9.1 from NVIDIA's redistributable zips, CMake 4.2.3, Ninja 1.13.2, one R
 - **Not run:** the Steam Deck (HIP) and the GTX 1650 under Linux since these changes; Unsloth's own layout (`inkling2`)
   since the mainline change; fp8 caches. Inkling 2 has no MTP block.
 
+### Speed and prefill work (27 November to 2 December 2026)
+
+Four commits changed the engines' kernels and defaults after the Inkling 2 work above. Each was developed on a local
+branch and committed to `main` whole. Their measurements, parity checks and test runs are recorded in
+`proofs-and-benchmarks/RESULTS.md`, on the owner's machines (Windows 11 with an RTX 3080, WSL2, a Steam Deck and a GTX
+1650 VM). This record lists what changed and where it is measured; it repeats no number.
+
+| Date | Commit | What changed | Recorded in `RESULTS.md` |
+| --- | --- | --- | --- |
+| 27 Nov | `0c233ec`, speed campaign (46 files) | Inkling 2 Mini: sliding-window K/V rings, native sm_80+ BF16 GEMM, physical expert accounting. Fused add + RMSNorm + Q8_1 and SwiGLU / GeGLU + Q8_1 kernels; multi-projection MMVQ. `src/primo/`: the Primo round-major prefill kernels. Partial-VRAM fixes in `strata`. New parity suite `poly_opt_kernels_test`. | Part II, sections 7 to 11 |
+| 28 Nov | `b694fbb`, Qwen3.8-Flash-Next prefill (13 files) | `strata`'s prefill: `src/prefill/moe_fused_iq.cu`, `prefill.cpp` and `kernels.cu`, direct file reads (`src/platform/direct_file.cpp`), the PLE reader, and the front end's route rules (`frontend/engine_route.hpp`, `route_test`). | No section names this commit. Part III's baseline `2ae24da` is not a commit on `main`. |
+| 30 Nov | `8d414e8`, QFN 2K+ and Inkling 2 Mini 1K+ prefill (21 files) | Fused int8 small-prompt path, hybrid `moe_fused_iq` tiles, INT8 tensor-core prompt attention on sm_80+ by default, GDN / QSA kernel fusion, `STRATA_AUTO_RAM_BUDGET`. Windows: a 1,024 MiB WDDM reserve on cards of 15 GiB or more, and split `read_direct` runs. Steam Deck: the cache complement and refill ring stay pageable. Inkling 2 Mini: native IQ1_S / IQ3_S MMQ and decode kernels, fused prefill kernels. New `gr_upmix_parity`. | Part III, sections 12 to 18 |
+| 2 Dec | `6109371`, Round 2 and Round 3 (53 files) | Default-on `STRATA_SLOTS_WARP` on CUDA, host-grouped expert slots (`MmvqSlotsGrouped`) on CUDA and HIP Wave32 DP4A, per-layer `moe_card` graph replay on partial-VRAM tiers, Inkling 2 DSpark verify at n = 8 to 16, `STRATA_PLE_BATCH=1` by default and `STRATA_RAM_ADAPT=1` on low-VRAM tiers for Qwen3.8-Flash-Next. Front end: the Inkling 2 chat parser recovers malformed blocks (`frontend/chat-inkling.cpp`), with `chat_inkling_test` in `make test`. | Sections 19 and 20 |
+
+- **Not in `main`:** `RESULTS.md` Part I describes branch `converge/phase1`, whose commits are not in this repository.
+  Its Primo kernels came in with `0c233ec`. Its single-engine routing did not: the front end still runs Qwen3.8-Flash-Next
+  (`qwen4exp`) on `strata` (`strata_only_arch` in `frontend/engine_route.hpp`).
+- **Evidence files not in the tree:** `RESULTS.md` linked 72 files that are not in the repository: 15 PNG graphs, 19
+  `.log` files (`.gitignore` drops `*.log`) and 38 JSON files. On 2 December 2026 those 108 links were removed. The
+  file names stay as plain text, with the log line numbers the links pointed to, and no number in `RESULTS.md` changed.
+- **The two benchmark harnesses** (`proofs-and-benchmarks/verify_round3.mjs` and `verify_round3_wsl.py`, from
+  `6109371`) are the one exception to "no Python in the tree" above. They are evidence, run by hand against a built
+  engine. Nothing in the build or `make test` runs them.
+- **Not checked by this record:** none of the four commits was built or run in the cloud box, which has no CUDA
+  compiler. `make test` passes on `6109371`.
+
+### Pro-Strata's own version number, 0.1.0 (2 December 2026)
+
+`CMakeLists.txt` line 11 now reads `project(strata VERSION 0.1.0 ...)`, for Pro-Strata's first release, v0.1.0. It
+read 0.1.45, the PolyStrata engine version this fork started from, so every program printed upstream's number. The
+value becomes `STRATA_VERSION`: what `strata --version` and `strata-dsv41 --version` print, and the `engine=` field of
+`strata-poly`'s and `strata`'s start lines.
+
+- **Saved conversations.** The version is part of a saved conversation's fingerprint (`session_config_fingerprint` in
+  `src/core/conversation_file.cpp`; `slot_identity` in `src/dsv41/ds4_model.cu`). A file saved by a 0.1.45 build is
+  refused by a 0.1.0 build with "saved with another engine configuration (config fingerprint differs)", and the engine
+  keeps serving. That is the same rule as at every upstream version change.
+- **Version numbers elsewhere.** The 0.1.4 to 0.1.45 in code comments and in `docs/` are upstream's releases, where a
+  default or a measurement changed. They stay as written, so from here on an 0.1.x number in the tree means
+  upstream's release unless it says Pro-Strata.
+
 ## UnbiasedStrata
 
 ## Sources

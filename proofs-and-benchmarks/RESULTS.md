@@ -4,6 +4,10 @@
 **Date**: 2026-11-24  
 **License / Stack**: MIT, pure C++/CUDA/HIP only (zero Python committed to repo, zero external runtime dependencies, zero network at build or runtime)
 
+> **Files not in the repository.** 72 of the files this page names are not in the repository: the PNG graphs 01 to 14
+> and 16, all 19 `.log` files, and 38 JSON files under `raw/` and `../opt-bench/results/`. Their names are kept as plain
+> text, with the log line numbers the old links pointed to. Only files that exist are linked.
+
 ---
 
 ## Executive Summary
@@ -42,11 +46,11 @@ A single unified engine binary (**`strata-poly`** behind **`unbiased-strata`**) 
 ## 1. Benchmark Graphs
 
 All 5 high-DPI PNG graphs are saved in [graphs/](graphs/):
-1. [01_qfn_head_to_head.png](graphs/01_qfn_head_to_head.png) — Unified `strata-poly` vs Legacy `strata` on Qwen3.8-Flash-Next (Decode + Prefill)
-2. [02_primo_prefill_matrix.png](graphs/02_primo_prefill_matrix.png) — Original `primo` Round-Major Prefill Speedups (`PRIMO=0 → 1`) & 4–20 GB VRAM Scaling
-3. [03_cache_bias_accuracy_speed.png](graphs/03_cache_bias_accuracy_speed.png) — `--cache-bias` 50-Question Exact-Answer Accuracy vs Decode Throughput
-4. [04_kv_quant_parity_speed.png](graphs/04_kv_quant_parity_speed.png) — KV Cache Quantization Footprint vs Throughput & Parity
-5. [05_cross_platform_verification.png](graphs/05_cross_platform_verification.png) — Four-Platform Cross-Architecture Verification & Throughput Matrix
+1. `01_qfn_head_to_head.png` — Unified `strata-poly` vs Legacy `strata` on Qwen3.8-Flash-Next (Decode + Prefill)
+2. `02_primo_prefill_matrix.png` — Original `primo` Round-Major Prefill Speedups (`PRIMO=0 → 1`) & 4–20 GB VRAM Scaling
+3. `03_cache_bias_accuracy_speed.png` — `--cache-bias` 50-Question Exact-Answer Accuracy vs Decode Throughput
+4. `04_kv_quant_parity_speed.png` — KV Cache Quantization Footprint vs Throughput & Parity
+5. `05_cross_platform_verification.png` — Four-Platform Cross-Architecture Verification & Throughput Matrix
 
 ---
 
@@ -67,13 +71,13 @@ Every test binary compiled and passed **100%** across all four physical/virtual 
 | `request_start_test` (streaming start order) | **30/30 PASS** | **30/30 PASS** | **30/30 PASS** | **30/30 PASS** |
 | `os_rules_test` (Windows/Linux OS rules) | — | **73/73 PASS** | — | — |
 | **PROMPIT `--help` + `--plan` + HTTP 503→200** | **PASS** | **PASS** (`--plan` all 4 models) | **PASS** (`--plan` all 4 models) | **PASS** (`--plan` VM models) |
-| **Evidence Log** | [wsl-opt5.log](raw/wsl-opt5.log) / [wsl-single-engine-contract.log](raw/wsl-single-engine-contract.log) | [win-final.log](raw/win-final.log) | [deck-final.log](raw/deck-final.log) / [deck-final-v2.log](raw/deck-final-v2.log) | [vm-final.log](raw/vm-final.log) |
+| **Evidence Log** | `wsl-opt5.log` / `wsl-single-engine-contract.log` | `win-final.log` | `deck-final.log` / `deck-final-v2.log` | `vm-final.log` |
 
 ---
 
 ## 3. Break-the-Fix Proofs (Falsifiability Verification)
 
-Verified on RTX 3080 WSL in [wsl-btf-and-kv.log](raw/wsl-btf-and-kv.log):
+Verified on RTX 3080 WSL in `wsl-btf-and-kv.log`:
 - **Proof A (`src/primo/primo_kernels.cu` — `moe_round_accum`)**:
   - Injected defect (`row_w[k] * 0.5f`) → `primo_kernels_test` **FAILED** (`35/38`, exit `1`, `max_err = 2.176e+00`).
   - Restored byte-identical (`BTF_PRIMO_SHA_MATCH=EXACT`) → `primo_kernels_test` **PASSED** (`38/38`, exit `0`).
@@ -89,20 +93,20 @@ Verified on RTX 3080 WSL in [wsl-btf-and-kv.log](raw/wsl-btf-and-kv.log):
 
 | Proof Case | Platform | Exact Result | Log |
 |---|---|---|---|
-| **QFN GPU-Resident Q2_0 MTP** (`--window 1` vs `--window 4` Q2_0 MTP, `20/31` acc) | WSL RTX 3080 | **EXACT 32/32 MATCH** | [wsl-qfn-opt4.log](raw/wsl-qfn-opt4.log#L93-L99) |
-| **Gemma 4 26B-A4B @ 4 GB (`--kv int8`, UNFROZEN `twin_cover` eviction)** (`PRIMO=0` vs `1`) | WSL RTX 3080 | **EXACT 16/16 MATCH** | [wsl-qfn-opt4.log](raw/wsl-qfn-opt4.log#L102-L107) |
-| **Gemma 4 26B-A4B @ 4 GB (`--kv int8`, FROZEN)** (`PRIMO=0` vs `1`) | WSL / Native Win RTX 3080 | **EXACT 16/16 MATCH** | [wsl-qfn-opt4.log](raw/wsl-qfn-opt4.log#L108-L113) / [win-final.log](raw/win-final.log#L301-L306) |
-| **Qwen3.6-35B-A3B @ 4 GB (`--kv q8_0`, 4.3K & 4,098-tok tail-call)** (`PRIMO=0` vs `1`) | WSL / Native Win / Deck | **EXACT 32/32 / 16/16 MATCH** | [wsl-primo-prefill.log](raw/wsl-primo-prefill.log#L76-L87) / [win-final.log](raw/win-final.log#L293-L300) / [deck-final.log](raw/deck-final.log#L125-L135) |
-| **Inkling 2 Mini Primo Prefill** (`PRIMO=0` vs `1`) | WSL / Win / Deck / VM GTX 1650 | **EXACT 24/24 / 16/16 MATCH** | [wsl-primo-prefill.log](raw/wsl-primo-prefill.log#L101-L112) / [win-final.log](raw/win-final.log#L307-L317) / [deck-final.log](raw/deck-final.log#L147-L157) / [vm-final.log](raw/vm-final.log) |
-| **Inkling 2 Mini + DSpark Speculative Drafting** (`--no-gpu-experts`, `26/27` acc = 96.3%) | Native Win RTX 3080 & WSL | **EXACT 32/32 & 48/48 MATCH** | [win-final.log](raw/win-final.log#L319-L330) / [wsl-inkling2-dspark.log](raw/wsl-inkling2-dspark.log#L16-L74) |
-| **Qwen3.6-35B-A3B KV Quantization** (`q8_0`, `k8v4`, `q4_0` vs `fp16`, 2,023-tok prompt) | WSL RTX 3080 | **EXACT 64/64 MATCH (ALL 3!)** | [wsl-qfn-opt4.log](raw/wsl-qfn-opt4.log#L115-L133) |
-| **Steam Deck QFN 4K (`PRIMO=0` vs `1`, `--kv int8`)** | Steam Deck `gfx1033` | **EXACT 16/16 MATCH** (bit-exact top-3 probs) | [deck-final-v2.log](raw/deck-final-v2.log#L83-L94) |
+| **QFN GPU-Resident Q2_0 MTP** (`--window 1` vs `--window 4` Q2_0 MTP, `20/31` acc) | WSL RTX 3080 | **EXACT 32/32 MATCH** | `wsl-qfn-opt4.log` lines 93-99 |
+| **Gemma 4 26B-A4B @ 4 GB (`--kv int8`, UNFROZEN `twin_cover` eviction)** (`PRIMO=0` vs `1`) | WSL RTX 3080 | **EXACT 16/16 MATCH** | `wsl-qfn-opt4.log` lines 102-107 |
+| **Gemma 4 26B-A4B @ 4 GB (`--kv int8`, FROZEN)** (`PRIMO=0` vs `1`) | WSL / Native Win RTX 3080 | **EXACT 16/16 MATCH** | `wsl-qfn-opt4.log` lines 108-113 / `win-final.log` lines 301-306 |
+| **Qwen3.6-35B-A3B @ 4 GB (`--kv q8_0`, 4.3K & 4,098-tok tail-call)** (`PRIMO=0` vs `1`) | WSL / Native Win / Deck | **EXACT 32/32 / 16/16 MATCH** | `wsl-primo-prefill.log` lines 76-87 / `win-final.log` lines 293-300 / `deck-final.log` lines 125-135 |
+| **Inkling 2 Mini Primo Prefill** (`PRIMO=0` vs `1`) | WSL / Win / Deck / VM GTX 1650 | **EXACT 24/24 / 16/16 MATCH** | `wsl-primo-prefill.log` lines 101-112 / `win-final.log` lines 307-317 / `deck-final.log` lines 147-157 / `vm-final.log` |
+| **Inkling 2 Mini + DSpark Speculative Drafting** (`--no-gpu-experts`, `26/27` acc = 96.3%) | Native Win RTX 3080 & WSL | **EXACT 32/32 & 48/48 MATCH** | `win-final.log` lines 319-330 / `wsl-inkling2-dspark.log` lines 16-74 |
+| **Qwen3.6-35B-A3B KV Quantization** (`q8_0`, `k8v4`, `q4_0` vs `fp16`, 2,023-tok prompt) | WSL RTX 3080 | **EXACT 64/64 MATCH (ALL 3!)** | `wsl-qfn-opt4.log` lines 115-133 |
+| **Steam Deck QFN 4K (`PRIMO=0` vs `1`, `--kv int8`)** | Steam Deck `gfx1033` | **EXACT 16/16 MATCH** (bit-exact top-3 probs) | `deck-final-v2.log` lines 83-94 |
 
 *(Note on Steam Deck Gemma 4 4,096-tok `--kv int8`: tokens 1–7 matched 100% identically (`p > 0.93`); token 8 flipped a 3-way near-tie `822: 0.394 vs 506: 0.309` → `506: 0.386 vs 822: 0.351` because `Gemma4::twin_cover()` KV expansion timing shifted 1% of experts between cached-MMQ and staged-MMQ, confirmed by `34.0%` vs `35.0%` VRAM hit rate.)*
 
 ### 4.2 50-Question Exact-Answer Quality vs Speed Proof (`--cache-bias`)
 
-Measured end-to-end via `unbiased-strata` HTTP `/v1/chat/completions` (`temperature=0`, 8 deterministic categories) on RTX 3080 20 GB WSL ([wsl-accuracy-50q.log](raw/wsl-accuracy-50q.log)):
+Measured end-to-end via `unbiased-strata` HTTP `/v1/chat/completions` (`temperature=0`, 8 deterministic categories) on RTX 3080 20 GB WSL (`wsl-accuracy-50q.log`):
 
 | Model | `--cache-bias 0` | `--cache-bias 1.0` (Recommended) | `--cache-bias 1.5` | Quality Verdict |
 |---|---|---|---|---|
@@ -153,16 +157,16 @@ Measured end-to-end via `unbiased-strata` HTTP `/v1/chat/completions` (`temperat
 
 ## Raw Log Index
 
-- [win-final.log](raw/win-final.log) — Native Windows MSVC + CUDA 12.9 RTX 3080 full build, 10/10 tests, QFN/Q36/Gemma4/Inkling2+DSpark benchmarks & parity
-- [wsl-opt5.log](raw/wsl-opt5.log) — WSL RTX 3080 0-warning build, 9/9 tests, Opt 5 default-RAM QFN decode & 4K prefill
-- [wsl-qfn-opt4.log](raw/wsl-qfn-opt4.log) — WSL RTX 3080 Opt 2–4 QFN head-to-head, Q2_0 MTP parity, Gemma 4 unfrozen/frozen parity, Q36 & Gemma 4 KV matrix
-- [wsl-qfn-legacy.log](raw/wsl-qfn-legacy.log) — Legacy `strata` QFN baseline on RTX 3080 WSL
-- [wsl-btf-and-kv.log](raw/wsl-btf-and-kv.log) — Break-the-Fix proofs (`primo_kernels.cu` + `profile.hpp`) & QFN KV quantization parity + 32K decode matrix
-- [wsl-accuracy-50q.log](raw/wsl-accuracy-50q.log) — 50-question exact-answer accuracy & speed curves (`--cache-bias` 0 / 1.0 / 1.5)
-- [wsl-primo-prefill.log](raw/wsl-primo-prefill.log) — WSL Primo 3-round interleaved prefill A/B + 4–20 GB VRAM tier scaling matrix
-- [wsl-single-engine-contract.log](raw/wsl-single-engine-contract.log) — PROMPIT contract (`--help`, `--plan`, HTTP 503→200 `/health` + `/v1/chat/completions` with zero sibling `strata`)
-- [deck-final.log](raw/deck-final.log) & [deck-final-v2.log](raw/deck-final-v2.log) — Steam Deck ROCm/HIP (`gfx1033`) 9/9 tests, 4K Primo A/B, `--cache-bias` & QFN MTP
-- [vm-final.log](raw/vm-final.log) — Ubuntu VM GTX 1650 (`sm_75`, 4 GB VRAM) 9/9 tests, Inkling 2 Primo A/B & `--cache-bias`
+- `win-final.log` — Native Windows MSVC + CUDA 12.9 RTX 3080 full build, 10/10 tests, QFN/Q36/Gemma4/Inkling2+DSpark benchmarks & parity
+- `wsl-opt5.log` — WSL RTX 3080 0-warning build, 9/9 tests, Opt 5 default-RAM QFN decode & 4K prefill
+- `wsl-qfn-opt4.log` — WSL RTX 3080 Opt 2–4 QFN head-to-head, Q2_0 MTP parity, Gemma 4 unfrozen/frozen parity, Q36 & Gemma 4 KV matrix
+- `wsl-qfn-legacy.log` — Legacy `strata` QFN baseline on RTX 3080 WSL
+- `wsl-btf-and-kv.log` — Break-the-Fix proofs (`primo_kernels.cu` + `profile.hpp`) & QFN KV quantization parity + 32K decode matrix
+- `wsl-accuracy-50q.log` — 50-question exact-answer accuracy & speed curves (`--cache-bias` 0 / 1.0 / 1.5)
+- `wsl-primo-prefill.log` — WSL Primo 3-round interleaved prefill A/B + 4–20 GB VRAM tier scaling matrix
+- `wsl-single-engine-contract.log` — PROMPIT contract (`--help`, `--plan`, HTTP 503→200 `/health` + `/v1/chat/completions` with zero sibling `strata`)
+- `deck-final.log` & `deck-final-v2.log` — Steam Deck ROCm/HIP (`gfx1033`) 9/9 tests, 4K Primo A/B, `--cache-bias` & QFN MTP
+- `vm-final.log` — Ubuntu VM GTX 1650 (`sm_75`, 4 GB VRAM) 9/9 tests, Inkling 2 Primo A/B & `--cache-bias`
 
 
 ---
@@ -181,11 +185,11 @@ Measured end-to-end via `unbiased-strata` HTTP `/v1/chat/completions` (`temperat
 ## 7. Speed Campaign Benchmark Graphs
 
 Five new high-DPI (3200×1800) PNG graphs in [graphs/](graphs/):
-6. [06_pc_rtx3080_20gb.png](graphs/06_pc_rtx3080_20gb.png) — RTX 3080 20 GB Live PROMPIT Prefill & Decode (Baseline vs Optimized across all 5 models)
-7. [07_vram_tier_scaling.png](graphs/07_vram_tier_scaling.png) — Partial-VRAM Scaling Sweep (20 / 16 / 12 / 8 GB — 100% wins, zero regressions)
-8. [08_cross_machine_speedups.png](graphs/08_cross_machine_speedups.png) — Three-Machine Cross-Platform Speedups (PC RTX 3080 · Steam Deck `gfx1033` · Ubuntu VM GTX 1650 `sm_75`)
-9. [09_qfn_vs_inkling_analysis.png](graphs/09_qfn_vs_inkling_analysis.png) — Root-Cause Analysis: Why 80 GB QFN Originally Beat 15–22 GB Inkling 2 Mini (and How We Closed It)
-10. [10_accuracy_parity_proofs.png](graphs/10_accuracy_parity_proofs.png) — Zero-Quality-Loss Dashboard (50Q Exact-Answer Gate, 64/64 Greedy Parity, 3-Platform Tests & Break-the-Fix)
+6. `06_pc_rtx3080_20gb.png` — RTX 3080 20 GB Live PROMPIT Prefill & Decode (Baseline vs Optimized across all 5 models)
+7. `07_vram_tier_scaling.png` — Partial-VRAM Scaling Sweep (20 / 16 / 12 / 8 GB — 100% wins, zero regressions)
+8. `08_cross_machine_speedups.png` — Three-Machine Cross-Platform Speedups (PC RTX 3080 · Steam Deck `gfx1033` · Ubuntu VM GTX 1650 `sm_75`)
+9. `09_qfn_vs_inkling_analysis.png` — Root-Cause Analysis: Why 80 GB QFN Originally Beat 15–22 GB Inkling 2 Mini (and How We Closed It)
+10. `10_accuracy_parity_proofs.png` — Zero-Quality-Loss Dashboard (50Q Exact-Answer Gate, 64/64 Greedy Parity, 3-Platform Tests & Break-the-Fix)
 
 ---
 
@@ -212,7 +216,7 @@ Five new high-DPI (3200×1800) PNG graphs in [graphs/](graphs/):
 
 ## 9. Why 80 GB QFN (`strata`) Originally Beat 15–22 GB Inkling 2 Mini (`strata-poly`) on Decode
 
-Measured directly on RTX 3080 20 GB ([pc_ctrl_confirm.json](../opt-bench/results/pc_ctrl_confirm.json), [pc_baseline.json](../opt-bench/results/pc_baseline.json), [pc_opt_final.json](../opt-bench/results/pc_opt_final.json)):
+Measured directly on RTX 3080 20 GB (`pc_ctrl_confirm.json`, `pc_baseline.json`, `pc_opt_final.json`):
 
 1. **Active Bytes per Token (Model Physics)**:
    - **QFN 80B (`IQ3_XXS`)** uses ultra-sparse ~3.2 bpw experts (~2.2 MiB/expert) + Gated Delta Net (GDN) constant-state recurrence. With `--cache-bias 1` on 20 GB VRAM, `6,218` slots hold the hot working set at **98.7–99.6% VRAM hit rate**, reading only **~1.3–1.6 GB of active weights/token**.
@@ -269,24 +273,24 @@ Measured directly on RTX 3080 20 GB ([pc_ctrl_confirm.json](../opt-bench/results
 
 ## 11. Speed Campaign Quality, Parity & Falsifiability Proofs
 
-- **50-Question Exact-Answer Accuracy Gate** ([pc-50q-accuracy.log](raw/pc-50q-accuracy.log), engine SHA `9145806dfd02`):
+- **50-Question Exact-Answer Accuracy Gate** (`pc-50q-accuracy.log`, engine SHA `9145806dfd02`):
   - `Qwen3.6-35B-A3B`: Base **48/50** (0 empty, `157.73 tok/s`) vs Opt **48/50** (0 empty, `169.16 tok/s`, **identical 48/50 & identical 2 misses**). *(The 50Q gate caught and fixed a real `native_swiglu_quantize_q8_1` `ncols <= 8` bug on 27–32 token prompts, now permanently covered by `swiglu31=ok` in `poly_opt_kernels_test`.)*
   - `Gemma-4-26B-A4B`: Base **50/50** (`142.78 tok/s`) vs Opt **50/50** (`145.05 tok/s`) vs Opt @ 12 GB `--cache-bias 1` **50/50** (`142.13 tok/s` — zero accuracy loss!).
   - `Inkling-2-Mini Q4_K_XL`: Base **25/50** (`53.73 tok/s`) vs Opt **25/50** (`64.44 tok/s`, **+19.9%**, identical category breakdown `12/12, 6/6, 6/6, 1/4`).
-- **Greedy Token Parity** ([pc-parity-proof.log](raw/pc-parity-proof.log)):
+- **Greedy Token Parity** (`pc-parity-proof.log`):
   - `Qwen3.6` (`window=1` & `MTP`): **64/64 EXACT** (`101.6→132.6` +30.6%, `114.4→161.7` +41.3%).
   - `Gemma 4` (`window=1` & `MTP`): **64/64 EXACT** (`98.3→118.8` +20.9%, `137.1→158.5` +15.6%).
-- **Unit Tests & Break-the-Fix Proofs** ([opt-btf-win.log](raw/opt-btf-win.log), [vm-opt-final.log](raw/vm-opt-final.log)):
+- **Unit Tests & Break-the-Fix Proofs** (`opt-btf-win.log`, `vm-opt-final.log`):
   - `poly_opt_kernels_test` **ALL PASSED** on PC RTX 3080 (`sm_86`), Steam Deck (`gfx1033`), and Ubuntu VM GTX 1650 (`sm_75`).
   - All 6 Windows unit suites + all 7 Ubuntu VM unit suites (`arch_defaults_test`, `poly_kv_rules_test` 123/123, `poly_phase1_test` 13/13, `poly_tight_test` 42/42, `route_test` 280–281/280–281, `poly_opt_kernels_test`, `primo_kernels_test` 38/38) **100% PASS**.
   - 3 simultaneous Break-the-Fix mutations (`inkling2_kernels.cu` SWA ring mod-0, `expert_source.cpp` Windows commit clamp, `cpu_experts.cpp` AVX2 `dot_bf16_x4`) all caught (`EXIT=1`), restored byte-identically, and re-verified (`EXIT=0`).
 
 ### Speed Campaign Raw Data & Logs
-- [pc-50q-accuracy.log](raw/pc-50q-accuracy.log) — 7-arm 50-question exact-answer accuracy gate
-- [pc-parity-proof.log](raw/pc-parity-proof.log) — PC greedy token parity & kernel unit test proof
-- [opt-btf-win.log](raw/opt-btf-win.log) — Windows 10-suite unit tests & 3-mutation Break-the-Fix proof
-- [vm-opt-final.log](raw/vm-opt-final.log) — Ubuntu VM GTX 1650 (`sm_75`) 7-suite unit tests & Inkling 2 Mini benchmarks
-- Benchmark JSONs: [pc_ctrl_confirm.json](../opt-bench/results/pc_ctrl_confirm.json), [pc_baseline.json](../opt-bench/results/pc_baseline.json), [pc_opt_final.json](../opt-bench/results/pc_opt_final.json), [vram_16gb_opt.json](../opt-bench/results/vram_16gb_opt.json), [vram_12gb_opt.json](../opt-bench/results/vram_12gb_opt.json), [vram_8gb_opt.json](../opt-bench/results/vram_8gb_opt.json), [deck_baseline.json](../opt-bench/results/deck_baseline.json), [deck_opt_final.json](../opt-bench/results/deck_opt_final.json), [deck_opt_g4cb.json](../opt-bench/results/deck_opt_g4cb.json), [vm_baseline.json](../opt-bench/results/vm_baseline.json), [vm_opt_final.json](../opt-bench/results/vm_opt_final.json)
+- `pc-50q-accuracy.log` — 7-arm 50-question exact-answer accuracy gate
+- `pc-parity-proof.log` — PC greedy token parity & kernel unit test proof
+- `opt-btf-win.log` — Windows 10-suite unit tests & 3-mutation Break-the-Fix proof
+- `vm-opt-final.log` — Ubuntu VM GTX 1650 (`sm_75`) 7-suite unit tests & Inkling 2 Mini benchmarks
+- Benchmark JSONs: `pc_ctrl_confirm.json`, `pc_baseline.json`, `pc_opt_final.json`, `vram_16gb_opt.json`, `vram_12gb_opt.json`, `vram_8gb_opt.json`, `deck_baseline.json`, `deck_opt_final.json`, `deck_opt_g4cb.json`, `vm_baseline.json`, `vm_opt_final.json`
 
 
 ---
@@ -316,10 +320,10 @@ Measured directly on RTX 3080 20 GB ([pc_ctrl_confirm.json](../opt-bench/results
 ## 13. Prefill 2K / 1K Benchmark Graphs
 
 All 4 new high-DPI (`3200×1800`) PNG graphs are saved in [graphs/](graphs/) alongside graphs `01_`–`10_`:
-11. [11_qfn_prefill_2k_scaling.png](graphs/11_qfn_prefill_2k_scaling.png) — Qwen3.8-Flash-Next 80B Prefill Scaling (`2ae24da` → Pre-1k Verified → Final 2 GiB Arm → Final Auto 5 GiB **2,018.6 tok/s**) & Small-Prompt Latency Cut
-12. [12_inkling_prefill_1k_breakthrough.png](graphs/12_inkling_prefill_1k_breakthrough.png) — Inkling 2 Mini GSQ-RCO (`IQ3_S`, **11.5×**), `Q4_K_XL` (**+86%**), and `Q8_K_XL` (**+59–69%**) Clearing 1,000–2,289 tok/s
-13. [13_prefill_bottleneck_breakdown.png](graphs/13_prefill_bottleneck_breakdown.png) — Measured GPU Timeline & Wall-Clock Bottleneck Anatomy (QFN 69-tok, QFN 15.5K, Inkling 5.2K)
-14. [14_prefill2k_verification_parity.png](graphs/14_prefill2k_verification_parity.png) — Zero-Quality-Loss Greedy `--bias 0` Parity, 3-Mutation Break-the-Fix Falsifiability, Qwen3.6 No-Regression & Dual-OS Test Matrix
+11. `11_qfn_prefill_2k_scaling.png` — Qwen3.8-Flash-Next 80B Prefill Scaling (`2ae24da` → Pre-1k Verified → Final 2 GiB Arm → Final Auto 5 GiB **2,018.6 tok/s**) & Small-Prompt Latency Cut
+12. `12_inkling_prefill_1k_breakthrough.png` — Inkling 2 Mini GSQ-RCO (`IQ3_S`, **11.5×**), `Q4_K_XL` (**+86%**), and `Q8_K_XL` (**+59–69%**) Clearing 1,000–2,289 tok/s
+13. `13_prefill_bottleneck_breakdown.png` — Measured GPU Timeline & Wall-Clock Bottleneck Anatomy (QFN 69-tok, QFN 15.5K, Inkling 5.2K)
+14. `14_prefill2k_verification_parity.png` — Zero-Quality-Loss Greedy `--bias 0` Parity, 3-Mutation Break-the-Fix Falsifiability, Qwen3.6 No-Regression & Dual-OS Test Matrix
 
 ---
 
@@ -380,21 +384,21 @@ All 4 new high-DPI (`3200×1800`) PNG graphs are saved in [graphs/](graphs/) alo
 ## 16. Zero-Quality-Loss Verification, Break-the-Fix & Dual-OS Unit Tests
 
 - **Dual-OS Unit & GPU Kernel Suites (100% PASS)**:
-  - **Windows MSVC + CUDA 12.9 (`16/16 PASS`)** — [prefill2k_tests_win.log](raw/prefill2k_tests_win.log): `poly_opt_kernels_test` (ALL PASSED, incl. `iq1_s`, `ink_prefill_fused`), `poly_mmq_tiles_test` (`102/102`), `poly_kv_rules_test` (`123/123`), `poly_phase1_test` (`13/13`), `poly_tight_test` (`42/42`), `primo_kernels_test` (`38/38`), `route_test` (`283/283`), `arch_defaults_test` (OK), `gr_upmix_parity` (`0` failures, incl. `write_norm_inj`, `moe_combine_write_norm`, `gdn_qsa_kernels`), `gdn_rec_parity` (`0` failures, bitwise), `qsa_prompt_attn_parity` (`0` failures, IMMA `1.42×` @ 32K, `2.24e-06` vs FP64), `prefill_fused_iq_test` (PASS), `poly_kv_q4_test` (PASS), `poly_kv_q8_test` (`91,530` values), `poly_norm_q8_test` (PASS), `ple_reader_test --selftest` (OK).
-  - **WSL2 Linux GCC 15.2 + NVCC 12.4 (`7/7 PASS` + `strata` & `strata-poly` clean build)** — [prefill2k_tests_wsl.log](raw/prefill2k_tests_wsl.log): `route_test` (`282/282`), `poly_opt_kernels_test` (ALL PASSED), `poly_mmq_tiles_test` (`102/102`), `gr_upmix_parity` (`0` failures), `qsa_prompt_attn_parity` (`0` failures, IMMA `1.44×–1.68×`), `gdn_rec_parity` (`0` failures), `prefill_fused_iq_test` (PASS).
+  - **Windows MSVC + CUDA 12.9 (`16/16 PASS`)** — `prefill2k_tests_win.log`: `poly_opt_kernels_test` (ALL PASSED, incl. `iq1_s`, `ink_prefill_fused`), `poly_mmq_tiles_test` (`102/102`), `poly_kv_rules_test` (`123/123`), `poly_phase1_test` (`13/13`), `poly_tight_test` (`42/42`), `primo_kernels_test` (`38/38`), `route_test` (`283/283`), `arch_defaults_test` (OK), `gr_upmix_parity` (`0` failures, incl. `write_norm_inj`, `moe_combine_write_norm`, `gdn_qsa_kernels`), `gdn_rec_parity` (`0` failures, bitwise), `qsa_prompt_attn_parity` (`0` failures, IMMA `1.42×` @ 32K, `2.24e-06` vs FP64), `prefill_fused_iq_test` (PASS), `poly_kv_q4_test` (PASS), `poly_kv_q8_test` (`91,530` values), `poly_norm_q8_test` (PASS), `ple_reader_test --selftest` (OK).
+  - **WSL2 Linux GCC 15.2 + NVCC 12.4 (`7/7 PASS` + `strata` & `strata-poly` clean build)** — `prefill2k_tests_wsl.log`: `route_test` (`282/282`), `poly_opt_kernels_test` (ALL PASSED), `poly_mmq_tiles_test` (`102/102`), `gr_upmix_parity` (`0` failures), `qsa_prompt_attn_parity` (`0` failures, IMMA `1.44×–1.68×`), `gdn_rec_parity` (`0` failures), `prefill_fused_iq_test` (PASS).
 - **3-Mutation Break-the-Fix Falsifiability**:
   1. `src/poly/inkling2_kernels.cu` (`qkv_post_batch_kernel` SWA ring guard) → `poly_opt_kernels_test` **FAILED (`EXIT=1`)** → restored byte-identical → **PASSED (`EXIT=0`)**.
   2. `src/prefill/kernels.cu` (`gr_upmix_cuda_kernel` SMEM col index) → `gr_upmix_parity` **FAILED (`EXIT=1`)** → restored byte-identical → **PASSED (`EXIT=0`)**.
   3. `src/prefill/moe_fused_iq.cu` (hybrid `tile_filter` row bound) → `prefill_fused_iq_test` **FAILED (`EXIT=1`)** → restored byte-identical → **PASSED (`EXIT=0`)**.
 - **Greedy `--bias 0` Lossless Parity**:
-  - **Inkling GSQ-RCO** (`STRATA_PRIMO_ROUND_MAJOR=0` vs `1`, `--bias 0`): **100% character-for-character identical** across 278-tok (`706.7 → 919.5 tok/s`, **+30.1%**) and 1,655-tok (`2,132.1 → 2,226.4 tok/s`, **+4.4%**) prompts ([prefill2k_ink_gsq_parity_off.json](raw/prefill2k_ink_gsq_parity_off.json), [prefill2k_ink_gsq_parity_on.json](raw/prefill2k_ink_gsq_parity_on.json)).
-  - **QFN 80B** (`--bias 0`, all new opt flags OFF vs ON): coherent matching summaries across 76 / 667 / 5,159 / 15,668 tokens (identical lead on 5,159 tok) with **`+12.3%–21.7%`** exact-routing prefill speedup (`1,582.9 → 1,777.0 tok/s` @ 15.7K; decode `20.9–24.9 → 26.5–29.5 tok/s`) ([prefill2k_qfn_parity_off.json](raw/prefill2k_qfn_parity_off.json), [prefill2k_qfn_parity_on.json](raw/prefill2k_qfn_parity_on.json)).
-  - **Qwen3.6-35B-A3B No-Regression**: `248 tok = 606.3 tok/s`, `1,557 tok = 2,997.4 tok/s`, `4,969 tok = 3,566.9 tok/s`, decode `174.4–183.2 tok/s` ([prefill2k_q36_noreg.json](raw/prefill2k_q36_noreg.json)).
+  - **Inkling GSQ-RCO** (`STRATA_PRIMO_ROUND_MAJOR=0` vs `1`, `--bias 0`): **100% character-for-character identical** across 278-tok (`706.7 → 919.5 tok/s`, **+30.1%**) and 1,655-tok (`2,132.1 → 2,226.4 tok/s`, **+4.4%**) prompts (`prefill2k_ink_gsq_parity_off.json`, `prefill2k_ink_gsq_parity_on.json`).
+  - **QFN 80B** (`--bias 0`, all new opt flags OFF vs ON): coherent matching summaries across 76 / 667 / 5,159 / 15,668 tokens (identical lead on 5,159 tok) with **`+12.3%–21.7%`** exact-routing prefill speedup (`1,582.9 → 1,777.0 tok/s` @ 15.7K; decode `20.9–24.9 → 26.5–29.5 tok/s`) (`prefill2k_qfn_parity_off.json`, `prefill2k_qfn_parity_on.json`).
+  - **Qwen3.6-35B-A3B No-Regression**: `248 tok = 606.3 tok/s`, `1,557 tok = 2,997.4 tok/s`, `4,969 tok = 3,566.9 tok/s`, decode `174.4–183.2 tok/s` (`prefill2k_q36_noreg.json`).
 
 ### Part III Raw Data & Evidence Logs
-- QFN 80B: [prefill2k_qfn_pf1k_base.json](raw/prefill2k_qfn_pf1k_base.json), [prefill2k_qfn_2g_final.json](raw/prefill2k_qfn_2g_final.json), [prefill2k_qfn_final.json](raw/prefill2k_qfn_final.json), [prefill2k_qfn_parity_off.json](raw/prefill2k_qfn_parity_off.json), [prefill2k_qfn_parity_on.json](raw/prefill2k_qfn_parity_on.json)
-- Inkling 2 Mini: [prefill2k_ink_gsq_base.json](raw/prefill2k_ink_gsq_base.json), [prefill2k_ink_gsq_final.json](raw/prefill2k_ink_gsq_final.json), [prefill2k_ink_gsq_parity_off.json](raw/prefill2k_ink_gsq_parity_off.json), [prefill2k_ink_gsq_parity_on.json](raw/prefill2k_ink_gsq_parity_on.json), [prefill2k_ink_q4_base.json](raw/prefill2k_ink_q4_base.json), [prefill2k_ink_q4_final.json](raw/prefill2k_ink_q4_final.json), [prefill2k_ink_q8_base.json](raw/prefill2k_ink_q8_base.json), [prefill2k_ink_q8_final.json](raw/prefill2k_ink_q8_final.json), [prefill2k_ink_q8_clean_vram.json](raw/prefill2k_ink_q8_clean_vram.json)
-- No-Regression & Dual-OS Test Logs: [prefill2k_q36_noreg.json](raw/prefill2k_q36_noreg.json), [prefill2k_tests_win.log](raw/prefill2k_tests_win.log), [prefill2k_tests_wsl.log](raw/prefill2k_tests_wsl.log)
+- QFN 80B: `prefill2k_qfn_pf1k_base.json`, `prefill2k_qfn_2g_final.json`, `prefill2k_qfn_final.json`, `prefill2k_qfn_parity_off.json`, `prefill2k_qfn_parity_on.json`
+- Inkling 2 Mini: `prefill2k_ink_gsq_base.json`, `prefill2k_ink_gsq_final.json`, `prefill2k_ink_gsq_parity_off.json`, `prefill2k_ink_gsq_parity_on.json`, `prefill2k_ink_q4_base.json`, `prefill2k_ink_q4_final.json`, `prefill2k_ink_q8_base.json`, `prefill2k_ink_q8_final.json`, `prefill2k_ink_q8_clean_vram.json`
+- No-Regression & Dual-OS Test Logs: `prefill2k_q36_noreg.json`, `prefill2k_tests_win.log`, `prefill2k_tests_wsl.log`
 
 
 ---
@@ -422,8 +426,8 @@ Built natively inside the Steam Deck `localhost/strata-tools:1` ROCm 10.2 contai
 *\*Note on QFN reserve: During this session, SteamOS desktop held `399 MiB` idle GTT (`+265 MiB` vs Nov 27's `~130 MiB`), shifting every model's GTT up by `+253–277 MiB`. QFN ran with `--vram-reserve-mib 1500` (`469` slots vs `629` at `1200`) to stay safely under `watch.sh`'s `7,400 MiB` cutoff (`7,194 MiB` peak); even with 25% fewer VRAM slots, 933-tok prefill beat `2ae24da` (`25.3 vs 24.8 tok/s`).*
 
 ### 17.3 Steam Deck `gfx1033` HIP Test Log & Raw JSONs
-- **5/5 Steam Deck HIP Unit & GPU Kernel Suites PASS** ([deck_tests.log](raw/deck_tests.log)): `route_test` (`282/282`), `poly_opt_kernels_test` (ALL PASSED incl. `iq1_s` & `ink_prefill_fused` on `gfx1033`), `poly_mmq_tiles_test` (`102/102`), `primo_kernels_test` (`38/38`), `ple_reader_test --selftest` (OK).
-- Raw Deck JSONs: [deck_pf2k_final.json](raw/deck_pf2k_final.json), [deck_pf2k_g4cb.json](raw/deck_pf2k_g4cb.json), [deck_pf2k_qfn.json](raw/deck_pf2k_qfn.json).
+- **5/5 Steam Deck HIP Unit & GPU Kernel Suites PASS** (`deck_tests.log`): `route_test` (`282/282`), `poly_opt_kernels_test` (ALL PASSED incl. `iq1_s` & `ink_prefill_fused` on `gfx1033`), `poly_mmq_tiles_test` (`102/102`), `primo_kernels_test` (`38/38`), `ple_reader_test --selftest` (OK).
+- Raw Deck JSONs: `deck_pf2k_final.json`, `deck_pf2k_g4cb.json`, `deck_pf2k_qfn.json`.
 
 
 ---
@@ -432,7 +436,7 @@ Built natively inside the Steam Deck `localhost/strata-tools:1` ROCm 10.2 contai
 
 Live multi-turn PROMPIT workflow testing (`unbiased-strata` + `mmproj` + MTP/DSpark, 32K ctx, `--kv q8_0`, 128 gen, RTX 3080 20 GB Windows) comparing QFN 80B against Inkling 2 Mini uncovered two Windows-specific `strata.exe` regressions and confirmed the 80B SSD-streaming scaling physics:
 
-- **Graph 16**: [16_qfn_workflow_and_wddm_fix.png](graphs/16_qfn_workflow_and_wddm_fix.png)
+- **Graph 16**: `16_qfn_workflow_and_wddm_fix.png`
 
 ### 18.1 Two Windows-Only Engine Fixes (Zero Linux/Steam Deck Code Changes, Zero Quality Loss)
 1. **Windows WDDM CUDA Auto-Reserve (`src/program/generate.cpp:5848-5865`)**: `#1376`'s WDDM auto-reserve guarded Windows HIP only, leaving Windows CUDA at `700 MiB` before post-cache allocations (`Prefill`, `Verifier`, `Drafter bind`, CUDA graphs). On a 20 GB RTX 3080 sharing the desktop with PROMPIT, free VRAM dropped to `329–498 MiB`, triggering WDDM VRAM-to-RAM paging stalls (catching a live regression down to `41.1 s` prefill and `3.8–8.3 tok/s` decode on the prior baseline build). Raising the Windows CUDA auto-reserve to **`1,024 MiB`** on `>= 15 GiB` GPUs (`STRATA_WDDM_CUDA_RESERVE_MIB` / `--vram-reserve-mib` override) restores **`862–869 MiB`** free VRAM after load and eliminates WDDM paging.
@@ -448,8 +452,8 @@ Live multi-turn PROMPIT workflow testing (`unbiased-strata` + `mmproj` + MTP/DSp
 | **T4 Cold (4.6K)** | `6.98 s` (`657`) \| `82.4 t/s` | **`7.13 s`** (`643`) \| **`78.0 t/s`** | `7.17 s` (`638`) \| `63.2 t/s` | `3.44 s` (`1,372`) \| `45.7 t/s` | `3.21 s` (`1,472`) \| `36.4 t/s` |
 | **T5 Long (13.4K–14K)** | `8.22 s` (`1,634`) \| `71.8 t/s` | **`8.34 s`** (**`1,610`**) \| **`75.4 t/s`** | `8.28 s` (`1,621`) \| `67.4 t/s` | `13.26 s` (`1,056`) \| `33.5 t/s` | `12.81 s` (`1,093`) \| `39.8 t/s` |
 
-- **Verification**: **7/7 Windows GPU & routing suites PASS** (`route_test` 283/283, `prefill_fused_iq_test`, `gr_upmix_parity`, `gdn_rec_parity`, `qsa_prompt_attn_parity`, `poly_opt_kernels_test`, `primo_kernels_test` 38/38); greedy `--cache-bias 0` parity exact on T1/T4/T5 ([qfn_wf_parity_new.json](raw/qfn_wf_parity_new.json) vs [qfn_wf_parity_legacy.json](raw/qfn_wf_parity_legacy.json)); `<baseline-bin>` synchronized byte-identically (SHA-256 verified).
-- **Raw Workflow JSONs**: [qfn_wf_primo_nov28.json](raw/qfn_wf_primo_nov28.json), [qfn_wf_prefix_b10.json](raw/qfn_wf_prefix_b10.json), [qfn_wf_legacy_io_b10.json](raw/qfn_wf_legacy_io_b10.json), [qfn_wf_postfix_b10.json](raw/qfn_wf_postfix_b10.json), [qfn_wf_postfix_b05.json](raw/qfn_wf_postfix_b05.json), [ink_q4_wf_ref.json](raw/ink_q4_wf_ref.json), [ink_gsq_wf_ref.json](raw/ink_gsq_wf_ref.json).
+- **Verification**: **7/7 Windows GPU & routing suites PASS** (`route_test` 283/283, `prefill_fused_iq_test`, `gr_upmix_parity`, `gdn_rec_parity`, `qsa_prompt_attn_parity`, `poly_opt_kernels_test`, `primo_kernels_test` 38/38); greedy `--cache-bias 0` parity exact on T1/T4/T5 (`qfn_wf_parity_new.json` vs `qfn_wf_parity_legacy.json`); `<baseline-bin>` synchronized byte-identically (SHA-256 verified).
+- **Raw Workflow JSONs**: `qfn_wf_primo_nov28.json`, `qfn_wf_prefix_b10.json`, `qfn_wf_legacy_io_b10.json`, `qfn_wf_postfix_b10.json`, `qfn_wf_postfix_b05.json`, `ink_q4_wf_ref.json`, `ink_gsq_wf_ref.json`.
 
 ---
 
