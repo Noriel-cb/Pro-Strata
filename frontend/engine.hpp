@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
@@ -76,8 +77,10 @@ struct EngineLine {
     enum Kind { NONE, TOKEN, PP, RESUME, REUSED, DONE, ERR, INFO, OTHER, EOF_ } kind = NONE;
     std::string raw;
     int32_t token = -1;
-    // PP <done> <total> [<ms> <tok/s>]
+    // PP <done> <total> [<ms> <tok/s>]: the engine's time on this prompt so far and its own speed over the tokens it
+    // read fresh; -1 when the line has no such figure (an older engine prints only the first two)
     long long pp_done = 0, pp_total = 0;
+    double pp_ms = -1, pp_tps = -1;
     // RESUME <n> / REUSED <n>
     long long n = 0;
     // DONE <generated> <prompt> <prompt_ms> <decode_ms> <finish> [<drafts_accepted> <drafts_offered> <reused> ...]
@@ -86,6 +89,18 @@ struct EngineLine {
     std::string finish;   // stop | length | cancel | nonfinite
     std::string message;  // ERR text
 };
+
+// A PP line's numbers into `out`. A 3rd or 4th number that is missing, not finite or below 0 stays -1.
+inline void parse_pp(const std::string & line, EngineLine & out) {
+    double ms = -1, tps = -1;
+    const int got = std::sscanf(line.c_str(), "PP %lld %lld %lf %lf", &out.pp_done, &out.pp_total, &ms, &tps);
+    if (got >= 3 && std::isfinite(ms) && ms >= 0) {
+        out.pp_ms = ms;
+    }
+    if (got >= 4 && std::isfinite(tps) && tps >= 0) {
+        out.pp_tps = tps;
+    }
+}
 
 class Engine {
 public:
@@ -488,7 +503,7 @@ private:
             out.finish = got >= 5 ? finish : "stop";
         } else if (line.rfind("PP ", 0) == 0) {
             out.kind = EngineLine::PP;
-            std::sscanf(line.c_str(), "PP %lld %lld", &out.pp_done, &out.pp_total);
+            parse_pp(line, out);
         } else if (line.rfind("RESUME ", 0) == 0) {
             out.kind = EngineLine::RESUME;
             out.n = std::atoll(line.c_str() + 7);

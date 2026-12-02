@@ -18,6 +18,8 @@
 //  10. the engine ends with the front end: this program, started as `engine_test --hold <fake>`, starts the fake told
 //      to outlive its stdin, and leaves without QUIT; the fake must be gone within 5 s (Linux: PR_SET_PDEATHSIG,
 //      Windows: the kill-on-close job)
+//  11. PP lines: <done> <total> alone (an older engine) leaves the time and speed unset (-1); with <ms> <tok/s> (and
+//      dsv41's 5th number) both are read; a figure that is not a finite number of 0 or more stays unset
 #include "engine.hpp"
 
 #include <cstdio>
@@ -41,6 +43,7 @@ static int failures = 0;
 
 struct Run {
     std::vector<int32_t> tokens;
+    std::vector<EngineLine> pp;   // the PP lines, in order
     EngineLine done;
     bool got_done = false, got_err = false, got_eof = false;
     std::string err;
@@ -59,6 +62,7 @@ static Run run(Engine & e, int cancel_after = -1, int timeout_ms = 5000) {
                 r.tokens.push_back(line.token);
                 if (cancel_after >= 0 && (int) r.tokens.size() == cancel_after) e.stop();
                 break;
+            case EngineLine::PP:   r.pp.push_back(line); break;
             case EngineLine::DONE: r.done = line; r.got_done = true; return r;
             case EngineLine::ERR:  r.err = line.message; r.got_err = true; return r;
             case EngineLine::EOF_: r.got_eof = true; return r;
@@ -324,6 +328,28 @@ int main(int argc, char ** argv) {
             }
         }
         h.quit();
+    }
+
+    // 11: PP lines with 2, 4 and 5 numbers, and figures that are not numbers of 0 or more, through the adapter
+    {
+        ++cases;
+        Engine e;
+        CHECK(start(e, script, {{"FAKE_PP", "PP 3 10;PP 6 10 250 40.0;PP 8 10 12.5 640.0 2;PP 9 10 nan -5"}}));
+        CHECK(e.send_request("GEN 3", {1, 2, 3}));
+        const Run r = run(e);
+        CHECK(r.got_done);
+        CHECK(r.pp.size() == 4);
+        if (r.pp.size() == 4) {
+            CHECK(r.pp[0].pp_done == 3 && r.pp[0].pp_total == 10);
+            CHECK(r.pp[0].pp_ms == -1 && r.pp[0].pp_tps == -1);    // an older engine: no time, no speed
+            CHECK(r.pp[1].pp_done == 6 && r.pp[1].pp_total == 10);
+            CHECK(r.pp[1].pp_ms == 250.0 && r.pp[1].pp_tps == 40.0);
+            CHECK(r.pp[2].pp_done == 8 && r.pp[2].pp_total == 10);
+            CHECK(r.pp[2].pp_ms == 12.5 && r.pp[2].pp_tps == 640.0);
+            CHECK(r.pp[3].pp_done == 9 && r.pp[3].pp_total == 10);
+            CHECK(r.pp[3].pp_ms == -1 && r.pp[3].pp_tps == -1);    // nan and a negative speed are not figures
+        }
+        e.quit();
     }
 
     if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }

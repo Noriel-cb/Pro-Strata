@@ -2546,6 +2546,10 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   target_compile_features(chat_inkling_test PRIVATE cxx_std_20)
   add_executable(upstream_copy_test EXCLUDE_FROM_ALL frontend/tests/upstream_copy_test.cpp)
   target_compile_features(upstream_copy_test PRIVATE cxx_std_20)
+  # print_timing()'s line while a prompt is read (frontend/prompt_timing.hpp). No model, no llama.cpp.
+  add_executable(prompt_timing_test EXCLUDE_FROM_ALL frontend/tests/prompt_timing_test.cpp)
+  target_include_directories(prompt_timing_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(prompt_timing_test PRIVATE cxx_std_20)
 
   # Windows (not built or run there yet; see UPSTREAM.md): these targets are defined outside llama.cpp's directory, so
   # they do not get its MSVC options. /utf-8 reads the sources as UTF-8, /bigobj takes llama.cpp's large server files;
@@ -2559,7 +2563,8 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
     target_compile_definitions(strata_llama_server PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
   endif()
   foreach(_t engine_test fake_engine plan_test request_start_test os_rules_test literals_test picture_cache_test
-          picture_placeholder_test route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test chat_inkling_test)
+          picture_placeholder_test route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test chat_inkling_test
+          prompt_timing_test)
     if(MSVC)
       target_compile_options(${_t} PRIVATE /utf-8)
     endif()
