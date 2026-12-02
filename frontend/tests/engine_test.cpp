@@ -330,16 +330,16 @@ int main(int argc, char ** argv) {
         h.quit();
     }
 
-    // 11: PP lines with 2, 4 and 5 numbers, and figures that are not numbers of 0 or more, through the adapter
+    // 11: PP lines with 2, 4 and 5 numbers, and figures that are not finite numbers of 0 or more, through the adapter
     {
         ++cases;
         Engine e;
-        CHECK(start(e, script, {{"FAKE_PP", "PP 3 10;PP 6 10 250 40.0;PP 8 10 12.5 640.0 2;PP 9 10 nan -5"}}));
+        CHECK(start(e, script, {{"FAKE_PP", "PP 3 10;PP 6 10 250 40.0;PP 8 10 12.5 640.0 2;PP 9 10 nan -5;PP 10 10 inf inf"}}));
         CHECK(e.send_request("GEN 3", {1, 2, 3}));
         const Run r = run(e);
         CHECK(r.got_done);
-        CHECK(r.pp.size() == 4);
-        if (r.pp.size() == 4) {
+        CHECK(r.pp.size() == 5);
+        if (r.pp.size() == 5) {
             CHECK(r.pp[0].pp_done == 3 && r.pp[0].pp_total == 10);
             CHECK(r.pp[0].pp_ms == -1 && r.pp[0].pp_tps == -1);    // an older engine: no time, no speed
             CHECK(r.pp[1].pp_done == 6 && r.pp[1].pp_total == 10);
@@ -348,6 +348,8 @@ int main(int argc, char ** argv) {
             CHECK(r.pp[2].pp_ms == 12.5 && r.pp[2].pp_tps == 640.0);
             CHECK(r.pp[3].pp_done == 9 && r.pp[3].pp_total == 10);
             CHECK(r.pp[3].pp_ms == -1 && r.pp[3].pp_tps == -1);    // nan and a negative speed are not figures
+            CHECK(r.pp[4].pp_done == 10 && r.pp[4].pp_total == 10);
+            CHECK(r.pp[4].pp_ms == -1 && r.pp[4].pp_tps == -1);    // nor is infinity (nan already fails ">= 0")
         }
         e.quit();
     }
