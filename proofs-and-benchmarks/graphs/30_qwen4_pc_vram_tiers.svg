@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="660" viewBox="0 0 1320 660">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 19.5px; font-weight: 700; fill: #f8fafc; }
+    .ptitle { font-size: 14px; font-weight: 700; fill: #e2e8f0; }
+    .meta { font-size: 11px; fill: #94a3b8; }
+    .axis { font-size: 10.5px; fill: #cbd5e1; }
+    .val { font-size: 10px; font-weight: 700; fill: #f8fafc; }
+    .ratio { font-size: 9.5px; font-weight: 700; fill: #34d399; }
+  </style>
+  <rect width="1320" height="660" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="82" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="59" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="#ecfdf5">v0.1.02</text>
+  <text x="112" y="33" class="title">PC VRAM Tier Scaling (20 / 16 / 12 / 8 GB) — Qwen4-35B (Q4 &amp; Q8) vs QFN 80B</text>
+  <text x="48" y="54" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | Windows 11 x64</text>
+  <text x="48" y="70" class="meta">Config: q8_0 KV, --cache-bias 1, --mmproj Vision + MTP, native fused INT8 MoE + direct_bo + 8 GiB auto RAM | Tiers via --vram-reserve-mib (0 / 5120 / 8896 / 12588 MiB)</text>
+  <rect x="48" y="84" width="12" height="12" rx="2" fill="#3b82f6"/>
+  <text x="65" y="94" class="axis">Qwen3.8-Flash-Next 80B UD-IQ3_XXS (QFN Baseline, Vision+MTP)</text>
+  <rect x="485" y="84" width="12" height="12" rx="2" fill="#10b981"/>
+  <text x="502" y="94" class="axis">Qwen4-35B-A3B UD-Q4_K_XL (Vision+Embedded MTP)</text>
+  <rect x="875" y="84" width="12" height="12" rx="2" fill="#8b5cf6"/>
+  <text x="892" y="94" class="axis">Qwen4-35B-A3B UD-Q8_K_XL (Vision+Embedded MTP)</text>
+  <text x="62" y="124" class="ptitle">A. End-to-End Prefill Throughput (tok/s)</text>
+  <line x1="62" y1="558.0" x2="636" y2="558.0" stroke="#1e293b"/>
+  <text x="54" y="562.0" text-anchor="end" class="axis">0</text>
+  <line x1="62" y1="499.4" x2="636" y2="499.4" stroke="#1e293b"/>
+  <text x="54" y="503.4" text-anchor="end" class="axis">600</text>
+  <line x1="62" y1="440.9" x2="636" y2="440.9" stroke="#1e293b"/>
+  <text x="54" y="444.9" text-anchor="end" class="axis">1200</text>
+  <line x1="62" y1="382.3" x2="636" y2="382.3" stroke="#1e293b"/>
+  <text x="54" y="386.3" text-anchor="end" class="axis">1800</text>
+  <line x1="62" y1="323.7" x2="636" y2="323.7" stroke="#1e293b"/>
+  <text x="54" y="327.7" text-anchor="end" class="axis">2400</text>
+  <line x1="62" y1="265.1" x2="636" y2="265.1" stroke="#1e293b"/>
+  <text x="54" y="269.1" text-anchor="end" class="axis">3000</text>
+  <line x1="62" y1="206.6" x2="636" y2="206.6" stroke="#1e293b"/>
+  <text x="54" y="210.6" text-anchor="end" class="axis">3600</text>
+  <line x1="62" y1="148.0" x2="636" y2="148.0" stroke="#1e293b"/>
+  <text x="54" y="152.0" text-anchor="end" class="axis">4200</text>
+  <rect x="74.8" y="339.7" width="34.0" height="218.3" rx="3" fill="#3b82f6"/>
+  <text x="91.8" y="334.7" text-anchor="middle" class="val">2237</text>
+  <rect x="116.8" y="197.6" width="34.0" height="360.4" rx="3" fill="#10b981"/>
+  <text x="133.8" y="192.6" text-anchor="middle" class="val">3691</text>
+  <text x="133.8" y="180.6" text-anchor="middle" class="ratio">1.7x</text>
+  <rect x="158.8" y="262.6" width="34.0" height="295.4" rx="3" fill="#8b5cf6"/>
+  <text x="175.8" y="257.6" text-anchor="middle" class="val">3026</text>
+  <text x="175.8" y="245.6" text-anchor="middle" class="ratio">1.4x</text>
+  <text x="133.8" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">20 GB</text>
+  <text x="133.8" y="593" text-anchor="middle" class="meta">32K (28-31K)</text>
+  <rect x="218.2" y="348.8" width="34.0" height="209.2" rx="3" fill="#3b82f6"/>
+  <text x="235.2" y="343.8" text-anchor="middle" class="val">2143</text>
+  <rect x="260.2" y="229.0" width="34.0" height="329.0" rx="3" fill="#10b981"/>
+  <text x="277.2" y="224.0" text-anchor="middle" class="val">3371</text>
+  <text x="277.2" y="212.0" text-anchor="middle" class="ratio">1.6x</text>
+  <rect x="302.2" y="263.2" width="34.0" height="294.8" rx="3" fill="#8b5cf6"/>
+  <text x="319.2" y="258.2" text-anchor="middle" class="val">3020</text>
+  <text x="319.2" y="246.2" text-anchor="middle" class="ratio">1.4x</text>
+  <text x="277.2" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">16 GB</text>
+  <text x="277.2" y="593" text-anchor="middle" class="meta">32K (28-31K)</text>
+  <rect x="361.8" y="378.8" width="34.0" height="179.2" rx="3" fill="#3b82f6"/>
+  <text x="378.8" y="373.8" text-anchor="middle" class="val">1836</text>
+  <rect x="403.8" y="329.8" width="34.0" height="228.2" rx="3" fill="#10b981"/>
+  <text x="420.8" y="324.8" text-anchor="middle" class="val">2338</text>
+  <text x="420.8" y="312.8" text-anchor="middle" class="ratio">1.3x</text>
+  <rect x="445.8" y="288.0" width="34.0" height="270.0" rx="3" fill="#8b5cf6"/>
+  <text x="462.8" y="283.0" text-anchor="middle" class="val">2766</text>
+  <text x="462.8" y="271.0" text-anchor="middle" class="ratio">1.5x</text>
+  <text x="420.8" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">12 GB</text>
+  <text x="420.8" y="593" text-anchor="middle" class="meta">32K (15-16K)</text>
+  <rect x="505.2" y="519.4" width="34.0" height="38.6" rx="3" fill="#3b82f6"/>
+  <text x="522.2" y="514.4" text-anchor="middle" class="val">396</text>
+  <rect x="547.2" y="280.7" width="34.0" height="277.3" rx="3" fill="#10b981"/>
+  <text x="564.2" y="275.7" text-anchor="middle" class="val">2841</text>
+  <text x="564.2" y="263.7" text-anchor="middle" class="ratio">7.2x</text>
+  <rect x="589.2" y="334.4" width="34.0" height="223.6" rx="3" fill="#8b5cf6"/>
+  <text x="606.2" y="329.4" text-anchor="middle" class="val">2291</text>
+  <text x="606.2" y="317.4" text-anchor="middle" class="ratio">5.8x</text>
+  <text x="564.2" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">8 GB</text>
+  <text x="564.2" y="593" text-anchor="middle" class="meta">16K (15-16K)</text>
+  <text x="708" y="124" class="ptitle">B. Decode Throughput (tok/s, --cache-bias 1 + MTP)</text>
+  <line x1="708" y1="558.0" x2="1282" y2="558.0" stroke="#1e293b"/>
+  <text x="700" y="562.0" text-anchor="end" class="axis">0</text>
+  <line x1="708" y1="489.7" x2="1282" y2="489.7" stroke="#1e293b"/>
+  <text x="700" y="493.7" text-anchor="end" class="axis">25</text>
+  <line x1="708" y1="421.3" x2="1282" y2="421.3" stroke="#1e293b"/>
+  <text x="700" y="425.3" text-anchor="end" class="axis">50</text>
+  <line x1="708" y1="353.0" x2="1282" y2="353.0" stroke="#1e293b"/>
+  <text x="700" y="357.0" text-anchor="end" class="axis">75</text>
+  <line x1="708" y1="284.7" x2="1282" y2="284.7" stroke="#1e293b"/>
+  <text x="700" y="288.7" text-anchor="end" class="axis">100</text>
+  <line x1="708" y1="216.3" x2="1282" y2="216.3" stroke="#1e293b"/>
+  <text x="700" y="220.3" text-anchor="end" class="axis">125</text>
+  <line x1="708" y1="148.0" x2="1282" y2="148.0" stroke="#1e293b"/>
+  <text x="700" y="152.0" text-anchor="end" class="axis">150</text>
+  <rect x="720.8" y="372.4" width="34.0" height="185.6" rx="3" fill="#3b82f6"/>
+  <text x="737.8" y="367.4" text-anchor="middle" class="val">67.9</text>
+  <rect x="762.8" y="205.4" width="34.0" height="352.6" rx="3" fill="#10b981"/>
+  <text x="779.8" y="200.4" text-anchor="middle" class="val">129.0</text>
+  <text x="779.8" y="188.4" text-anchor="middle" class="ratio">1.9x</text>
+  <rect x="804.8" y="343.4" width="34.0" height="214.6" rx="3" fill="#8b5cf6"/>
+  <text x="821.8" y="338.4" text-anchor="middle" class="val">78.5</text>
+  <text x="821.8" y="326.4" text-anchor="middle" class="ratio">1.2x</text>
+  <text x="779.8" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">20 GB</text>
+  <text x="779.8" y="593" text-anchor="middle" class="meta">32K (28-31K)</text>
+  <rect x="864.2" y="390.7" width="34.0" height="167.3" rx="3" fill="#3b82f6"/>
+  <text x="881.2" y="385.7" text-anchor="middle" class="val">61.2</text>
+  <rect x="906.2" y="341.0" width="34.0" height="217.0" rx="3" fill="#10b981"/>
+  <text x="923.2" y="336.0" text-anchor="middle" class="val">79.4</text>
+  <text x="923.2" y="324.0" text-anchor="middle" class="ratio">1.3x</text>
+  <rect x="948.2" y="390.7" width="34.0" height="167.3" rx="3" fill="#8b5cf6"/>
+  <text x="965.2" y="385.7" text-anchor="middle" class="val">61.2</text>
+  <text x="965.2" y="373.7" text-anchor="middle" class="ratio">1.0x</text>
+  <text x="923.2" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">16 GB</text>
+  <text x="923.2" y="593" text-anchor="middle" class="meta">32K (28-31K)</text>
+  <rect x="1007.8" y="474.1" width="34.0" height="83.9" rx="3" fill="#3b82f6"/>
+  <text x="1024.8" y="469.1" text-anchor="middle" class="val">30.7</text>
+  <rect x="1049.8" y="278.7" width="34.0" height="279.3" rx="3" fill="#10b981"/>
+  <text x="1066.8" y="273.7" text-anchor="middle" class="val">102.2</text>
+  <text x="1066.8" y="261.7" text-anchor="middle" class="ratio">3.3x</text>
+  <rect x="1091.8" y="413.1" width="34.0" height="144.9" rx="3" fill="#8b5cf6"/>
+  <text x="1108.8" y="408.1" text-anchor="middle" class="val">53.0</text>
+  <text x="1108.8" y="396.1" text-anchor="middle" class="ratio">1.7x</text>
+  <text x="1066.8" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">12 GB</text>
+  <text x="1066.8" y="593" text-anchor="middle" class="meta">32K (15-16K)</text>
+  <rect x="1151.2" y="518.1" width="34.0" height="39.9" rx="3" fill="#3b82f6"/>
+  <text x="1168.2" y="513.1" text-anchor="middle" class="val">14.6</text>
+  <rect x="1193.2" y="286.9" width="34.0" height="271.1" rx="3" fill="#10b981"/>
+  <text x="1210.2" y="281.9" text-anchor="middle" class="val">99.2</text>
+  <text x="1210.2" y="269.9" text-anchor="middle" class="ratio">6.8x</text>
+  <rect x="1235.2" y="465.9" width="34.0" height="92.1" rx="3" fill="#8b5cf6"/>
+  <text x="1252.2" y="460.9" text-anchor="middle" class="val">33.7</text>
+  <text x="1252.2" y="448.9" text-anchor="middle" class="ratio">2.3x</text>
+  <text x="1210.2" y="578" text-anchor="middle" font-size="12" font-weight="700" fill="#f8fafc">8 GB</text>
+  <text x="1210.2" y="593" text-anchor="middle" class="meta">16K (15-16K)</text>
+  <text x="48" y="634" class="meta">Both Qwen4-35B UD-Q4_K_XL and UD-Q8_K_XL beat QFN 80B across every VRAM tier. On 8 GB VRAM, UD-Q4_K_XL hits 2,841 / 99.2 tok/s (7.2x prefill / 6.8x decode vs QFN) and UD-Q8_K_XL hits 2,291 / 33.7 tok/s (5.8x / 2.3x).</text>
+</svg>

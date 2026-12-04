@@ -1,0 +1,325 @@
+﻿{
+    "date":  "2026-12-05T01:21:04+08:00",
+    "host":  "Windows 11 x64, Ryzen 7 7800X3D, 32 GB DDR5, RTX 3080 20 GB (sm_86)",
+    "llama_cpp":  "build 12973 (commit 59b716523)",
+    "q4_k_xl":  {
+                    "quant":  "Q4",
+                    "model":  "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+                    "strata":  {
+                                   "name":  "strata_Q4_fp16",
+                                   "ready":  true,
+                                   "prompts":  [
+                                                   {
+                                                       "id":  "factual",
+                                                       "finish":  "stop",
+                                                       "content":  "The capital of France is Paris.",
+                                                       "reasoning":  "The user asks a simple factual question and wants a one-sentence answer.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  35,
+                                                                       "prompt_ms":  502.977,
+                                                                       "prompt_per_token_ms":  14.370771428571429,
+                                                                       "prompt_per_second":  69.58568682066974,
+                                                                       "predicted_n":  24,
+                                                                       "predicted_ms":  323.785,
+                                                                       "predicted_per_token_ms":  14.077608695652176,
+                                                                       "predicted_per_second":  71.0347916055407,
+                                                                       "draft_n":  16,
+                                                                       "draft_n_accepted":  13
+                                                                   }
+                                                   },
+                                                   {
+                                                       "id":  "math",
+                                                       "finish":  "stop",
+                                                       "content":  "## Step 1: Multiplication — 247 × 389\n\nBreak 389 into 300 + 80 + 9:\n\n- 247 × 300 = 74,100\n- 247 × 80 = 19,760\n- 247 × 9 = 2,223\n\nAdd them:\n74,100 + 19,760 = 93,860\n93,860 + 2,223 = **96,083**\n\n## Step 2: Division — 1456 ÷ 14\n\n- 14 × 100 = 1,400 → remainder 56\n- 14 × 4 = 56 → remainder 0\n\nSo 1456 ÷ 14 = **104**\n\n## Step 3: Addition\n\n96,083 + 104 = **96,187**\n\n## Final Answer\n\n**96187**",
+                                                       "reasoning":  "We need 247 * 389 + 1456 / 14.\n\n247 * 389: 247 * 400 = 98800, minus 247*11 = 2717, so 98800 - 2717 = 96083.\n\n1456 / 14 = 104.\n\n96083 + 104 = 96187.\n\nLet me verify 247*389 directly: 247*389 = 247*(300+80+9) = 74100 + 19760 + 2223 = 96083. Yes.\n\n1456/14: 14*104 = 1456. Yes.\n\nTotal: 96187.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  51,
+                                                                       "prompt_ms":  386.643,
+                                                                       "prompt_per_token_ms":  7.581235294117646,
+                                                                       "prompt_per_second":  131.90462519688705,
+                                                                       "predicted_n":  476,
+                                                                       "predicted_ms":  3642.913,
+                                                                       "predicted_per_token_ms":  7.669290526315789,
+                                                                       "predicted_per_second":  130.39015754699605,
+                                                                       "draft_n":  359,
+                                                                       "draft_n_accepted":  289
+                                                                   }
+                                                   },
+                                                   {
+                                                       "id":  "code",
+                                                       "finish":  "length",
+                                                       "content":  "```cpp\n#include \u003cvector\u003e\n\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    int lo = 0;\n    int hi = static_cast\u003cint\u003e(a.size());   // half-open interval [lo, hi)\n\n    while (lo \u003c hi) {\n        // Overflow-safe midpoint: hi - lo is never negative and never\n        // exceeds hi, so lo + (hi - lo) / 2 cannot overflow.\n        int",
+                                                       "reasoning":  "The user wants a C++ binary search function that avoids integer overflow. The classic pitfall is `mid = (lo + hi) / 2` which can overflow when lo + hi exceeds INT_MAX. The fix is `mid = lo + (hi - lo) / 2`.\n\nLet me write a clean, correct implementation with explanation.\n\nI should use `int` indices carefully. Also consider using `size_t` vs `int`. The signature takes `const std::vector\u003cint\u003e\u0026` and returns `int`. Let me write it with int indices, using the standard half-open interval [lo, hi).\n\nLet me write:\n\n```cpp\n#include \u003cvector\u003e\n\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    int lo = 0;\n    int hi = static_cast\u003cint\u003e(a.size());  // half-open interval [lo, hi)\n\n    while (lo \u003c hi) {\n        // lo + (hi - lo) / 2 cannot overflow, since hi - lo \u003e= 0 and \u003c= hi\n        int mid = lo + (hi - lo) / 2;\n\n        if (a[mid] == target)      return mid;\n        else if (a[mid] \u003c target)  lo = mid + 1;\n        else                       hi = mid;\n    }\n    return -1;\n}\n```\n\nNote: `a.size()` could exceed INT_MAX in theory, but for practical purposes fine. Could mention that.\n\nAlso mention why `(lo + hi) / 2` overflows: if lo + hi \u003e INT_MAX, UB.\n\nMaybe also mention unsigned alternative or `std::midpoint` (C++20) which is the idiomatic overflow-safe way.\n\nLet me include a brief note about `std::midpoint` in C++20: `int mid = std::midpoint(lo, hi);`\n\nI\u0027ll keep it short as requested.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  50,
+                                                                       "prompt_ms":  302.197,
+                                                                       "prompt_per_token_ms":  6.04394,
+                                                                       "prompt_per_second":  165.45498466232291,
+                                                                       "predicted_n":  512,
+                                                                       "predicted_ms":  4044.19,
+                                                                       "predicted_per_token_ms":  7.91426614481409,
+                                                                       "predicted_per_second":  126.35410304659275,
+                                                                       "draft_n":  336,
+                                                                       "draft_n_accepted":  272
+                                                                   }
+                                                   },
+                                                   {
+                                                       "id":  "vision",
+                                                       "finish":  "stop",
+                                                       "content":  "The background of the image is a solid dark blue. There are two shapes: a red circle positioned on the left side, and a green square positioned on the right side. The exact text displayed in white at the bottom is \"STRATA 42\".",
+                                                       "reasoning":  "The user wants a description of the image\u0027s background, shapes (colors and positions), and the exact text. Let me look carefully. Background is dark blue. On the left there\u0027s a red circle. On the right there\u0027s a green square. The text at the bottom reads \"STRATA 42\" in white. I need to provide a complete, self-contained answer. Let me confirm positions: circle on left, square on right. Colors: red circle, green square. Text exact: \"STRATA 42\". I\u0027ll write the response clearly.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  347,
+                                                                       "prompt_ms":  979.081,
+                                                                       "prompt_per_token_ms":  2.8215590778097983,
+                                                                       "prompt_per_second":  354.41398617683313,
+                                                                       "predicted_n":  169,
+                                                                       "predicted_ms":  1293.517,
+                                                                       "predicted_per_token_ms":  7.699505952380953,
+                                                                       "predicted_per_second":  129.87846313577631,
+                                                                       "draft_n":  116,
+                                                                       "draft_n_accepted":  95
+                                                                   }
+                                                   }
+                                               ]
+                               },
+                    "llamacpp":  {
+                                     "name":  "llamacpp_Q4_fp16",
+                                     "ready":  true,
+                                     "prompts":  [
+                                                     {
+                                                         "id":  "factual",
+                                                         "finish":  "stop",
+                                                         "content":  "The capital of France is Paris.",
+                                                         "reasoning":  "The user asks a simple factual question and wants a one-sentence answer.",
+                                                         "timings":  {
+                                                                         "cache_n":  0,
+                                                                         "prompt_n":  35,
+                                                                         "prompt_ms":  1830.235,
+                                                                         "prompt_per_token_ms":  52.292428571428566,
+                                                                         "prompt_per_second":  19.12322734512235,
+                                                                         "predicted_n":  24,
+                                                                         "predicted_ms":  1315.465,
+                                                                         "predicted_per_token_ms":  57.19413043478261,
+                                                                         "predicted_per_second":  17.484311631248268
+                                                                     }
+                                                     },
+                                                     {
+                                                         "id":  "math",
+                                                         "finish":  "length",
+                                                         "content":  "## Step 1: Compute 247 × 389\n\nBreak it apart:\n\n$$247 \\times 389 = 247 \\times (400 - 11)$$\n\n- $247 \\times 400 = 98{,}800$\n- $247 \\times 11 = 2{,}717$\n\n$$98{,}800 - 2{,}717 = 96{,}083$$\n\n*(Check: $247 \\times 390 = 96{,}330$, then $96{,}330 - 247 = 96{,}083$ ✓)*\n\n## Step 2: Compute 1456 ÷ 14\n\n$$14 \\times 100 = 1400,\\quad 1456 - 1400 = 56,\\quad 56 \\div 14 = 4$$\n\n$$1456 \\div 14 = 104$$\n\n## Step 3: Add the results\n\n$$96{,}083 + 104 = 96{,}187$$\n\n## Final Answer\n\n$$\\boxed{9",
+                                                         "reasoning":  "We need 247 * 389 + 1456 / 14.\n\n247 * 389: 247 * 400 = 98800, minus 247*11 = 2717, so 98800 - 2717 = 96083.\n\n1456 / 14 = 104.\n\n96083 + 104 = 96187.\n\nLet me verify 247*389 directly: 247*389 = 247*(390-1) = 96330 - 247 = 96083. Yes.\n\n1456/14: 14*104 = 1456. Yes.\n\nTotal: 96187.",
+                                                         "timings":  {
+                                                                         "cache_n":  13,
+                                                                         "prompt_n":  39,
+                                                                         "prompt_ms":  2658.71,
+                                                                         "prompt_per_token_ms":  68.17205128205129,
+                                                                         "prompt_per_second":  14.668767936330026,
+                                                                         "predicted_n":  512,
+                                                                         "predicted_ms":  18524.24,
+                                                                         "predicted_per_token_ms":  36.250958904109595,
+                                                                         "predicted_per_second":  27.585477190967076
+                                                                     }
+                                                     },
+                                                     {
+                                                         "id":  "code",
+                                                         "finish":  "length",
+                                                         "content":  "```cpp\n#include \u003cvector\u003e\n\n// Assumes `a` is sorted in ascending order.\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    int lo = 0, hi = static_cast\u003cint\u003e(a.size()) - 1;\n    while (lo \u003c= hi) {\n        int mid = lo + (hi - lo) / 2;   // avoids overflow vs (lo + hi) / 2\n        if (a[mid] == target) return mid;\n        if (a[mid] \u003c target) lo = mid + 1;\n        else                 hi = mid - 1;\n    }\n    return -1;\n}\n```\n\n**Notes**\n\n- Runs in O(log n) time, O(1) space.\n- If the array contains duplicates, this returns *some* matching index, not necessarily the first. For the first occurrence, use a lower-bound style loop:\n\n```cpp\nint bin_search_first(const std::vector\u003cint\u003e\u0026 a, int target) {\n    int lo = 0, hi = static_cast\u003cint\u003e(a.size());   // half-open [lo, hi)\n    while (lo \u003c hi) {\n        int mid = lo + (hi - lo) / 2;\n        if (a[mid] \u003c target) lo = mid + 1;\n        else                 hi = mid;\n    }\n    return (lo \u003c static_cast\u003cint\u003e(a.size()) \u0026\u0026 a[lo] ==",
+                                                         "reasoning":  "The user wants a short C++ function for binary search. Let me write it cleanly.\n\nI should provide the function, maybe with a brief explanation. Keep it short as requested.\n\nLet me write:\n\n```cpp\n#include \u003cvector\u003e\n\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    int lo = 0, hi = static_cast\u003cint\u003e(a.size()) - 1;\n    while (lo \u003c= hi) {\n        int mid = lo + (hi - lo) / 2;   // avoids overflow\n        if (a[mid] == target) return mid;\n        if (a[mid] \u003c target) lo = mid + 1;\n        else hi = mid - 1;\n    }\n    return -1;\n}\n```\n\nNote: requires sorted array. Mention that. Maybe mention std::binary_search alternative.\n\nKeep it concise.",
+                                                         "timings":  {
+                                                                         "cache_n":  13,
+                                                                         "prompt_n":  37,
+                                                                         "prompt_ms":  2537.734,
+                                                                         "prompt_per_token_ms":  68.5874054054054,
+                                                                         "prompt_per_second":  14.579936273856912,
+                                                                         "predicted_n":  512,
+                                                                         "predicted_ms":  20164.046,
+                                                                         "predicted_per_token_ms":  39.459972602739725,
+                                                                         "predicted_per_second":  25.342136196277274
+                                                                     }
+                                                     },
+                                                     {
+                                                         "id":  "vision",
+                                                         "finish":  "stop",
+                                                         "content":  "The background is a solid dark blue (navy). There are two shapes: a red circle positioned on the left side of the image, and a green square positioned on the right side. Centered near the bottom is white text that reads exactly: **STRATA 42**.",
+                                                         "reasoning":  "The user wants a description of the image: background color, shapes with colors and positions, and the exact text. Let me look carefully. The background is a dark blue (navy). On the left there\u0027s a red circle. On the right there\u0027s a green square. Below, centered, is white text reading \"STRATA 42\". I need to provide positions clearly. The circle is on the left side, roughly middle-left. The square is on the right side, roughly middle-right. Text is at the bottom center. I\u0027ll write a concise, complete description.",
+                                                         "timings":  {
+                                                                         "cache_n":  13,
+                                                                         "prompt_n":  333,
+                                                                         "prompt_ms":  7392.932,
+                                                                         "prompt_per_token_ms":  22.200996996996995,
+                                                                         "prompt_per_second":  45.04302217307017,
+                                                                         "predicted_n":  177,
+                                                                         "predicted_ms":  6967.992,
+                                                                         "predicted_per_token_ms":  39.590863636363636,
+                                                                         "predicted_per_second":  25.258352765043355
+                                                                     }
+                                                     }
+                                                 ]
+                                 }
+                },
+    "q8_k_xl":  {
+                    "quant":  "Q8",
+                    "model":  "Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf",
+                    "strata":  {
+                                   "name":  "strata_Q8_fp16",
+                                   "ready":  true,
+                                   "prompts":  [
+                                                   {
+                                                       "id":  "factual",
+                                                       "finish":  "stop",
+                                                       "content":  "The capital of France is Paris.",
+                                                       "reasoning":  "The user asks a simple factual question and wants a one-sentence answer.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  35,
+                                                                       "prompt_ms":  2677.36,
+                                                                       "prompt_per_token_ms":  76.49600000000001,
+                                                                       "prompt_per_second":  13.072578958376909,
+                                                                       "predicted_n":  24,
+                                                                       "predicted_ms":  1548.017,
+                                                                       "predicted_per_token_ms":  67.30508695652175,
+                                                                       "predicted_per_second":  14.857717970797477,
+                                                                       "draft_n":  14,
+                                                                       "draft_n_accepted":  13
+                                                                   }
+                                                   },
+                                                   {
+                                                       "id":  "math",
+                                                       "finish":  "stop",
+                                                       "content":  "## Step 1: Multiplication — 247 × 389\n\nBreak 389 into 390 − 1:\n\n- 247 × 390 = 247 × 39 × 10 = 9,633 × 10 = **96,330**\n- 247 × 1 = 247\n\nSo:\n$$247 \\times 389 = 96{,}330 - 247 = 96{,}083$$\n\n## Step 2: Division — 1456 ÷ 14\n\n- 14 × 100 = 1,400 → remainder 56\n- 14 × 4 = 56 → remainder 0\n\nSo:\n$$1456 \\div 14 = 104$$\n\n## Step 3: Addition\n\n$$96{,}083 + 104 = 96{,}187$$\n\n## Final Answer\n\n$$\\boxed{96187}$$",
+                                                       "reasoning":  "We need 247 * 389 + 1456 / 14.\n\n247 * 389: 247 * 400 = 98800, minus 247*11 = 2717, so 98800 - 2717 = 96083.\n\n1456 / 14 = 104.\n\n96083 + 104 = 96187.\n\nLet me verify 247*389 directly: 247*389 = 247*(390-1) = 96330 - 247 = 96083. Yes.\n\n1456/14: 14*104 = 1456. Yes.\n\nTotal: 96187.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  51,
+                                                                       "prompt_ms":  2645.797,
+                                                                       "prompt_per_token_ms":  51.87837254901961,
+                                                                       "prompt_per_second":  19.275855252689457,
+                                                                       "predicted_n":  467,
+                                                                       "predicted_ms":  13051.786,
+                                                                       "predicted_per_token_ms":  28.008124463519312,
+                                                                       "predicted_per_second":  35.70392588416635,
+                                                                       "draft_n":  329,
+                                                                       "draft_n_accepted":  281
+                                                                   }
+                                                   },
+                                                   {
+                                                       "id":  "code",
+                                                       "finish":  "length",
+                                                       "content":  "```cpp\n#include \u003cvector\u003e\n\n// Returns the index of `target` in the sorted vector `a`, or -1 if absent.\n// `a` must be sorted in non-decreasing order.\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    std::size_t lo = 0;\n    std::size_t hi = a",
+                                                       "reasoning":  "The user wants a C++ function `int bin_search(const std::vector\u003cint\u003e\u0026 a, int target)` that performs binary search without integer overflow. The key point: `mid = (lo + hi) / 2` can overflow when lo + hi exceeds INT_MAX. Use `mid = lo + (hi - lo) / 2` instead.\n\nLet me write a clean function with explanation.\n\nI\u0027ll use half-open interval [lo, hi) with size_t or int. Let\u0027s use int indices with lo = 0, hi = static_cast\u003cint\u003e(a.size()). Careful: a.size() could exceed INT_MAX theoretically, but practically fine. Could use ptrdiff_t or size_t. Let me mention it.\n\nLet me write:\n\n```cpp\n#include \u003cvector\u003e\n\n// Returns the index of `target` in the sorted vector `a`, or -1 if not found.\n// Assumes `a` is sorted in non-decreasing order.\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    std::size_t lo = 0;\n    std::size_t hi = a.size();          // half-open range [lo, hi)\n\n    while (lo \u003c hi) {\n        // lo + (hi - lo) / 2 cannot overflow, unlike (lo + hi) / 2\n        std::size_t mid = lo + (hi - lo) / 2;\n\n        if (a[mid] == target) return static_cast\u003cint\u003e(mid);\n        else if (a[mid] \u003c target) lo = mid + 1;\n        else hi = mid;\n    }\n    return -1;\n}\n```\n\nUsing size_t avoids signed overflow entirely and avoids the size \u003e INT_MAX issue. But returning int means index must fit in int; could add a check. Let me mention that.\n\nAlso mention the alternative with int: `int mid = lo + (hi - lo) / 2;`\n\nI\u0027ll provide both and a brief note. Keep it short.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  50,
+                                                                       "prompt_ms":  2645.891,
+                                                                       "prompt_per_token_ms":  52.91782,
+                                                                       "prompt_per_second":  18.897225925028657,
+                                                                       "predicted_n":  512,
+                                                                       "predicted_ms":  16886.985,
+                                                                       "predicted_per_token_ms":  33.0469373776908,
+                                                                       "predicted_per_second":  30.259990164022764,
+                                                                       "draft_n":  332,
+                                                                       "draft_n_accepted":  269
+                                                                   }
+                                                   },
+                                                   {
+                                                       "id":  "vision",
+                                                       "finish":  "stop",
+                                                       "content":  "The background is a solid dark blue (navy). There are two shapes: a red circle on the left side and a green square on the right side. The exact text displayed in white at the bottom is \"STRATA 42\".",
+                                                       "reasoning":  "The user wants a description of the image\u0027s background, shapes (with colors and positions), and the exact text. Let me look carefully. The background is a dark blue (navy). On the left there\u0027s a red circle. On the right there\u0027s a green square. The text at the bottom reads \"STRATA 42\" in white. I need to provide a complete, self-contained answer. Let me confirm positions: circle on left, square on right. Colors: red circle, green square. Background: dark blue/navy. Text: \"STRATA 42\". I\u0027ll write this clearly.",
+                                                       "timings":  {
+                                                                       "cache_n":  0,
+                                                                       "prompt_n":  347,
+                                                                       "prompt_ms":  2727.243,
+                                                                       "prompt_per_token_ms":  7.859489913544668,
+                                                                       "prompt_per_second":  127.23472019178342,
+                                                                       "predicted_n":  177,
+                                                                       "predicted_ms":  5561.073,
+                                                                       "predicted_per_token_ms":  31.597005681818185,
+                                                                       "predicted_per_second":  31.64856854063955,
+                                                                       "draft_n":  122,
+                                                                       "draft_n_accepted":  97
+                                                                   }
+                                                   }
+                                               ]
+                               },
+                    "llamacpp":  {
+                                     "name":  "llamacpp_Q8_fp16",
+                                     "ready":  true,
+                                     "prompts":  [
+                                                     {
+                                                         "id":  "factual",
+                                                         "finish":  "stop",
+                                                         "content":  "The capital of France is Paris.",
+                                                         "reasoning":  "The user asks a simple factual question and wants a one-sentence answer.",
+                                                         "timings":  {
+                                                                         "cache_n":  0,
+                                                                         "prompt_n":  35,
+                                                                         "prompt_ms":  6175.53,
+                                                                         "prompt_per_token_ms":  176.44371428571426,
+                                                                         "prompt_per_second":  5.667529750482955,
+                                                                         "predicted_n":  24,
+                                                                         "predicted_ms":  2612.73,
+                                                                         "predicted_per_token_ms":  113.59695652173913,
+                                                                         "predicted_per_second":  8.803052745595602
+                                                                     }
+                                                     },
+                                                     {
+                                                         "id":  "math",
+                                                         "finish":  "stop",
+                                                         "content":  "## Step 1: Compute 247 × 389\n\nBreak it apart:\n\n$$247 \\times 389 = 247 \\times (400 - 11)$$\n\n- $247 \\times 400 = 98{,}800$\n- $247 \\times 11 = 2{,}717$\n\n$$98{,}800 - 2{,}717 = 96{,}083$$\n\n*(Check: $247 \\times 390 = 96{,}330$, then $96{,}330 - 247 = 96{,}083$ ✓)*\n\n## Step 2: Compute 1456 ÷ 14\n\n$$1456 \\div 14 = 104 \\quad \\text{(since } 14 \\times 104 = 1{,}456\\text{)}$$\n\n## Step 3: Add the results\n\n$$96{,}083 + 104 = 96{,}187$$\n\n## Final Answer\n\n$$\\boxed{96187}$$",
+                                                         "reasoning":  "We need to compute 247 * 389 + 1456 / 14.\n\n247 * 389: 247 * 400 = 98800, minus 247*11 = 2717, so 98800 - 2717 = 96083.\n\n1456 / 14 = 104.\n\n96083 + 104 = 96187.\n\nLet me verify 247*389 directly: 247*389 = 247*(390-1) = 96330 - 247 = 96083. Yes.\n\n1456/14: 14*104 = 1456. Yes.\n\nAnswer: 96187.",
+                                                         "timings":  {
+                                                                         "cache_n":  13,
+                                                                         "prompt_n":  39,
+                                                                         "prompt_ms":  8605.539,
+                                                                         "prompt_per_token_ms":  220.65484615384617,
+                                                                         "prompt_per_second":  4.531964819402944,
+                                                                         "predicted_n":  503,
+                                                                         "predicted_ms":  29269.405,
+                                                                         "predicted_per_token_ms":  58.30558764940239,
+                                                                         "predicted_per_second":  17.151014856639556
+                                                                     }
+                                                     },
+                                                     {
+                                                         "id":  "code",
+                                                         "finish":  "length",
+                                                         "content":  "```cpp\n#include \u003cvector\u003e\n\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    int lo = 0, hi = static_cast\u003cint\u003e(a.size()) - 1;\n    while (lo \u003c= hi) {\n        int mid = lo + (hi - lo) / 2;   // avoids overflow vs (lo + hi) / 2\n        if (a[mid] == target) return mid;\n        if (a[mid] \u003c target) lo = mid + 1;\n        else                 hi = mid - 1;\n    }\n    return -1;\n}\n```\n\n**Notes**\n\n- Requires `a` to be sorted in non-decreasing order.\n- The `static_cast\u003cint\u003e` matters: `a.size()` is unsigned, so `a.size() - 1` would wrap around to a huge value on an empty vector.\n- Runs in O(log n) time, O(1) space. If the array has duplicates, this returns *some* matching index, not necessarily the first.\n\nIf you only need to know whether the value exists (or want the first match), the standard library already does this:\n\n```cpp\nauto it = std::lower_bound(a.begin(), a.end(), target);\nint idx = (it != a",
+                                                         "reasoning":  "The user wants a short C++ function for binary search. Simple task. Let me write it cleanly.\n\nI should provide the function, maybe with a brief note about preconditions (sorted array) and possibly mention std::binary_search / std::lower_bound.\n\nLet me write it:\n\n```cpp\n#include \u003cvector\u003e\n\nint bin_search(const std::vector\u003cint\u003e\u0026 a, int target) {\n    int lo = 0, hi = static_cast\u003cint\u003e(a.size()) - 1;\n    while (lo \u003c= hi) {\n        int mid = lo + (hi - lo) / 2;   // avoids overflow\n        if (a[mid] == target) return mid;\n        if (a[mid] \u003c target) lo = mid + 1;\n        else hi = mid - 1;\n    }\n    return -1;\n}\n```\n\nNote: `a.size() - 1` with size_t would underflow if empty, so cast to int first. Good.\n\nAdd brief explanation and note about std::lower_bound alternative. Keep it short.",
+                                                         "timings":  {
+                                                                         "cache_n":  13,
+                                                                         "prompt_n":  37,
+                                                                         "prompt_ms":  9458.883,
+                                                                         "prompt_per_token_ms":  255.64548648648648,
+                                                                         "prompt_per_second":  3.911666948412408,
+                                                                         "predicted_n":  512,
+                                                                         "predicted_ms":  32516.85,
+                                                                         "predicted_per_token_ms":  63.63375733855186,
+                                                                         "predicted_per_second":  15.714929336636237
+                                                                     }
+                                                     },
+                                                     {
+                                                         "id":  "vision",
+                                                         "finish":  "stop",
+                                                         "content":  "The background is a solid dark blue. There are two shapes: a red circle on the left side and a green square on the right side. Centered below the shapes is white text that reads exactly: **STRATA 42**.",
+                                                         "reasoning":  "The user wants a description of the image: background color, shapes (color and position), and the exact text. Let me look carefully. Background is dark blue. On the left there\u0027s a red circle. On the right there\u0027s a green square. Below, centered, white text reads \"STRATA 42\". I need to provide a complete, self-contained answer. No ambiguity here. I\u0027ll write it plainly.",
+                                                         "timings":  {
+                                                                         "cache_n":  13,
+                                                                         "prompt_n":  333,
+                                                                         "prompt_ms":  36826.083,
+                                                                         "prompt_per_token_ms":  110.58883783783783,
+                                                                         "prompt_per_second":  9.042503923102547,
+                                                                         "predicted_n":  136,
+                                                                         "predicted_ms":  9463.886,
+                                                                         "predicted_per_token_ms":  70.10285925925926,
+                                                                         "predicted_per_second":  14.264753400453047
+                                                                     }
+                                                     }
+                                                 ]
+                                 }
+                }
+}

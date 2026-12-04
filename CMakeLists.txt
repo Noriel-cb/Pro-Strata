@@ -14,7 +14,7 @@ project(strata VERSION 0.1.0 LANGUAGES CXX)
 if(STRATA_ENABLE_SYCL)
   message(FATAL_ERROR "STRATA_ENABLE_SYCL: the Intel Arc (SYCL) port is not in Pro-Strata (it is in upstream PolyStrata)")
 endif()
-set(STRATA_VERSION_STRING "0.1.01")
+set(STRATA_VERSION_STRING "0.1.02")
 add_compile_definitions(STRATA_VERSION="${STRATA_VERSION_STRING}")
 # issue #31: release builds keep a PDB beside the exe (not shipped in it), so a minidump from a stalled engine can
 # be read back to the exact source line
@@ -2456,6 +2456,21 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
        ${CMAKE_CURRENT_SOURCE_DIR}/frontend/jinja-value.cpp ${CMAKE_CURRENT_SOURCE_DIR}/frontend/chat-inkling.cpp)
   set_property(TARGET llama-common PROPERTY SOURCES ${_strata_common_sources})
 
+  # Qwen4-35B-A3B pre-tokenizer ("qwen4"): build target `llama` from frontend/llama-vocab.cpp (marked copy of the
+  # submodule's src/llama-vocab.cpp, checked by upstream_copy_test) so the submodule stays completely clean.
+  get_target_property(_strata_llama_sources llama SOURCES)
+  list(LENGTH _strata_llama_sources _strata_llama_n)
+  list(REMOVE_ITEM _strata_llama_sources llama-vocab.cpp)
+  list(LENGTH _strata_llama_sources _strata_llama_left)
+  math(EXPR _strata_llama_removed "${_strata_llama_n} - ${_strata_llama_left}")
+  if(NOT _strata_llama_removed EQUAL 1)
+    message(FATAL_ERROR "llama target no longer lists llama-vocab.cpp as this file expects (removed "
+                        "${_strata_llama_removed} of 1): redo frontend/llama-vocab.cpp for this pin")
+  endif()
+  list(APPEND _strata_llama_sources ${CMAKE_CURRENT_SOURCE_DIR}/frontend/llama-vocab.cpp)
+  set_property(TARGET llama PROPERTY SOURCES ${_strata_llama_sources})
+  target_include_directories(llama PRIVATE ${STRATA_GGML_DIR}/src)
+
   # mtmd with Inkling 2's picture encoder (inkling2v): cmake/strata_mtmd.cmake
   include(cmake/strata_mtmd.cmake)
   strata_mtmd_from_copies(${STRATA_GGML_DIR}/tools/mtmd ${CMAKE_CURRENT_SOURCE_DIR}/frontend/mtmd)
@@ -2551,6 +2566,10 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   add_executable(chat_inkling_test EXCLUDE_FROM_ALL frontend/tests/chat_inkling_test.cpp)
   target_link_libraries(chat_inkling_test PRIVATE llama-common)
   target_compile_features(chat_inkling_test PRIVATE cxx_std_20)
+  add_executable(chat_text_mode_test EXCLUDE_FROM_ALL frontend/tests/chat_text_mode_test.cpp)
+  target_link_libraries(chat_text_mode_test PRIVATE strata_llama_server)
+  target_include_directories(chat_text_mode_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(chat_text_mode_test PRIVATE cxx_std_20)
   add_executable(upstream_copy_test EXCLUDE_FROM_ALL frontend/tests/upstream_copy_test.cpp)
   target_compile_features(upstream_copy_test PRIVATE cxx_std_20)
   # print_timing()'s line while a prompt is read (frontend/prompt_timing.hpp). No model, no llama.cpp.
@@ -2570,7 +2589,7 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
     target_compile_definitions(strata_llama_server PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
   endif()
   foreach(_t engine_test fake_engine plan_test request_start_test os_rules_test literals_test picture_cache_test
-          picture_placeholder_test route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test chat_inkling_test
+          picture_placeholder_test route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test chat_inkling_test chat_text_mode_test
           prompt_timing_test)
     if(MSVC)
       target_compile_options(${_t} PRIVATE /utf-8)

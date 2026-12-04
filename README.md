@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="#expected-speeds-across-gpus-v0101">Benchmarks</a> ·
+  <a href="#expected-speeds-across-gpus-v0102">Benchmarks</a> ·
   <a href="#long-context-scaling-up-to-256k">256K scaling</a> ·
-  <a href="#steam-deck-amd-rdna2-gfx1033-rocm-102-hip--v0101">Steam Deck</a> ·
+  <a href="#steam-deck-amd-rdna2-gfx1033-rocm-102-hip--v0102">Steam Deck</a> ·
   <a href="#cache-bias-speed-vs-accuracy">Cache bias</a> ·
-  <a href="#prefill--inkling-2-highlights-v0101">Prefill &amp; Inkling 2</a> ·
+  <a href="#whats-new-in-v0102">What's new</a> ·
   <a href="#build">Build</a> ·
   <a href="#automatic-engine-selection">Engine</a> ·
   <a href="https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/MODELS.md">Models</a> ·
@@ -23,43 +23,45 @@
 
 This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata), built on [PolyStrata](https://github.com/simplexai-labs/PolyStrata) and [Strata](https://github.com/Niko1221/Strata). The core engines are their work; full credits live in [ACKNOWLEDGEMENTS.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/ACKNOWLEDGEMENTS.md). Hardware support reflects what is on hand to test, with more coming soon.
 
-**Recommended quantizations:** **[Unsloth](https://huggingface.co/unsloth)** Dynamic GGUFs (`UD-IQ3_XXS`, `UD-Q4_K_XL`, MTP drafts) or **[ISTA-DASLab](https://huggingface.co/ISTA-DASLab)** `GSQ-RCO` GGUFs (`IQ3_S`, matching DSpark drafters).
+**Recommended quantizations:** **[Unsloth](https://huggingface.co/unsloth)** Dynamic GGUFs (`UD-IQ3_XXS`, `UD-IQ4_XS`, `UD-Q4_K_XL`, `UD-Q8_K_XL`, MTP drafts) or **[ISTA-DASLab](https://huggingface.co/ISTA-DASLab)** `GSQ-RCO` GGUFs (`IQ3_S`, matching DSpark drafters).
 
-## Expected speeds across GPUs (v0.1.01)
+## Expected speeds across GPUs (v0.1.02)
 
 **Hardware / OS:** NVIDIA GeForce RTX 3080 20 GB (`sm_86`, Driver `616.56`, held to 16 / 12 / 8 GB via `--vram-reserve-mib`), AMD Ryzen 7 7800X3D, 32 GB DDR5, Samsung 990 PRO NVMe SSD, Windows 11 x64 (`Version 10.0.26300.10075`) · `--cache-bias 1`, uniform 8-bit KV (`q8_0` / `int8`), Vision (`--mmproj`) + MTP / DSpark where available.
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/28_pc_all_models_vram_tiers.svg" alt="v0.1.01 PC cross-model prefill and decode across 20, 16, 12, and 8 GB VRAM tiers for Qwen3.8-Flash-Next 80B UD-IQ3_XXS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO IQ3_S" width="100%">
+  <img src="proofs-and-benchmarks/graphs/28_pc_all_models_vram_tiers.svg" alt="v0.1.02 PC cross-model prefill and decode across 20, 16, 12, and 8 GB VRAM tiers for Qwen4-35B-A3B UD-Q4_K_XL and UD-Q8_K_XL, Qwen3.8-Flash-Next 80B UD-IQ3_XXS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO IQ3_S" width="100%">
 </p>
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/25_qfn_prefill_12cell_matrix.svg" alt="v0.1.01 Qwen3.8-Flash-Next 80B UD-IQ3_XXS prefill optimization across all 12 KV x Context cells (fp16, q8_0, q4_0 x 16K, 32K, 64K, 128K) plus real 640x480 PNG vision on RTX 3080 20 GB" width="100%">
+  <img src="proofs-and-benchmarks/graphs/31_qwen4_pc_kv_context_matrix.svg" alt="v0.1.02 full 12-cell KV x Context + Vision matrix comparing Qwen4-35B-A3B UD-Q4_K_XL, UD-Q8_K_XL, and Qwen3.8-Flash-Next 80B UD-IQ3_XXS across fp16, q8_0, and q4_0 KV from 16K to 128K plus 640x480 PNG vision on RTX 3080 20 GB" width="100%">
 </p>
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/26_qfn_prefill_vram_tiers.svg" alt="v0.1.01 Qwen3.8-Flash-Next 80B UD-IQ3_XXS prefill scaling across 20, 16, 12, and 8 GB VRAM tiers (fp16, q8_0, q4_0 KV)" width="100%">
+  <img src="proofs-and-benchmarks/graphs/33_qwen4_vs_llamacpp.svg" alt="v0.1.02 Pro-Strata vs llama.cpp b12973 unbiased parity and decode speedup on Qwen4-35B-A3B UD-Q4_K_XL and UD-Q8_K_XL (fp16 KV, cache-bias 0)" width="100%">
 </p>
 
-- **QFN 80B (`Qwen3.8-Flash-Next 80B UD-IQ3_XXS`, Vision + MTP, `strata`):** Every single one of the **12 KV × Context cells** (`fp16` / `q8_0` / `q4_0` × `16K`–`128K`) + real `640×480` PNG vision clears **`1,649–2,237 tok/s`** E2E prefill on 20 GB (**`2,101 tok/s`** on `fp16 128K`, **+48.5%**; **`2,029 tok/s`** on vision 29K), **`1,804–2,143 tok/s`** on 16 GB, **`1,724–1,836 tok/s`** on 12 GB (**1.45×–2.28×**), and **`148–405 tok/s`** on 8 GB (**1.78×–2.98×**), while lifting WDDM decode **1.44×–3.54×** (`41–79 tok/s` on 20 GB).
-- **Qwen 3.6, Gemma 4 & Inkling 2 Mini GSQ-RCO (`strata-poly`):** `Qwen3.6-35B-A3B UD-IQ3_XXS` hits **`3,612 tok/s`** prefill / **`192.0 tok/s`** decode on 20 GB (`3,866 tok/s` `fp16 128K`, `2,561 tok/s` on 8 GB); `Gemma-4-26B-A4B QAT-UD-Q4_K_XL` (+ Vision + MTP) hits **`3,081–3,760 tok/s`** prefill / **`142.9–156.4 tok/s`** decode (`3,028 tok/s` on 8 GB); `Inkling-2-Mini GSQ-RCO IQ3_S` (+ Vision + DSpark) hits **`1,852–2,059 tok/s`** prefill / **`58.1–74.7 tok/s`** decode (`1,239–1,258 tok/s` on 8 GB).
-- **Verifiable parity & unit suites:** **6/6** Windows CUDA kernel/routing suites pass with **0 failures** (`qsa_prompt_attn_parity`, `gr_upmix_parity`, `prefill_fused_iq_test`, `native_grouped_parity`, `gdn_rec_parity`, `route_test` 283/283), plus `primo_kernels_test` (38/38), `poly_kv_rules_test` (123/123), `poly_tight_test` (42/42), and **6/6** native Steam Deck `gfx1033` HIP suites. Full v0.1.01 proofs: [qfn-prefill-opt.md](proofs-and-benchmarks/qfn-prefill-opt.md) · [all-models-pc-and-deck.md](proofs-and-benchmarks/all-models-pc-and-deck.md).
+- **Qwen4-35B-A3B (`UD-Q4_K_XL` & `UD-Q8_K_XL`, `strata`):** Leads 20 GB prefill across all supported models (`3,691 tok/s` Q4; `3,735 / 144.8 tok/s` Vision 32K) and beats QFN 80B across all 13 KV×Context + Vision cells with **100% token-for-token factual parity** vs. `llama.cpp` (**4.06×–5.14×** faster unbiased decode on Q4).
+- **QFN 80B & `strata-poly` models:** Every QFN 80B KV×Context cell clears `1,649–2,237 tok/s` on 20 GB (with 1.44×–3.54× faster WDDM decode), while Qwen 3.6, Gemma 4, and Inkling 2 Mini scale cleanly from 20 GB down to 8 GB.
+- **Full proofs & test suites:** 24/24 Windows CUDA/frontend suites and 12/12 Steam Deck HIP suites pass (`0` failures) — [Qwen4-35B report](proofs-and-benchmarks/qwen4-35b-support.md) · [QFN prefill report](proofs-and-benchmarks/qfn-prefill-opt.md) · [All-models report](proofs-and-benchmarks/all-models-pc-and-deck.md).
 
 <details>
-<summary><b>v0.1.01 verified 20 / 16 / 12 / 8 GB PC matrix (Windows 11 x64, RTX 3080 20 GB)</b></summary>
+<summary><b>v0.1.02 verified 20 / 16 / 12 / 8 GB PC matrix &amp; QFN 12-cell table (Windows 11 x64, RTX 3080 20 GB)</b></summary>
 
 **Windows 11 x64 (`sm_86`, CUDA 12.9, Driver `616.56`, 32K ctx on 12–20 GB / 16K ctx on 8 GB, `q8_0` / `int8` KV, `--cache-bias 1`, cold unique prompts):**
 
 | Model & Quant (Engine) | 20 GB (Prefill / Decode) | 16 GB (Prefill / Decode) | 12 GB (Prefill / Decode) | 8 GB (Prefill / Decode) |
 | --- | --- | --- | --- | --- |
+| **Qwen4-35B-A3B UD-Q4_K_XL** *(Vision + Embedded MTP, `strata`)* | **`3,691.4`** / **`129.0 tok/s`** *(64K: `3,659.4`, 128K: `3,634.9`, Vision: `3,735.4 / 144.8`)* | **`3,370.5`** / **`79.4 tok/s`** *(5K tg: `110.0`)* | **`2,337.5`** / **`102.2 tok/s`** | **`2,841.0`** / **`99.2 tok/s`** *(7.18× / 6.79× vs. QFN)* |
+| **Qwen4-35B-A3B UD-Q8_K_XL** *(Vision + Embedded MTP, `strata`)* | **`3,026.4`** / **`78.5 tok/s`** *(64K: `3,366.5`, 16K: `3,350.2`, Vision 15K: `3,216.5 / 93.6`)* | **`3,020.0`** / **`61.2 tok/s`** | **`2,765.7`** / **`53.0 tok/s`** | **`2,290.9`** / **`33.7 tok/s`** *(5.79× / 2.31× vs. QFN)* |
 | **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | **`2,236.6`** / **`67.9 tok/s`** *(5K: `954.7`)* | **`2,143.2`** / **`61.2 tok/s`** *(5K: `885.8`)* | **`1,836.2`** / **`30.7 tok/s`** *(1.83×)* | **`395.8`** / **`14.6 tok/s`** *(2.73×; `q4_0`: `404.8`)* |
 | **Qwen3.6-35B-A3B UD-IQ3_XXS** *(`strata-poly`)* | **`3,612.0`** / **`192.0 tok/s`** *(16K–128K: `3,045–3,866`)* | **`3,822.8`** / **`160.2 tok/s`** | **`2,119.7`** / **`119.4 tok/s`** | **`2,561.2`** / **`103.6 tok/s`** |
 | **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** *(Vision + MTP, `strata-poly`)* | **`3,080.6`** / **`142.9 tok/s`** *(16K: `3,759.9 / 156.4`)* | **`2,596.6`** / **`95.3 tok/s`** | **`1,882.4`** / **`121.5 tok/s`** | **`3,027.8`** / **`89.5 tok/s`** |
 | **Inkling-2-Mini GSQ-RCO IQ3_S** *(Vision + DSpark, `strata-poly`)* | **`1,852.0`** / **`58.1 tok/s`** *(16K: `2,059.2 / 70.9`)* | **`1,775.3`** / **`44.2 tok/s`** *(5K: `2,047.0 / 71.2`)* | **`1,648.1`** / **`43.8 tok/s`** | **`1,238.5`** / **`56.0 tok/s`** |
 
-**QFN 80B (`Qwen3.8-Flash-Next 80B UD-IQ3_XXS`, Vision + MTP, `--cache-bias 1`) full 12-cell KV × Context matrix on 20 GB RTX 3080 (interleaved Baseline → v0.1.01):**
+**QFN 80B (`Qwen3.8-Flash-Next 80B UD-IQ3_XXS`, Vision + MTP, `--cache-bias 1`) full 12-cell KV × Context matrix on 20 GB RTX 3080 (interleaved Baseline → Optimized):**
 
-| Context | `fp16` KV (Base → v0.1.01) | `q8_0` KV (Base → v0.1.01) | `q4_0` KV (Base → v0.1.01) |
+| Context | `fp16` KV (Base → Opt) | `q8_0` KV (Base → Opt) | `q4_0` KV (Base → Opt) |
 | --- | --- | --- | --- |
 | **16K** *(15.3K tok)* | `1,378.7` → **`1,806.3 tok/s`** *(+31.0%)* | `1,794.0` → **`1,934.8 tok/s`** *(+7.8%)* | `1,683.8` → **`1,742.8 tok/s`** *(+3.5%)* |
 | **32K** *(29.5K tok)* | `1,428.4` → **`2,003.1 tok/s`** *(+40.2%)* | `1,839.3` → **`2,046.5 tok/s`** *(+11.3%; tier run `2,236.6`)* | `1,716.1` → **`2,005.6 tok/s`** *(+16.9%; tier run `2,140.2`)* |
@@ -67,48 +69,51 @@ This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata)
 | **128K** *(60.0K tok)* | `1,414.7` → **`2,100.7 tok/s`** *(+48.5%)* | `1,730.6` → **`2,110.5 tok/s`** *(29.5K; 60K: `1,996.4`)* | `1,605.0` → **`2,100.5 tok/s`** *(+30.9%)* |
 | **Vision 32K** *(640×480 PNG + 29K)* | — | `1,878.4` → **`2,029.3 tok/s`** *(decode `38.3 → 79.1`)* | — |
 
-Full raw JSONs, live GPU telemetry, and parity checks: [qfn-prefill-opt.md](proofs-and-benchmarks/qfn-prefill-opt.md) · [all-models-pc-and-deck.md](proofs-and-benchmarks/all-models-pc-and-deck.md).
+Full raw JSONs, live GPU telemetry, and parity checks: [qwen4-35b-support.md](proofs-and-benchmarks/qwen4-35b-support.md) · [qfn-prefill-opt.md](proofs-and-benchmarks/qfn-prefill-opt.md) · [all-models-pc-and-deck.md](proofs-and-benchmarks/all-models-pc-and-deck.md).
 
 </details>
 
-## Long-context scaling up to 256K
+## Long-context scaling up to 256K (v0.1.02)
 
 Active KV depth from **5K → 256K** (`241K–255K` live tokens) on RTX 3080 20 GB · uniform 8-bit KV, `--cache-bias 1`.
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/19_release_filled_depth_256k.svg" alt="Real filled-context depth scaling from 5K to 256K active tokens in KV cache on RTX 3080 20 GB across Qwen 3.6 UD-IQ3_XXS, Gemma 4 Q4_K_XL, Inkling GSQ-RCO IQ3_S, Inkling UD-Q4_K_XL, and QFN 80B UD-IQ3_XXS" width="100%">
+  <img src="proofs-and-benchmarks/graphs/19_release_filled_depth_256k.svg" alt="v0.1.02 real filled-context depth scaling from 5K to 256K active tokens in KV cache on RTX 3080 20 GB across Qwen4-35B UD-Q4_K_XL, Qwen4-35B UD-Q8_K_XL, Qwen 3.6 UD-IQ3_XXS, Gemma 4 Q4_K_XL, Inkling GSQ-RCO IQ3_S, Inkling UD-Q4_K_XL, and QFN 80B UD-IQ3_XXS" width="100%">
 </p>
 
-- **QFN 80B (`UD-IQ3_XXS`)** leads 241K prefill (**`1,347 tok/s`**) and holds **`40.6 tok/s`** decode (36/48 GDN layers + INT8 QSA).
-- **Qwen 3.6 (`UD-IQ3_XXS`)** leads 241K decode (**`86.4 tok/s`** decode, **`1,111 tok/s`** prefill); **Gemma 4** and **Inkling 2 Mini** hold **`18–24 tok/s`** past 246K.
+- **Qwen4-35B (`UD-Q4_K_XL`, `strata`)** leads all models at 241.8K active tokens in both prefill (**`2,541 tok/s`**) and decode (**`95.2 tok/s`**, `80.0%` MTP acc); **`UD-Q8_K_XL`** holds **`2,211 / 51.7 tok/s`** with exact needle recall at 241.9K tokens.
 
 <details>
 <summary><b>5K → 256K filled-depth summary</b></summary>
 
 | Model | 5K (Prefill / Decode) | 64K (Prefill / Decode) | 128K (Prefill / Decode) | 256K (Prefill / Decode) |
 | --- | ---: | ---: | ---: | ---: |
-| **Qwen 3.6 UD-IQ3_XXS** | `2,445` / `165.6 tok/s` | `2,216` / `158.6 tok/s` | `1,584` / `155.0 tok/s` | **`1,111`** / **`86.4 tok/s`** |
-| **Gemma 4 QAT-UD-Q4_K_XL** | `2,772` / `123.5 tok/s` | `1,560` / `50.3 tok/s` | `686` / `26.6 tok/s` | `661` / `23.4 tok/s` |
-| **Inkling-2-Mini GSQ-RCO IQ3_S** | `1,554` / `60.6 tok/s` | `1,188` / `44.2 tok/s` | `856` / `35.5 tok/s` | `559` / `24.4 tok/s` |
-| **QFN 80B UD-IQ3_XXS** | `541` / `34.3 tok/s` | `1,621` / `48.8 tok/s` | `1,410` / `57.0 tok/s` | **`1,347`** / **`40.6 tok/s`** |
+| **Qwen4-35B UD-Q4_K_XL** *(`strata`)* | `2,153` / `116.2 tok/s` | **`3,070`** / `118.3 tok/s` | **`2,691`** / `67.0 tok/s` | **`2,541`** / **`95.2 tok/s`** |
+| **Qwen4-35B UD-Q8_K_XL** *(`strata`)* | `1,628` / `55.5 tok/s` | **`3,017`** / `68.8 tok/s` | **`2,197`** / `65.1 tok/s` | **`2,211`** / `51.7 tok/s` |
+| **Qwen 3.6 UD-IQ3_XXS** *(`strata-poly`)* | `2,445` / `165.6 tok/s` | `2,216` / `158.6 tok/s` | `1,584` / `155.0 tok/s` | `1,111` / `86.4 tok/s` |
+| **Gemma 4 QAT-UD-Q4_K_XL** *(`strata-poly`)* | `2,772` / `123.5 tok/s` | `1,560` / `50.3 tok/s` | `686` / `26.6 tok/s` | `661` / `23.4 tok/s` |
+| **Inkling-2-Mini GSQ-RCO IQ3_S** *(`strata-poly`)* | `1,554` / `60.6 tok/s` | `1,188` / `44.2 tok/s` | `856` / `35.5 tok/s` | `559` / `24.4 tok/s` |
+| **QFN 80B UD-IQ3_XXS** *(`strata`)* | `541` / `34.3 tok/s` | `1,621` / `48.8 tok/s` | `1,410` / `57.0 tok/s` | `1,347` / `40.6 tok/s` |
 
-Full depth tables and allocation curves: [proofs-and-benchmarks/release-metrics.md](proofs-and-benchmarks/release-metrics.md).
+Full depth tables, raw JSON, and allocation curves: [proofs-and-benchmarks/release-metrics.md](proofs-and-benchmarks/release-metrics.md) · [raw/qwen4_depth_256k.json](proofs-and-benchmarks/raw/qwen4_depth_256k.json).
 
 </details>
 
-## Steam Deck (AMD RDNA2 `gfx1033`, ROCm 10.2 HIP — v0.1.01)
+## Steam Deck (AMD RDNA2 `gfx1033`, ROCm 10.2 HIP — v0.1.02)
 
-Native `gfx1033` HIP builds on Steam Deck (`AMD Custom APU 0405`, 16 GB LPDDR5 shared memory, SteamOS `Linux 7.2.7`, `8K` ctx, `--cache-bias 1`, `12 GB` RAM cap, `7,400 MiB` GTT guard; `6/6` native `gfx1033` GPU/CPU unit suites PASS).
+Native `gfx1033` HIP builds on Steam Deck (`AMD Custom APU 0405`, 16 GB LPDDR5 shared memory, SteamOS `Linux 7.2.7`, `8K` ctx, `--cache-bias 1`, `12 GB` RAM cap, `7,400 MiB` GTT guard; `12/12` native `gfx1033` unit/frontend suites PASS).
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/29_steam_deck_all_models.svg" alt="v0.1.01 Steam Deck AMD RDNA2 gfx1033 ROCm 10.2 HIP prefill and decode across Qwen3.8-Flash-Next 80B UD-IQ3_XXS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO-Q2_K_XL" width="100%">
+  <img src="proofs-and-benchmarks/graphs/29_steam_deck_all_models.svg" alt="v0.1.02 Steam Deck AMD RDNA2 gfx1033 ROCm 10.2 HIP prefill and decode across Qwen4-35B-A3B UD-IQ3_XXS and UD-IQ4_XS, Qwen3.8-Flash-Next 80B UD-IQ3_XXS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO-Q2_K_XL" width="100%">
 </p>
 
 <details>
-<summary><b>Steam Deck v0.1.01 numbers &amp; setup</b></summary>
+<summary><b>Steam Deck v0.1.02 numbers &amp; setup</b></summary>
 
 | Model & Quant (`gfx1033` HIP, 8K ctx, `--cache-bias 1`) | KV | Prompt Tokens | Prefill (tok/s) | Decode (tok/s) | Notes |
 | --- | --- | ---: | ---: | ---: | --- |
+| **Qwen4-35B-A3B UD-IQ3_XXS** *(Vision + Embedded MTP, `strata`)* | `q8_0` / `q4_0` / `fp16` | `905` / `2,969` | **`94.6–99.6` / `150.4–164.3`** | **`13.6–15.7` / `13.6–18.0`** | **#1 Deck prefill** (**4.06×–4.35× pp / 5.67×–6.88× tg** vs. QFN); Vision `64.6 / 17.7` (`STRATA42` exact) |
+| **Qwen4-35B-A3B UD-IQ4_XS** *(Vision + Embedded MTP, `strata`)* | `q8_0` / `q4_0` / `fp16` | `905` / `2,969` | **`89.9–91.6` / `141.4–153.0`** | **`11.4–12.9` / `11.2–16.5`** | Higher-precision 4-bit quant (**2,337–2,363 slots, 96.5% hit**); unbiased `cb0` `112.9 / 5.8–6.3 tok/s`; Vision `60.8 / 16.8` |
 | **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | `q8_0` | `891` / `2,806` | **`24.5` / `39.0`** | **`1.9` / `2.4`** | **+14.0% prefill / +26.3% decode** vs. v0.1.0 (`34.2 / 1.9`) |
 | **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | `q4_0` | `891` / `2,806` | **`24.1` / `37.8`** | **`1.9` / `2.8`** | Interleaved A/B vs. v0.1.0 (`37.5 / 2.7`) |
 | **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | `fp16` | `891` / `2,806` | **`24.3` / `36.8`** | **`1.8` / `2.6`** | Interleaved A/B vs. v0.1.0 (`37.6 / 2.5`) |
@@ -122,9 +127,7 @@ See [docs/AMD_HIP.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD
 
 ## Cache bias: speed vs. accuracy
 
-`--cache-bias F` (off by default) adds `F` to the router score of experts already cached in VRAM, nudging tokens toward experts that don't need an SSD or RAM fetch. Generation gets several times faster, at the risk of choosing a different expert than the model originally wanted. The flag originates in PolyStrata (`--cache-bias` in `strata-poly`, extended across MoE families including Qwen3.5/3.6, Gemma 4, and Inkling 2; `STRATA_ROUTE_PRIOR` in `strata`), and Pro-Strata's front end forwards it to `strata` for Qwen3.8-Flash-Next.
-
-**Test setup:** Unsloth's Qwen3.8-Flash-Next `UD-IQ3_XXS` (83.6 GB, mostly streamed from SSD), 5 runs per level on an RTX 3080 20 GB, Ryzen 7 7800X3D, 14 GB RAM (WSL2 limit on a 32 GB DDR5 PC), Samsung 990 PRO 1 TB NVMe SSD, Windows 11 + WSL2 Ubuntu 26.04.
+`--cache-bias F` (off by default) adds `F` to the router score of experts already cached in VRAM, nudging tokens toward experts that don't need a RAM/SSD fetch. Supported across `strata-poly` MoE families and forwarded to `strata` (`STRATA_ROUTE_PRIOR`) for Qwen4-35B and Qwen3.8-Flash-Next.
 
 <p align="center">
   <img src="docs/media/cache-bias-tradeoff.svg" alt="Cache bias speed vs accuracy: bias 1 is the sweet spot at 44 tok/s (2.7x faster) and 48 of 50 correct, while accuracy drops sharply from bias 2 onward" width="100%">
@@ -134,18 +137,16 @@ See [docs/AMD_HIP.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD
   <img src="docs/media/cache-bias-prompit.svg" alt="PROMPIT 260-question benchmark: accuracy holds through bias 1.5 (79.2% at 1, 78.5% at 1.5 vs 80.0% baseline), answer time halves at bias 1, but garbled ANSWER labels spike to 148/260 at bias 1.5" width="100%">
 </p>
 
-- **Bias `1.0` is the sweet spot:** **×2.7 faster** (16.1 → 44 tok/s) with no measurable accuracy loss (48/50 on the exact-answer test, and −0.8 pts on the 260-question PROMPIT suite, inside the 1.2-pt run-to-run noise). Full turn times roughly halve.
-- **Bias `1.5` is the edge:** **×3.6 faster** with minimal headline score drop (47/50; −1.5 pts on PROMPIT), *but* strict formatting starts breaking; 148 of 260 replies misspelled the `ANSWER:` label (vs. 4 at bias 1).
-- **Quality drops sharply at `2.0+`:** Accuracy falls to 42/50 (−7.3 pts on PROMPIT, *p* = 0.002) at bias 2, and collapses to 25/50 (26.9% on PROMPIT) at bias 3.
-- **Quick spot-checks hide degradation:** All 7 quick checks still pass at 1.5 (and 6/7 at 2.0), so test on real workloads before pushing past `1.0`.
-- **Prefill (v0.1.0 vs. v0.1.01):** In v0.1.0 (graphs above), prefill barely changed (+10–20% at 4K and at most +7% at 20K). Starting in **v0.1.01**, `strata` also applies `--cache-bias` during prefill (`STRATA_PF_ROUTE_PRIOR`, opt-out `=0`), cutting cold SSD reads by >50% and lifting 5K QFN prefill **+21% to +170%** while keeping `--cache-bias 0` exact.
+- **Bias `1.0` is the sweet spot:** **2.7× faster** decode with no measurable accuracy loss (`48/50` exact, `−0.8 pts` on PROMPIT — inside run-to-run noise); full turn times roughly halve.
+- **Stop before `1.5+`:** Strict formatting degrades at `1.5` (`148/260` garbled `ANSWER:` labels) and accuracy drops sharply at `2.0+` (`−7.3 pts`, *p* = 0.002; `26.9%` at `3.0`).
+- **Prefill (`v0.1.01+`):** `strata` also applies `--cache-bias` during prefill (`STRATA_PF_ROUTE_PRIOR`, opt-out `=0`), cutting cold SSD reads by >50% while keeping `--cache-bias 0` exact.
 
 <p align="center">
   <img src="docs/media/cache-bias-answers.svg" alt="Accuracy heatmap by question type: word reversal and multiplication degrade first, while unit conversions and primes hold up longest" width="100%">
 </p>
 
 <details>
-<summary><b>50-question & speed benchmark: methodology and full tables</b></summary>
+<summary><b>50-question &amp; speed benchmark: methodology and full tables</b></summary>
 
 | Item | Detail |
 | --- | --- |
@@ -241,9 +242,10 @@ Correct answers by category (questions per level in parentheses):
 
 </details>
 
-### Why accuracy drops
+<details>
+<summary><b>Why accuracy drops: router analysis &amp; cache-hit illusion</b></summary>
 
-To see what happens inside the router, an unreleased logging build compared the 10 experts actually executed against the router's unbiased top-10 picks at every step across the 50-question test (median of 3 runs). *(Above bias 0, earlier biased picks already shift the hidden state, so these numbers track the drop rather than proving a single isolated cause.)*
+An unreleased logging build compared the 10 experts actually executed against the router's unbiased top-10 picks at every step across the 50-question test (median of 3 runs). *(Above bias 0, earlier biased picks already shift the hidden state, so these numbers track the drop rather than proving a single isolated cause.)*
 
 <p align="center">
   <img src="docs/media/cache-bias-route.svg" alt="Why accuracy drops: router's top choice pushed out rises from 0% at bias 0 to 3.4% at bias 1, 19% at 2, and 44% at 3, tracking accuracy loss closely" width="100%">
@@ -253,22 +255,10 @@ To see what happens inside the router, an unreleased logging build compared the 
   <img src="docs/media/cache-bias-learn.svg" alt="Cache learning and the cache-hit illusion: at bias 0 wanted experts in VRAM grow from 47% to 81% across 3,936 swaps; at bias 3 it stalls at 40% to 48% with only 302 swaps despite a 99.8% hit rate" width="100%">
 </p>
 
-- **Minor substitutions are cheap; losing the #1 pick isn't:** At bias 1, 94% of steps swap at least one expert (19% of mixing weight goes to substitutes), yet the router's **#1 pick** is pushed out only 3.4% of the time, and accuracy stays at 48/50. Past 1.5, scores fall in lockstep as the #1 pick gets displaced (9% → 19% → 31% → 44%).
-- **High bias creates a cache-hit illusion:** At bias 0, the cache adapts to the workload (3,936 expert swaps; wanted experts in VRAM climb from 47% to 81%). At bias 3, tokens keep reusing stale cached experts (only 302 swaps), reporting a **99.8% hit rate** while holding just **40%** of what the router actually wants.
-- *(Every curve dips in questions 21–30 across all runs due to that block's question mix, so compare bias levels within the same block.)*
+- **Minor substitutions are cheap; losing the #1 pick isn't:** At bias 1, the router's #1 pick is displaced only `3.4%` of the time (`48/50` accuracy). Past `1.5`, scores fall in lockstep as the #1 pick is pushed out (`9% → 19% → 31% → 44%`).
+- **High bias creates a cache-hit illusion:** At bias 3, tokens keep reusing stale cached experts (`302` swaps vs. `3,936` at bias 0), reporting a `99.8%` hit rate while holding just `40%` of what the router actually wants.
 
-<details>
-<summary><b>Routing logger: methodology and full tables</b></summary>
-
-Measured with `STRATA_ROUTE_LOG=1` on a local logging kernel using the same launch and 50-question suite (3 runs per level; 19–20 Nov 2026). Counts cover decode only (including rejected MTP draft tokens). With logging off at bias 1, outputs matched the release binary on 50, 50, and 49 of 50 answers; turning logging on kept 49–50/50 identical at ~4% lower decode speed.
-
-- **Top choice pushed out:** Router's #1 unbiased expert was not among the 10 executed.
-- **Any expert changed:** At least one of the 10 executed experts differed from the unbiased top 10.
-- **Weight on substitutes:** Share of mixing weight assigned to experts outside the unbiased top 10.
-- **Wanted in VRAM:** Share of the router's unbiased top 10 already in VRAM (equals hit rate at bias 0).
-- **Swapped into VRAM:** Total experts brought into cache across the 50 questions.
-
-Medians of 3 runs, with (min–max) where runs differed. Because this starts from a fresh load on short answers, the baseline hit rate is lower than in the speed benchmark:
+Measured with `STRATA_ROUTE_LOG=1` (3 runs/level, 19–20 Nov 2026; decode only):
 
 | Bias | Right (/50) | #1 pushed out | Any changed | Substitute weight | Wanted in VRAM | Cache hit rate | Swapped into VRAM |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -280,41 +270,22 @@ Medians of 3 runs, with (min–max) where runs differed. Because this starts fro
 | 2.5 | 32 (30–32) | 31% (31–32%) | 99.7% | 33% | 45.8% | 99.7% | 766 (766–777) |
 | 3 | 24 (20–24) | 44% | 99.8% | 38% | 40.3% | 99.8% | 302 (302–339) |
 
-Router's unbiased top-10 picks already in VRAM, per 10-question block (median of 3 runs):
-
-| Bias | Q1–10 | Q11–20 | Q21–30 | Q31–40 | Q41–50 |
-| --- | --- | --- | --- | --- | --- |
-| 0 | 46.7% | 71.2% | 62.9% | 73.1% | 81.3% |
-| 0.5 | 48.2% | 69.8% | 61.9% | 70.3% | 77.4% |
-| 1 | 47.6% | 67.8% | 60.1% | 66.5% | 72.4% |
-| 1.5 | 48.3% | 64.5% | 55.4% | 60.9% | 65.9% |
-| 2 | 46.3% | 58.9% | 47.0% | 54.5% | 59.1% |
-| 2.5 | 43.1% | 51.8% | 40.4% | 47.8% | 50.6% |
-| 3 | 39.5% | 42.7% | 34.3% | 40.8% | 47.5% |
-
 </details>
 
-### With less VRAM
+<details>
+<summary><b>Cache bias with less VRAM (16 / 12 / 8 / 6 GB), WSL2 RAM &amp; NVIDIA power settings</b></summary>
 
-Same RTX 3080, RAM, and SSD, capping Pro-Strata's usable VRAM to 16, 12, and 8 GB: identical compute and bandwidth, just a smaller expert cache (median of 3 runs).
+Same RTX 3080, RAM, and SSD, capping usable VRAM to 16, 12, and 8 GB (median of 3 runs; 6 GB loads at 32K with `--kv q4_0` and no MTP at `6.1 tok/s`; 4 GB cannot hold QFN's dense weights):
 
 <p align="center">
   <img src="docs/media/vram-speed.svg" alt="Generation speed by VRAM cap (20, 16, 12, and 8 GB): bias 1 speeds up every tier from 1.8x on 8 GB to 2.9x on 16 GB" width="100%">
 </p>
 
-- **Still pays off on smaller cards:** At bias 1, speed jumps **×2.9** on 16 GB, **×2.6** on 12 GB, and **×1.8** on 8 GB (vs. ×2.7 on 20 GB).
-- **8 GB hits a ceiling sooner:** Fewer cached experts cap bias-1 hit rate at 64% (up from 38.5%), and 20K prefill roughly halves (~210 vs. 420–490 tok/s on 12–16 GB).
-- **The accuracy cliff doesn't move:** Every VRAM tier scores 45–49/50 through bias 1.5, then drops to 40–44 at bias 2 and 13–22 at bias 3.
-- **6 GB and 4 GB limits:** 6 GB won't load with the default flags, but runs at 32K context using `--kv q4_0` without the MTP draft layer (**6.1 tok/s** at bias 0; range 5.4–6.3). 4 GB cannot hold the model's dense weights.
+- **Accuracy cliff stays put:** Every VRAM tier scores `45–49/50` through bias `1.5`, then drops to `40–44` at `2.0` and `13–22` at `3.0`.
+- **WSL2 RAM (16 GB vs. 14 GB):** `+4%` short-prompt gen (`+14%` after 30K at bias 1); at 18 GB Windows dropped below 3 GB free and the memory guard aborted.
+- **NVIDIA "Prefer maximum performance":** No benefit (`2–4%` slower over 2 runs; clocks still dipped below 1500 MHz in 35–52% of samples).
 
-<details>
-<summary><b>VRAM scaling: methodology and full tables</b></summary>
-
-Same launch with `--vram-reserve-mib` adjusted from free VRAM before each load (excluding ~0.7–1 GB used by the display). Active requests peaked above the target cap by up to 212 MiB (16 GB), 484 MiB (12 GB), and 436 MiB (8 GB) due to post-cache allocations. Across 3 runs (18–20 Nov 2026), accuracy varied by up to 5 answers at the extremes (8 GB bias 3: 13–18).
-
-Medians (min–max) of 3 runs, tokens/s:
-
-**16 GB:**
+**16 GB** (medians, min–max of 3 runs, tokens/s):
 
 | Bias | Short-prompt gen | vs. bias 0 | Gen after 30K | 20K prefill | Cache hit rate | Right (/50) | 7 checks |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -352,16 +323,9 @@ Medians (min–max) of 3 runs, tokens/s:
 
 </details>
 
-### WSL memory & NVIDIA power settings
-
-Tested on the same machine at bias 0 and 1:
-
-- **WSL2 RAM at 16 GB (vs. 14 GB):** +4% short-prompt speed at bias 0 and 1; +14% after a 30K prompt at bias 1 (unchanged at bias 0); ±2% on 20K prefill (median of 3 runs). At 18 GB, Windows fell below 3 GB free during loading and the test's memory guard aborted a run.
-- **NVIDIA "Prefer maximum performance":** No benefit; 2–4% slower over 2 runs each, and GPU clocks still dipped below 1500 MHz in 35–52% of samples (vs. 45–51% on default).
-
 ## Model fully in VRAM: Pro-Strata vs. llama.cpp
 
-When the entire model fits on the GPU (Qwen3.6-35B-A3B `UD-IQ3_XXS`), `strata-poly` runs **44% faster** than `llama.cpp`. It draws higher board power and peaks slightly warmer, but uses **~18% less energy per token** (median of 3 runs).
+When the entire model fits on the GPU (Qwen3.6-35B-A3B `UD-IQ3_XXS`), `strata-poly` runs **44% faster** than `llama.cpp` while using **~18% less energy per token** (median of 3 runs).
 
 <p align="center">
   <img src="docs/media/fits-vram.svg" alt="Model fully in VRAM: Pro-Strata 179.4 tok/s (+44% faster, 1.54 J/tok) vs llama.cpp 124.5 tok/s in WSL and 124.8 on Windows (1.84-1.87 J/tok)" width="100%">
@@ -370,7 +334,7 @@ When the entire model fits on the GPU (Qwen3.6-35B-A3B `UD-IQ3_XXS`), `strata-po
 <details>
 <summary><b>In-VRAM comparison: methodology and run-by-run data</b></summary>
 
-Unsloth Qwen3.6-35B-A3B `UD-IQ3_XXS` (all 10,496 routed experts in VRAM). Pro-Strata used `--max-context 16384 --threads 12`; `llama.cpp` 1.0.0 (build 12359) used `-ngl 99 -c 16384`. Identical prompt, temp 0, seed 1, thinking off; back-to-back 512-token outputs for 3 minutes, starting after cooling to 45 °C. Board power and temperature polled via `nvidia-smi` every 100 ms (not wall power). Tested 19–20 Nov 2026; resetting fan/clock tuning to defaults on 20 Nov lowered peak fan speeds (74–88% vs. 91–100%) and raised peak temps (79–82 °C vs. 71–75 °C) with identical speed and power.
+Unsloth Qwen3.6-35B-A3B `UD-IQ3_XXS` (all 10,496 routed experts in VRAM). Pro-Strata used `--max-context 16384 --threads 12`; `llama.cpp` 1.0.0 (build 12359) used `-ngl 99 -c 16384`. Identical prompt, temp 0, seed 1, thinking off; back-to-back 512-token outputs for 3 minutes, starting after cooling to 45 °C. Board power and temperature polled via `nvidia-smi` every 100 ms (not wall power). Tested 19–20 Nov 2026.
 
 | Engine | Date | Gen (tok/s) | Mean power | Peak temp | Peak fan | Energy / tok | 512-tok replies |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -386,30 +350,27 @@ Unsloth Qwen3.6-35B-A3B `UD-IQ3_XXS` (all 10,496 routed experts in VRAM). Pro-St
 
 </details>
 
-## Prefill & Inkling 2 highlights (v0.1.01)
+## What's new in v0.1.02
 
-Recent optimization passes (`v0.1.01` QFN prefill & Windows WDDM VidMm overhaul, plus `opt/speed-campaign`, Round 2, and Round 3) deliver high-throughput prefill, decode, kernel fusion, and Inkling chat-parser reliability across Windows CUDA, WSL2 Linux CUDA, and Steam Deck HIP.
-
-- **v0.1.01 QFN prefill & Windows WDDM overhaul (`strata` + `strata-poly`):**
-  - **32K single-chunk auto prefill** (`STRATA_PREFILL_AUTO_32K=0` opt-out) + **direct MoE scatter-accumulate** (`direct_bo`, removing `1.56–3.12 GiB` `m.Dm` and the `moe_combine` DRAM pass) + **adaptive sub-batched attention/HC-gated** (`4096`/`8192` tiles) shrink a 32K workspace to ~4.4–4.5 GiB, fitting 32K single-chunk on 20 GB & 16 GB and doubling chunk caps on 12 GB & 8 GB.
-  - **Faster `sm_80+` QSA prompt attention** (`prompt_attn_f16v2_kernel` **3.44×** faster / bit-exact; `prompt_attn_q4v3_kernel` **1.22×** faster), **prefill cache-bias routing** (`STRATA_PF_ROUTE_PRIOR`), and **48× faster vision prompt embedding** (`338 ms → 7 ms` @ 29K).
-  - **Windows WDDM VidMm demotion guard** (`clamp(total_vram / 8, 2048, 2560)` MiB auto reserve on `>= 15 GiB` Windows CUDA GPUs, overridable via `--vram-reserve-mib N` or `STRATA_WDDM_CUDA_RESERVE_MIB`), Windows `LendBackup` pre-warming, and expanded commit-safe auto RAM pool (`8G/6G` headroom).
-- **Round 3 partial-VRAM & Wave32 DP4A wins:** default-on CUDA `STRATA_SLOTS_WARP`, host-grouped `MmvqSlotsGrouped` expert deduplication on CUDA + Wave32 DP4A HIP (with 16-lane sub-warp down projections), per-layer `moe_card` CUDA/HIP graph replay on partial-VRAM tiers, Inkling 2 DSpark `n = 8..16` BF16/MMQ & `fused_ctrl` fast path, and QFN 80B `STRATA_PLE_BATCH=1` + low-VRAM auto `STRATA_RAM_ADAPT=1`.
-- **Inkling 2 chat parser resilience:** unmatched `<|message_model|>...<|end_message|>` blocks emit cleanly as content without silently dropping subsequent tool calls, and bare single-argument read-only tool blocks (`list`, `outline`, `search`, `skill`, `view`, and `read_file` with `path[:from-to]` line spans) recover into structured OpenAI `tool_calls` while blocking write/delete/exec tools (`chat_inkling_test` + live `probe-prompit.ts` verified).
+- **Qwen4-35B-A3B (`qwen4exp`) full release support (`strata`):** End-to-end PC (`UD-Q4_K_XL`, `UD-Q8_K_XL`) and Steam Deck (`UD-IQ3_XXS`, `UD-IQ4_XS`) support with Vision (`mmproj`), automatic embedded `blk.40.*` MTP extraction, zero-loss fused INT8 MoE prefill (`Q4_K`/`Q5_K`/`Q6_K`/`Q8_0`), and `G = 8` Tensor Core QSA attention.
+- **General chat-reader TEXT MODE (`unbiased-strata`):** Whenever a model writes a malformed native tool call the reader cannot follow, the front end latches into text mode and streams every remaining piece live as content (keeping timings flowing, preserving already-streamed tool calls, zero 500 throws, across every template and model).
+- **QFN 80B & Windows WDDM prefill overhaul (`strata` + `strata-poly`):** 32K single-chunk auto prefill, `direct_bo` scatter-accumulate (`1.56–3.12 GiB` VRAM saved), Windows WDDM VidMm demotion guard, and commit-safe auto RAM complement expansion (up to `8 GiB` Windows / `12 GiB` Linux).
+- **Steam Deck `gfx1033` HIP & Inkling 2 improvements:** Wave32 DP4A grouped MoE kernels, Inkling 2 DSpark verify fast path, and resilient Inkling read-only tool-call recovery.
 
 <details>
-<summary><b>Peak prefill, Inkling 2 GSQ-RCO, and APU optimization breakdown (v0.1.01)</b></summary>
+<summary><b>Technical optimization &amp; test-suite breakdown (v0.1.02)</b></summary>
 
-**Desktop highlights (RTX 3080 20 GB, Windows 11 x64, Driver `616.56`, 16K–128K context, `--cache-bias 1`):**
-
-| Model & Quant | Prefill throughput | Decode throughput | Key optimizations |
-| --- | --- | --- | --- |
-| **Qwen3.8-Flash-Next 80B `UD-IQ3_XXS`** *(Vision + MTP)* | **`1,649–2,237 tok/s`** across all 12 KV×Ctx cells + Vision (`2,101` on `fp16 128K`, **+48.5%**; `1,724–1,836` on 12 GB, **2.28×**) | **`41–79 tok/s`** *(20 GB)* · **`37–61`** *(16 GB)* · **`26–31`** *(12 GB)* · **`14–17`** *(8 GB)* | 32K single-chunk auto prefill, `direct_bo` scatter-accumulate, adaptive sub-batched attention, `f16v2`/`q4v3` QSA kernels, `STRATA_PF_ROUTE_PRIOR`, 48× vision batch-embed, Windows WDDM VidMm reserve + `LendBackup` pre-warm |
-| **Inkling 2 Mini `GSQ-RCO IQ3_S`** *(Vision + DSpark)* | **`1,852–2,059 tok/s`** *(20 GB)* · **`1,775–2,047`** *(16 GB)* · **`1,648`** *(12 GB)* · **`1,239`** *(8 GB)* | **`58–75 tok/s`** *(20 GB)* · **`44–56`** *(8–16 GB)* | Native GPU `IQ1_S`/`IQ3_S` MMQ & decode kernels, `n >= 8` BF16/MMQ & `fused_ctrl` DSpark verify, shared-KV `dflash_attend`, WDDM VidMm reserve guard, resilient Inkling tool-call parser |
-| **Qwen3.6-35B-A3B `UD-IQ3_XXS`** | **`3,045–3,866 tok/s`** *(20 GB)* · **`3,823`** *(16 GB)* · **`2,120`** *(12 GB)* · **`2,561`** *(8 GB)* | **`169–192 tok/s`** *(20 GB)* · **`104–160`** *(8–16 GB)* | Default-on CUDA `STRATA_SLOTS_WARP`, per-layer `moe_card`, `MmvqSlotsGrouped`, fused `add_rms_norm_q8_1` & `swiglu_quantize_q8_1` |
-| **Gemma 4 26B-A4B `QAT-UD-Q4_K_XL`** *(Vision + MTP)* | **`2,231–3,760 tok/s`** *(20 GB)* · **`2,597–2,868`** *(16 GB)* · **`1,882`** *(12 GB)* · **`3,028`** *(8 GB)* | **`106–156 tok/s`** *(20 GB)* · **`89–122`** *(8–16 GB)* | Fused `gemma4_post_attn_pre_moe` & `gemma4_tail`, per-layer `moe_card` |
-
-**Steam Deck (`gfx1033` HIP, SteamOS, 8K context, `--cache-bias 1`):** Qwen 3.6 **`156.9 / 18.9 tok/s`** (`q8_0`), Gemma 4 **`163.5 / 13.2 tok/s`** (`int8` + MTP), Inkling `GSQ-RCO Q2_K_XL` **`47.3 / 6.1 tok/s`** (`q8_0` + Vision + DSpark), QFN 80B **`39.0 / 2.4 tok/s`** (`q8_0`, **+14.0% prefill / +26.3% decode** vs. v0.1.0; `6/6` native `gfx1033` unit suites PASS).
+- **Qwen4-35B & QFN 80B CUDA kernels (`strata`):**
+  - Native fused INT8 Tensor Core MoE prefill templated on `(2048, 512)` and `(2560, 640)` with zero-spill 4-thread-per-row double-buffered `Q4_K`/`Q5_K`/`Q6_K` decode, `Q8_0` decode, and `direct_bo` scatter-accumulate (eliminating `m.Dm`, host grouping, gather, dequant, and `moe_combine`).
+  - Templated `G = 8` / `G = 12` `sm_80+` QSA prompt attention (`prompt_attn_f16v2_kernel` 3.44× faster / bit-exact; `prompt_attn_q4v3_kernel` 1.22× faster), prefill cache-bias routing (`STRATA_PF_ROUTE_PRIOR`), and 48× faster vision batch-embedding (`338 ms → 7 ms` @ 29K).
+  - Windows WDDM VidMm reserve guard (`clamp(total_vram / 8, 2048, 2560)` MiB on `>= 15 GiB` cards, overridable via `--vram-reserve-mib N` or `STRATA_WDDM_CUDA_RESERVE_MIB`), `LendBackup` pre-warming, and `STRATA_AUTO_RAM_BUDGET` (`8 GiB` Windows WDDM-safe cap / `12 GiB` Linux, `6 GiB` RAM/commit headroom).
+- **Partial-VRAM, Wave32 DP4A & Inkling 2 (`strata-poly` + `unbiased-strata`):**
+  - Default-on CUDA `STRATA_SLOTS_WARP`, host-grouped `MmvqSlotsGrouped` expert deduplication on CUDA + Wave32 DP4A HIP (16-lane sub-warp down projections), per-layer `moe_card` CUDA/HIP graph replay, and Inkling 2 DSpark `n = 8..16` BF16/MMQ + `fused_ctrl` fast path.
+  - Marked upstream copy `frontend/llama-vocab.cpp` keeps `third_party/llama.cpp` 100% clean upstream (`upstream_copy_test` checks all 10 files).
+  - General TEXT MODE (`frontend/server-task.cpp`, `frontend/chat.cpp`, `frontend/parse_drop_log.hpp`, verified by `chat_text_mode_test`) plus Inkling unmatched-block and bare read-only tool recovery (`chat_inkling_test`).
+- **Verification suites (0 failures):**
+  - **Windows CUDA (24/24 PASS):** `chat_text_mode_test`, `chat_inkling_test`, `parse_drop_log_test` (40/40), `server_task_copy_test`, `upstream_copy_test` (10 files), `route_test` (291/291), `pack_test`, `mtp_test`, `model_family_test`, `arch_defaults_test`, `ple_reader_test --selftest`, `prompt_timing_test` (11/11), `qsa_prompt_attn_parity`, `gr_upmix_parity`, `native_grouped_parity`, `gdn_rec_parity`, `poly_kv_rules_test`, `poly_tight_test`, `prefill_fused_iq_test` (all IQ pairs + all 5 Qwen4 `2048×512` pairs).
+  - **Steam Deck `gfx1033` HIP (12/12 PASS):** `pack_test`, `mtp_test`, `model_family_test`, `route_test` (290/290), `arch_defaults_test`, `ple_reader_test --selftest`, `prompt_timing_test`, `chat_text_mode_test`, `chat_inkling_test`, `parse_drop_log_test`, `server_task_copy_test`, `upstream_copy_test` (10 files).
 
 </details>
 
@@ -448,7 +409,7 @@ On the Steam Deck, launch with `AMD_OPT_FLUSH=0 HSA_ENABLE_SDMA=0` ([details](ht
 
 ## Automatic engine selection
 
-Point the front end at `strata-poly` and any GGUF; it inspects the file and picks the right engine automatically. Supported models run on `strata-poly`, while Qwen3.8-Flash-Next (`qwen4exp`) routes to the `strata` binary in the same folder and configures itself on first run.
+Point the front end at `strata-poly` and any GGUF; it inspects the file and picks the right engine automatically. Supported models run on `strata-poly`, while Qwen4-35B-A3B and Qwen3.8-Flash-Next 80B (`qwen4exp`) route to the `strata` binary in the same folder and configure themselves on first run.
 
 <details>
 <summary><b>What the front end handles automatically for <code>strata</code></b></summary>
@@ -459,8 +420,8 @@ Point the front end at `strata-poly` and any GGUF; it inspects the file and pick
 | **Expert profile** | Loads the matching shape profile from `data/`. |
 | **Flag translation** | Translates `strata-poly` flags and logs any dropped ones (`--kv q8_0` → `int8`, `--lookup 0` disables repeat guesses, `--cache-bias F` → `STRATA_ROUTE_PRIOR=F`; `--tail-skip`, `--vram-reserve-mib`, and `--resident-budget-gib` pass through). |
 | **Vision** | Passes `--vision` automatically when `--mmproj` is provided. |
-| **Memory sizing** | Maps experts from the GGUF when RAM is tight and sizes the cache to free VRAM (leaving `1,200 MiB` free on shared-memory GPUs and `clamp(total_vram / 8, 2048, 2560)` MiB on ≥15 GiB Windows WDDM CUDA GPUs to prevent silent VidMm demotion; explicit `--vram-reserve-mib N` or `STRATA_WDDM_CUDA_RESERVE_MIB` overrides). On high-RAM hosts, the default `2 GiB` disk RAM budget auto-expands up to `5 GiB` when ≥8 GiB RAM and ≥6 GiB commit stay free (`STRATA_AUTO_RAM_BUDGET=0` opts out); integrated APUs keep the complement and refill ring pageable to save GTT. Prints each choice as `strata auto:`, respects explicit overrides, and can be disabled with `--no-auto-setup`. |
-| **MTP draft layer** | With `--draft-model` (Unsloth's `mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf`), runs `strata-mtp` on first use (~26 s on Deck) and passes `--mtp --spec 3 --spec-min-p 0.5`. Uses ~840 MiB from the expert cache; disable with `--no-draft`. |
+| **Memory sizing** | Maps experts from the GGUF when RAM is tight and sizes the cache to free VRAM (leaving `1,200 MiB` free on shared-memory GPUs and `clamp(total_vram / 8, 2048, 2560)` MiB on ≥15 GiB Windows WDDM CUDA GPUs to prevent silent VidMm demotion; explicit `--vram-reserve-mib N` or `STRATA_WDDM_CUDA_RESERVE_MIB` overrides). On high-RAM hosts, the default `2 GiB` disk RAM budget auto-expands up to `8 GiB` on Windows (`12 GiB` on Linux) when ≥6 GiB RAM and ≥6 GiB commit stay free (`STRATA_AUTO_RAM_BUDGET=0` opts out); integrated APUs keep the complement and refill ring pageable to save GTT. Prints each choice as `strata auto:`, respects explicit overrides, and can be disabled with `--no-auto-setup`. |
+| **MTP draft layer** | Automatically extracts embedded `blk.40.*` MTP from Qwen4-35B-A3B trunk GGUFs (no `--draft-model` required), or extracts standalone `--draft-model` GGUFs (e.g. `mtp-Qwen4-35B-A3B-Q8_0.gguf`, `mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf`) via `strata-mtp` on first use and passes `--mtp --spec 3 --spec-min-p 0.5`. Disable with `--no-draft`. |
 
 </details>
 

@@ -1,0 +1,201 @@
+﻿{
+    "mode":  "filled_depth_256k",
+    "config":  {
+                   "kv":  "q8_0",
+                   "cache_bias":  1,
+                   "max_context":  262144,
+                   "max_tokens":  128,
+                   "temperature":  0,
+                   "version":  "v0.1.02"
+               },
+    "timestamp":  "2026-12-05T03:14:31.1460875+08:00",
+    "models":  [
+                   {
+                       "expert_slots":  4630,
+                       "load_s":  11.2,
+                       "quant":  "UD-Q4_K_XL",
+                       "steps":  [
+                                     {
+                                         "prompt_ms":  2202.6,
+                                         "tg_tps":  116.2,
+                                         "depth":  "5K",
+                                         "predicted_ms":  1092.8,
+                                         "prompt_n":  4742,
+                                         "wall_s":  3.31,
+                                         "total_tokens":  4742,
+                                         "vram_mib":  17937,
+                                         "cache_n":  0,
+                                         "tpot_ms":  8.6,
+                                         "reply_head":  "Section 44 reports layer 24, slot 1554, running asynchronous NVMe direct block reads into pinned host sl",
+                                         "pp_tps":  2152.9,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  7065,
+                                         "tg_tps":  116.7,
+                                         "depth":  "32K",
+                                         "predicted_ms":  1088.4,
+                                         "prompt_n":  24148,
+                                         "wall_s":  8.18,
+                                         "total_tokens":  28886,
+                                         "vram_mib":  17871,
+                                         "cache_n":  4738,
+                                         "tpot_ms":  8.6,
+                                         "reply_head":  "Section 269",
+                                         "pp_tps":  3418,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  10110.4,
+                                         "tg_tps":  118.3,
+                                         "depth":  "64K",
+                                         "predicted_ms":  1073.5,
+                                         "prompt_n":  31043,
+                                         "wall_s":  11.22,
+                                         "total_tokens":  59925,
+                                         "vram_mib":  17920,
+                                         "cache_n":  28882,
+                                         "tpot_ms":  8.5,
+                                         "reply_head":  "",
+                                         "pp_tps":  3070.4,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  22944.3,
+                                         "tg_tps":  67,
+                                         "depth":  "128K",
+                                         "predicted_ms":  1896.2,
+                                         "prompt_n":  61732,
+                                         "wall_s":  24.91,
+                                         "total_tokens":  121653,
+                                         "vram_mib":  17882,
+                                         "cache_n":  59921,
+                                         "tpot_ms":  14.9,
+                                         "reply_head":  "",
+                                         "pp_tps":  2690.5,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  47267.9,
+                                         "tg_tps":  95.2,
+                                         "depth":  "256K",
+                                         "predicted_ms":  1333.5,
+                                         "prompt_n":  120121,
+                                         "wall_s":  48.74,
+                                         "total_tokens":  241770,
+                                         "vram_mib":  17890,
+                                         "cache_n":  121649,
+                                         "tpot_ms":  10.5,
+                                         "reply_head":  "",
+                                         "pp_tps":  2541.3,
+                                         "predicted_n":  128
+                                     }
+                                 ],
+                       "vram_after_load":  17855,
+                       "draft_stats":  [
+                                           { "depth": "5K", "acc": 79, "n": 86, "pct": 91.9 },
+                                           { "depth": "32K", "acc": 73, "n": 90, "pct": 81.1 },
+                                           { "depth": "64K", "acc": 68, "n": 81, "pct": 84.0 },
+                                           { "depth": "128K", "acc": 74, "n": 99, "pct": 74.7 },
+                                           { "depth": "256K", "acc": 68, "n": 85, "pct": 80.0 }
+                                       ]
+                   },
+                   {
+                       "expert_slots":  2555,
+                       "load_s":  10.12,
+                       "quant":  "UD-Q8_K_XL",
+                       "steps":  [
+                                     {
+                                         "prompt_ms":  2912.1,
+                                         "tg_tps":  55.5,
+                                         "depth":  "5K",
+                                         "predicted_ms":  2286.7,
+                                         "prompt_n":  4742,
+                                         "wall_s":  5.21,
+                                         "total_tokens":  4742,
+                                         "vram_mib":  18008,
+                                         "cache_n":  0,
+                                         "tpot_ms":  18,
+                                         "reply_head":  "Section 44 reports layer 31 slot 1685\u0027s multi-token prediction speculative verification with tree-free linear draft acce",
+                                         "pp_tps":  1628.4,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  10869.7,
+                                         "tg_tps":  56.5,
+                                         "depth":  "32K",
+                                         "predicted_ms":  2249.7,
+                                         "prompt_n":  24171,
+                                         "wall_s":  13.14,
+                                         "total_tokens":  28909,
+                                         "vram_mib":  18383,
+                                         "cache_n":  4738,
+                                         "tpot_ms":  17.7,
+                                         "reply_head":  "Section 269 reports layer 6 slot 2488\u0027s WDDM pinned host memory budgeting and page-locked staging arenas under strict VR",
+                                         "pp_tps":  2223.7,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  10303.9,
+                                         "tg_tps":  68.8,
+                                         "depth":  "64K",
+                                         "predicted_ms":  1846.6,
+                                         "prompt_n":  31083,
+                                         "wall_s":  12.19,
+                                         "total_tokens":  59988,
+                                         "vram_mib":  18080,
+                                         "cache_n":  28905,
+                                         "tpot_ms":  14.5,
+                                         "reply_head":  "Section 554 reports layer 1 slot 2959\u0027s quantized sparse attention top-k page selection with INT8 Tensor Core scoring an",
+                                         "pp_tps":  3016.6,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  28116.9,
+                                         "tg_tps":  65.1,
+                                         "depth":  "128K",
+                                         "predicted_ms":  1951.5,
+                                         "prompt_n":  61775,
+                                         "wall_s":  30.15,
+                                         "total_tokens":  121759,
+                                         "vram_mib":  18381,
+                                         "cache_n":  59984,
+                                         "tpot_ms":  15.4,
+                                         "reply_head":  "Section 1119 reports layer 36 slot 3246\u0027s long-context prefix cache reuse across incremental multi-turn agent transcript",
+                                         "pp_tps":  2197.1,
+                                         "predicted_n":  128
+                                     },
+                                     {
+                                         "prompt_ms":  54337.7,
+                                         "tg_tps":  51.7,
+                                         "depth":  "256K",
+                                         "predicted_ms":  2457.8,
+                                         "prompt_n":  120159,
+                                         "wall_s":  56.93,
+                                         "total_tokens":  241914,
+                                         "vram_mib":  17939,
+                                         "cache_n":  121755,
+                                         "tpot_ms":  19.3,
+                                         "reply_head":  "Section 2209 reports layer 26 slot 2676\u0027s gated delta network recurrent state propagation and causal depthwise convoluti",
+                                         "pp_tps":  2211.3,
+                                         "predicted_n":  128
+                                     }
+                                 ],
+                       "vram_after_load":  18331,
+                       "draft_stats":  [
+                                           { "depth": "5K", "acc": 75, "n": 88, "pct": 85.2 },
+                                           { "depth": "32K", "acc": 77, "n": 84, "pct": 91.7 },
+                                           { "depth": "64K", "acc": 79, "n": 89, "pct": 88.8 },
+                                           { "depth": "128K", "acc": 81, "n": 98, "pct": 82.7 },
+                                           { "depth": "256K", "acc": 84, "n": 112, "pct": 75.0 }
+                                       ]
+                   }
+               ],
+    "hardware":  {
+                     "gpu":  "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+                     "cpu":  "AMD Ryzen 7 7800X3D 8-Core Processor",
+                     "ram":  "32 GB DDR5",
+                     "storage":  "Samsung 990 PRO NVMe SSD",
+                     "os":  "Windows 11 x64"
+                 }
+}

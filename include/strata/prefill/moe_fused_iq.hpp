@@ -19,15 +19,16 @@
 
 namespace strata::prefill::fused {
 
-/// One layer's native expert geometry (cpu::NativeFmt's fields the kernels read; n_embd 2560, n_ff 640).
+/// One layer's native expert geometry (cpu::NativeFmt's fields the kernels read; e.g. 2560/640 QFN or 2048/512 Qwen4-35B).
 struct NativeGeom {
     int gu_type = -1, d_type = -1;    ///< ggml types
     size_t gu_row = 0, d_row = 0;     ///< bytes per gate/up row and per down row
     size_t up_off = 0, down_off = 0;  ///< inside the blob
+    int n_embd = 2560, n_ff = 640;    ///< layer hidden / FFN dimensions
 };
 
 /// enabled() (STRATA_PF_FUSED=1 on sm_80+), and the kernels cover this gate/up and down pair on this device.
-bool native_supported(int gu_type, int d_type);
+bool native_supported(int gu_type, int d_type, int n_embd = 2560, int n_ff = 640);
 
 /// x [rows][cols] FP32 -> `xa` (act_bytes(rows, cols)): int8 per 32 values in natural order, the native kernels' form.
 void quantize_act_native(const float* x, int64_t rows, int64_t cols, void* xa, void* stream);

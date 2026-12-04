@@ -11,5 +11,9 @@ namespace strata::kernels {
 /// (softmax over the 512 unbiased logits) renormalised over the 10 picked, as the native router does.
 void route_prior_top10(const float* logits, const int32_t* res_layer, float lambda, int32_t* ids, float* weights,
                        int n_tok, void* stream);
+/// Generalized cache-conditioned top-k routing (supports 512/10 for QFN and 256/8 for Qwen4-35B-A3B).
+bool route_prior_topk_supported(int n_expert, int k);
+void route_prior_topk(const float* logits, const int32_t* res_layer, float lambda, int32_t* ids, float* weights,
+                      int n_expert, int k, int n_tok, void* stream);
 
 }  // namespace strata::kernels

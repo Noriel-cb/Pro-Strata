@@ -654,6 +654,19 @@ bool Gemm::init(void* stream, int64_t scratch_elems, std::string& err) {
     return true;
 }
 
+namespace {
+bool grow(uint16_t*& p, int64_t& have, int64_t want) {   // `have`, `want`: 2-byte elements
+    if (have >= want) return true;
+    if (p) cudaFree(p);
+    p = nullptr;
+    have = 0;
+    if (cudaMalloc((void**) &p, (size_t) want * 2) != cudaSuccess) { cudaGetLastError(); p = nullptr; return false; }
+    have = want;
+    return true;
+}
+constexpr int64_t kXSliceElems = 16ll << 20;   // 32 MiB of FP16 activations per slice (64 MiB as fp32)
+}  // namespace
+
 #if !defined(__HIPCC__)
 // ---- below sm_80: BF16 GEMMs without BF16 tensor cores (PR #655, #540, #395) ----------------------------------------
 // Turing and Volta have no BF16 tensor cores: cublasGemmEx on CUDA_R_16BF inputs falls back to a SIMT fp32 kernel
@@ -724,16 +737,6 @@ int bf16_path() {
     if (forced >= 0) return forced != 0 ? 1 : 0;
     return cc < 75 ? 1 : 0;
 }
-bool grow(uint16_t*& p, int64_t& have, int64_t want) {   // `have`, `want`: 2-byte elements
-    if (have >= want) return true;
-    if (p) cudaFree(p);
-    p = nullptr;
-    have = 0;
-    if (cudaMalloc((void**) &p, (size_t) want * 2) != cudaSuccess) { cudaGetLastError(); p = nullptr; return false; }
-    have = want;
-    return true;
-}
-constexpr int64_t kXSliceElems = 16ll << 20;   // 32 MiB of FP16 activations per slice (64 MiB as fp32)
 
 #if defined(STRATA_EXPERIMENTAL_SM60)
 // ---- Pascal, opt-in (STRATA_DENSE_F32=1): the dense projections' FP16-operand GEMMs as cublasSgemm ----------------
@@ -914,9 +917,13 @@ bool Gemm::bf16_converts_x() const {
     return bf16_path() == 1;
 #endif
 }
-__global__ void f16_to_bf16_kernel(const __half* __restrict__ in, uint16_t* __restrict__ out, int64_t n) {
+__global__ void f16_to_bf16_kernel(const __half* __restrict__ in, uint16_t* __restrict__ out, int64_t n,
+                                   int64_t K, int64_t ldx) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) out[i] = (uint16_t) (__float_as_uint(__half2float(in[i])) >> 16);   // exact: the value was a BF16
+    if (i < n) {
+        const int64_t src = ldx > 0 ? (i / K) * ldx + (i % K) : i;
+        out[i] = (uint16_t) (__float_as_uint(__half2float(in[src])) >> 16);
+    }
 }
 void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64_t N, int64_t K, int64_t ldy,
                 float beta, int64_t ldx, bool x_f16) {
@@ -928,7 +935,7 @@ void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64
     // hipBLASLt; it returns false for shapes it does not take (and off gfx11) and this falls through
     static const bool wmma_on = [] { const char* v = std::getenv("STRATA_WMMA_GEMM"); return v && v[0] != 0 && v[0] != '0'; }();
     static const bool bf16_on = [] { const char* v = std::getenv("STRATA_WMMA_BF16"); return !v || (v[0] != 0 && v[0] != '0'); }();
-    if (wmma_on && bf16_on && ldx == 0 && T >= 16 && (beta == 0.0f || beta == 1.0f) &&
+    if (wmma_on && bf16_on && !x_f16 && ldx == 0 && T >= 16 && (beta == 0.0f || beta == 1.0f) &&
         strata_wmma_gemm_bf16(X, W, Y, T, N, K, ldy, beta, stream_)) {
         return;
     }
@@ -949,15 +956,15 @@ void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64
 #endif
     const float alpha = 1.0f;
 #if defined(__HIPCC__) && defined(STRATA_HIPBLASLT_AVAILABLE)
-    if (try_hipblaslt(hipblaslt_state_, strata::prefill::hipblaslt::InputType::bf16, X, W, Y, T, N, K, ldy,
-                      beta, stream_, ldx)) {
+    if (!x_f16 && try_hipblaslt(hipblaslt_state_, strata::prefill::hipblaslt::InputType::bf16, X, W, Y, T, N, K, ldy,
+                                beta, stream_, ldx)) {
         STRATA_ABSORB_HIPBLAS_STICKY("hipBLASLt bf16");
         return;
     }
 #endif
 #if defined(__HIPCC__)
     // a padded X (STRATA_PF_PAD, ldx > K) keeps the native call: the widening copies contiguous rows
-    if (ldx == 0 && rdna2_sgemm(X, W, Y, T, N, K, ldy, beta, true)) return;
+    if (!x_f16 && ldx == 0 && rdna2_sgemm(X, W, Y, T, N, K, ldy, beta, true)) return;
 #endif
 #if !defined(__HIPCC__)
 #if defined(STRATA_EXPERIMENTAL_SM60)
@@ -1022,22 +1029,21 @@ void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64
         }
     }
 #endif
-#if !defined(__HIPCC__)
-    if (x_f16) {   // not the tensor-core path after all (one output row, or no room): X back to BF16, a slice at a time
+    if (x_f16) {   // not the tensor-core/f16_io path after all (one output row, no room, or HIP non-f16_io): X back to BF16
         const int64_t x_rows = std::max<int64_t>(1, std::min<int64_t>(T, kXSliceElems / K));
         if (!grow(tc_x_, tc_x_elems_, x_rows * K)) {
             std::fprintf(stderr, "prefill gemm: no GPU memory for converting an FP16 image back to BF16\n");
             std::exit(1);
         }
+        const int64_t stride = ldx > 0 ? ldx : K;
         for (int64_t t0 = 0; t0 < T; t0 += x_rows) {
             const int64_t n = std::min<int64_t>(x_rows, T - t0);
             f16_to_bf16_kernel<<<(unsigned) ((n * K + 255) / 256), 256, 0, (cudaStream_t) stream_>>>(
-                reinterpret_cast<const __half*>(X + t0 * K), tc_x_, n * K);
+                reinterpret_cast<const __half*>(X + t0 * stride), tc_x_, n * K, K, ldx);
             bf16(tc_x_, W, Y + t0 * ldy, n, N, K, ldy, beta, 0, false);
         }
         return;
     }
-#endif
     // Column-major view: Y^T[N, T] = W[N, K] (stored K x N col-major, transposed) . X^T[K, T].
     ck(cublasGemmEx((cublasHandle_t) handle_, CUBLAS_OP_T, CUBLAS_OP_N, (int) N, (int) T, (int) K, &alpha, W,
                     CUDA_R_16BF, (int) K, X, CUDA_R_16BF, (int) (ldx ? ldx : K), &beta, Y, CUDA_R_32F, (int) ldy,

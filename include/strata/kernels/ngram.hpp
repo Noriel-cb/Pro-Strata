@@ -91,8 +91,13 @@ struct PleConsts {
     uint64_t mult[NGRAM_SIZE];
     uint64_t vocab[PLE_N_HEADS];
     uint64_t offset[PLE_N_HEADS];
+    int32_t eos_token_id = PLE_EOS_TOKEN_ID;
+    int32_t image_token_id = 248056;
 };
 PleConsts ple_artifact_consts();
+/// Loads PLE hash constants from a GGUF file's metadata (`qwen4exp.ple.*`), falling back to `ple_artifact_consts()`
+/// only if the file lacks those keys.
+bool ple_consts_from_gguf(const std::string& gguf_path, PleConsts& out, std::string& err);
 
 /// `mixed_n = (ctx[0]*m[0]) ^ (ctx[1]*m[1]) ^ ... ^ (ctx[n-1]*m[n-1])` in uint64.
 ///
@@ -201,6 +206,8 @@ public:
     /// True when `PleIoOptions::lock` was asked for and the OS lock succeeded (false: pages only pre-touched).
     bool locked() const;
     uint64_t rows() const;
+    int head_dim() const;
+    int embd_dim() const;
     /// "IQ4_NL" or "F8_E4M3" (a GGUF from tools/ple_fp8_pack.py: type I8, strata.ple.format = f8_e4m3).
     const char* format() const;
 

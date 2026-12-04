@@ -1,0 +1,1133 @@
+﻿{
+    "mode":  "kv_context_matrix",
+    "timestamp":  "2026-12-05T01:57:24+08:00",
+    "hardware":  {
+                     "gpu":  "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+                     "cpu":  "AMD Ryzen 7 7800X3D 8-Core Processor",
+                     "ram":  "32 GB DDR5",
+                     "storage":  "Samsung 990 PRO NVMe SSD",
+                     "os":  "Windows 11 x64"
+                 },
+    "cells":  [
+                  {
+                      "id":  "fp16_16k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "fp16",
+                      "ctx":  16384,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  12.68,
+                      "idle_gpu":  {
+                                       "pwr_w":  100.83,
+                                       "temp_c":  51,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1704,
+                                       "clk_mhz":  1710
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  38.7,
+                                       "temp_c":  49,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17756,
+                                       "clk_mhz":  630
+                                   },
+                      "peak_vram_mib":  17873,
+                      "expert_slots":  6148,
+                      "prefill_cap":  16384,
+                      "prompts":  [
+                                      {
+                                          "name":  "med_5k",
+                                          "vision":  false,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5179,
+                                          "prompt_ms":  3348.2,
+                                          "pp_tps":  1546.8,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  2297.4,
+                                          "tg_tps":  55.3,
+                                          "draft_acc":  64,
+                                          "draft_n":  83,
+                                          "wall_s":  5.68,
+                                          "vram_mib":  17873,
+                                          "reply_preview":  "**Bottleneck:** On memory-constrained accelerators and shared-memory APUs, the limiting factor for sparse MoE models is keeping frequently r"
+                                      },
+                                      {
+                                          "name":  "full_15k",
+                                          "vision":  false,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15786,
+                                          "prompt_ms":  5692.7,
+                                          "pp_tps":  2773,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1029,
+                                          "tg_tps":  123.4,
+                                          "draft_acc":  69,
+                                          "draft_n":  81,
+                                          "wall_s":  6.74,
+                                          "vram_mib":  17749,
+                                          "reply_preview":  "The user asks a question about the brief. The brief is highly repetitive (180 identical segments). The question: \"In two concise sentences, "
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.9
+                  },
+                  {
+                      "id":  "q8_0_16k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  16384,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  12.66,
+                      "idle_gpu":  {
+                                       "pwr_w":  119.15,
+                                       "temp_c":  57,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1587,
+                                       "clk_mhz":  1830
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  38.62,
+                                       "temp_c":  52,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17633,
+                                       "clk_mhz":  330
+                                   },
+                      "peak_vram_mib":  18085,
+                      "expert_slots":  6095,
+                      "prefill_cap":  16384,
+                      "prompts":  [
+                                      {
+                                          "name":  "med_5k",
+                                          "vision":  false,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5179,
+                                          "prompt_ms":  2221.1,
+                                          "pp_tps":  2331.7,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  995.4,
+                                          "tg_tps":  127.6,
+                                          "draft_acc":  71,
+                                          "draft_n":  84,
+                                          "wall_s":  3.22,
+                                          "vram_mib":  17735,
+                                          "reply_preview":  "**Bottleneck:** On memory-constrained accelerators and shared-memory APUs,"
+                                      },
+                                      {
+                                          "name":  "full_15k",
+                                          "vision":  false,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15786,
+                                          "prompt_ms":  5334.2,
+                                          "pp_tps":  2959.4,
+                                          "predicted_n":  107,
+                                          "predicted_ms":  1701.7,
+                                          "tg_tps":  62.3,
+                                          "draft_acc":  57,
+                                          "draft_n":  71,
+                                          "wall_s":  7.05,
+                                          "vram_mib":  18085,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory on memory-constrained accelerators and shared-memo"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.9
+                  },
+                  {
+                      "id":  "q4_0_16k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q4_0",
+                      "ctx":  16384,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  12.68,
+                      "idle_gpu":  {
+                                       "pwr_w":  122.77,
+                                       "temp_c":  59,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  2080,
+                                       "clk_mhz":  1830
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  44.78,
+                                       "temp_c":  55,
+                                       "mclk_mhz":  9368,
+                                       "vram_mib":  18027,
+                                       "clk_mhz":  1710
+                                   },
+                      "peak_vram_mib":  18172,
+                      "expert_slots":  6340,
+                      "prefill_cap":  16384,
+                      "prompts":  [
+                                      {
+                                          "name":  "med_5k",
+                                          "vision":  false,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5179,
+                                          "prompt_ms":  3087,
+                                          "pp_tps":  1677.7,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1363.7,
+                                          "tg_tps":  93.1,
+                                          "draft_acc":  61,
+                                          "draft_n":  75,
+                                          "wall_s":  4.46,
+                                          "vram_mib":  18172,
+                                          "reply_preview":  "**Bottleneck:** On memory-constrained accelerators and shared-memory APUs, sparse MoE inference is limited by keeping frequently routed \"hot"
+                                      },
+                                      {
+                                          "name":  "full_15k",
+                                          "vision":  false,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15786,
+                                          "prompt_ms":  5836.2,
+                                          "pp_tps":  2704.8,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1167.6,
+                                          "tg_tps":  108.8,
+                                          "draft_acc":  63,
+                                          "draft_n":  82,
+                                          "wall_s":  7.03,
+                                          "vram_mib":  17962,
+                                          "reply_preview":  "**Bottleneck:** On memory-constrained acceler"
+                                      }
+                                  ],
+                      "decode_hit_pct":  99
+                  },
+                  {
+                      "id":  "fp16_64k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "fp16",
+                      "ctx":  65536,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  11.62,
+                      "idle_gpu":  {
+                                       "pwr_w":  121.9,
+                                       "temp_c":  60,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1283,
+                                       "clk_mhz":  1830
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  106.62,
+                                       "temp_c":  58,
+                                       "mclk_mhz":  9368,
+                                       "vram_mib":  18449,
+                                       "clk_mhz":  1710
+                                   },
+                      "peak_vram_mib":  18449,
+                      "expert_slots":  5687,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_58k",
+                                          "vision":  false,
+                                          "target_tok":  58000,
+                                          "prompt_n":  60666,
+                                          "prompt_ms":  21490,
+                                          "pp_tps":  2823,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1095.6,
+                                          "tg_tps":  115.9,
+                                          "draft_acc":  69,
+                                          "draft_n":  79,
+                                          "wall_s":  22.65,
+                                          "vram_mib":  18091,
+                                          "reply_preview":  "The bottleneck is expert residency: on memory-constrained"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.3
+                  },
+                  {
+                      "id":  "q8_0_64k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  65536,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  11.6,
+                      "idle_gpu":  {
+                                       "pwr_w":  122.42,
+                                       "temp_c":  63,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1484,
+                                       "clk_mhz":  1830
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  40.85,
+                                       "temp_c":  57,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17815,
+                                       "clk_mhz":  270
+                                   },
+                      "peak_vram_mib":  17840,
+                      "expert_slots":  5906,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_58k",
+                                          "vision":  false,
+                                          "target_tok":  58000,
+                                          "prompt_n":  60666,
+                                          "prompt_ms":  16578.2,
+                                          "pp_tps":  3659.4,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1035.3,
+                                          "tg_tps":  122.7,
+                                          "draft_acc":  73,
+                                          "draft_n":  85,
+                                          "wall_s":  17.65,
+                                          "vram_mib":  17840,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory while streaming \"cold\" experts from NVMe or system"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.5
+                  },
+                  {
+                      "id":  "q4_0_64k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q4_0",
+                      "ctx":  65536,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  12.12,
+                      "idle_gpu":  {
+                                       "pwr_w":  118.38,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1407,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  42.35,
+                                       "temp_c":  57,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17708,
+                                       "clk_mhz":  225
+                                   },
+                      "peak_vram_mib":  17708,
+                      "expert_slots":  6057,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_58k",
+                                          "vision":  false,
+                                          "target_tok":  58000,
+                                          "prompt_n":  60666,
+                                          "prompt_ms":  17637.6,
+                                          "pp_tps":  3439.6,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1045.2,
+                                          "tg_tps":  121.5,
+                                          "draft_acc":  69,
+                                          "draft_n":  78,
+                                          "wall_s":  18.76,
+                                          "vram_mib":  17653,
+                                          "reply_preview":  "**Bottleneck:** For sparse MoE models on memory-constrained accelerators and shared-memory APUs, the core problem is keeping frequently rout"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.3
+                  },
+                  {
+                      "id":  "fp16_128k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "fp16",
+                      "ctx":  131072,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.62,
+                      "idle_gpu":  {
+                                       "pwr_w":  119.27,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1326,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  41.46,
+                                       "temp_c":  58,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17680,
+                                       "clk_mhz":  300
+                                   },
+                      "peak_vram_mib":  17710,
+                      "expert_slots":  4816,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_60k",
+                                          "vision":  false,
+                                          "target_tok":  60000,
+                                          "prompt_n":  62778,
+                                          "prompt_ms":  18817.2,
+                                          "pp_tps":  3336.2,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1392.5,
+                                          "tg_tps":  91.2,
+                                          "draft_acc":  58,
+                                          "draft_n":  73,
+                                          "wall_s":  20.25,
+                                          "vram_mib":  17710,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory while streaming \"cold\" experts from NVMe or system"
+                                      }
+                                  ],
+                      "decode_hit_pct":  97.5
+                  },
+                  {
+                      "id":  "q8_0_128k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  131072,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  11.59,
+                      "idle_gpu":  {
+                                       "pwr_w":  119.4,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1372,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  42.82,
+                                       "temp_c":  58,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17654,
+                                       "clk_mhz":  240
+                                   },
+                      "peak_vram_mib":  17714,
+                      "expert_slots":  5496,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_60k",
+                                          "vision":  false,
+                                          "target_tok":  60000,
+                                          "prompt_n":  62778,
+                                          "prompt_ms":  17270.8,
+                                          "pp_tps":  3634.9,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1267.2,
+                                          "tg_tps":  100.2,
+                                          "draft_acc":  65,
+                                          "draft_n":  83,
+                                          "wall_s":  18.59,
+                                          "vram_mib":  17714,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory while streaming \"cold\" experts from NVMe or system"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.1
+                  },
+                  {
+                      "id":  "q4_0_128k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q4_0",
+                      "ctx":  131072,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  12.08,
+                      "idle_gpu":  {
+                                       "pwr_w":  112.9,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1333,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  41.95,
+                                       "temp_c":  58,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17659,
+                                       "clk_mhz":  240
+                                   },
+                      "peak_vram_mib":  17722,
+                      "expert_slots":  5831,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_60k",
+                                          "vision":  false,
+                                          "target_tok":  60000,
+                                          "prompt_n":  62778,
+                                          "prompt_ms":  18550,
+                                          "pp_tps":  3384.3,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1248.7,
+                                          "tg_tps":  101.7,
+                                          "draft_acc":  58,
+                                          "draft_n":  78,
+                                          "wall_s":  19.84,
+                                          "vram_mib":  17722,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory while"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.1
+                  },
+                  {
+                      "id":  "vision_q8_32k",
+                      "quant":  "UD-Q4_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  12.11,
+                      "idle_gpu":  {
+                                       "pwr_w":  112.1,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1357,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  42.09,
+                                       "temp_c":  58,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17670,
+                                       "clk_mhz":  255
+                                   },
+                      "peak_vram_mib":  17676,
+                      "expert_slots":  6112,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "vis_5k",
+                                          "vision":  true,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5148,
+                                          "prompt_ms":  2272.5,
+                                          "pp_tps":  2265.4,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  983.5,
+                                          "tg_tps":  129.1,
+                                          "draft_acc":  68,
+                                          "draft_n":  81,
+                                          "wall_s":  12.99,
+                                          "vram_mib":  17647,
+                                          "reply_preview":  "The user wants two concise sentences summarizing the technical brief\u0027s memory bottleneck and hybrid-layer mitigation, plus a description of "
+                                      },
+                                      {
+                                          "name":  "vis_15k",
+                                          "vision":  true,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15839,
+                                          "prompt_ms":  4440.9,
+                                          "pp_tps":  3566.6,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  892.8,
+                                          "tg_tps":  142.3,
+                                          "draft_acc":  71,
+                                          "draft_n":  85,
+                                          "wall_s":  5.35,
+                                          "vram_mib":  17668,
+                                          "reply_preview":  "The user wants two concise sentences summarizing the technical brief: the primary memory bottleneck and how hybrid layers mitigate it. Plus "
+                                      },
+                                      {
+                                          "name":  "vis_29k",
+                                          "vision":  true,
+                                          "target_tok":  29000,
+                                          "prompt_n":  30271,
+                                          "prompt_ms":  8103.7,
+                                          "pp_tps":  3735.4,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  877.2,
+                                          "tg_tps":  144.8,
+                                          "draft_acc":  72,
+                                          "draft_n":  83,
+                                          "wall_s":  9.01,
+                                          "vram_mib":  17676,
+                                          "reply_preview":  "The user wants two things: a concise two-sentence summary of the technical brief (the memory bottleneck and the hybrid-layer mitigation), pl"
+                                      }
+                                  ],
+                      "decode_hit_pct":  99.4
+                  },
+                  {
+                      "id":  "fp16_16k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "fp16",
+                      "ctx":  16384,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.61,
+                      "idle_gpu":  {
+                                       "pwr_w":  110.36,
+                                       "temp_c":  62,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1307,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  62.07,
+                                       "temp_c":  59,
+                                       "mclk_mhz":  9368,
+                                       "vram_mib":  17723,
+                                       "clk_mhz":  1710
+                                   },
+                      "peak_vram_mib":  17815,
+                      "expert_slots":  3502,
+                      "prefill_cap":  16384,
+                      "prompts":  [
+                                      {
+                                          "name":  "med_5k",
+                                          "vision":  false,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5179,
+                                          "prompt_ms":  2425.7,
+                                          "pp_tps":  2135,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  2250.1,
+                                          "tg_tps":  56.4,
+                                          "draft_acc":  60,
+                                          "draft_n":  81,
+                                          "wall_s":  4.68,
+                                          "vram_mib":  17815,
+                                          "reply_preview":  "The brief is repeated 59 times with identical content. The question asks: primary memory bottleneck and how hybrid layers mitigate it.\n\nAnsw"
+                                      },
+                                      {
+                                          "name":  "full_15k",
+                                          "vision":  false,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15786,
+                                          "prompt_ms":  5081.5,
+                                          "pp_tps":  3106.6,
+                                          "predicted_n":  99,
+                                          "predicted_ms":  1033.8,
+                                          "tg_tps":  94.8,
+                                          "draft_acc":  54,
+                                          "draft_n":  61,
+                                          "wall_s":  6.13,
+                                          "vram_mib":  17749,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory on memory-constrained accelerators and shared-memo"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.2
+                  },
+                  {
+                      "id":  "q8_0_16k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  16384,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.6,
+                      "idle_gpu":  {
+                                       "pwr_w":  113.83,
+                                       "temp_c":  62,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1588,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  104.2,
+                                       "temp_c":  60,
+                                       "mclk_mhz":  9368,
+                                       "vram_mib":  17960,
+                                       "clk_mhz":  1710
+                                   },
+                      "peak_vram_mib":  18052,
+                      "expert_slots":  3581,
+                      "prefill_cap":  16384,
+                      "prompts":  [
+                                      {
+                                          "name":  "med_5k",
+                                          "vision":  false,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5179,
+                                          "prompt_ms":  2239.1,
+                                          "pp_tps":  2313,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1916.8,
+                                          "tg_tps":  66.3,
+                                          "draft_acc":  71,
+                                          "draft_n":  83,
+                                          "wall_s":  4.16,
+                                          "vram_mib":  18052,
+                                          "reply_preview":  "**Primary bottleneck:** On memory-constrained accelerators and shared-memory APUs, sparse MoE models must keep frequently routed \"hot\" exper"
+                                      },
+                                      {
+                                          "name":  "full_15k",
+                                          "vision":  false,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15786,
+                                          "prompt_ms":  4711.9,
+                                          "pp_tps":  3350.2,
+                                          "predicted_n":  122,
+                                          "predicted_ms":  1588.4,
+                                          "tg_tps":  76.2,
+                                          "draft_acc":  56,
+                                          "draft_n":  75,
+                                          "wall_s":  6.32,
+                                          "vram_mib":  17942,
+                                          "reply_preview":  "The primary bottleneck is that sparse MoE models must keep frequently routed \"hot\" experts resident in fast memory (accelerator HBM or share"
+                                      }
+                                  ],
+                      "decode_hit_pct":  97.7
+                  },
+                  {
+                      "id":  "q4_0_16k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q4_0",
+                      "ctx":  16384,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.61,
+                      "idle_gpu":  {
+                                       "pwr_w":  109.82,
+                                       "temp_c":  62,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1434,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  41.75,
+                                       "temp_c":  57,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17907,
+                                       "clk_mhz":  330
+                                   },
+                      "peak_vram_mib":  17957,
+                      "expert_slots":  3609,
+                      "prefill_cap":  16384,
+                      "prompts":  [
+                                      {
+                                          "name":  "med_5k",
+                                          "vision":  false,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5179,
+                                          "prompt_ms":  2457.4,
+                                          "pp_tps":  2107.6,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  2007.9,
+                                          "tg_tps":  63.3,
+                                          "draft_acc":  67,
+                                          "draft_n":  87,
+                                          "wall_s":  4.47,
+                                          "vram_mib":  17957,
+                                          "reply_preview":  "The bottleneck is sparse Mixture-of-Experts inference on memory-constrained accelerators and shared-memory APUs: frequently routed \"hot\" exp"
+                                      },
+                                      {
+                                          "name":  "full_15k",
+                                          "vision":  false,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15786,
+                                          "prompt_ms":  5188.1,
+                                          "pp_tps":  3042.7,
+                                          "predicted_n":  109,
+                                          "predicted_ms":  1510.6,
+                                          "tg_tps":  71.5,
+                                          "draft_acc":  60,
+                                          "draft_n":  78,
+                                          "wall_s":  6.71,
+                                          "vram_mib":  17927,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory on memory-constrained accelerators and shared-memo"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.3
+                  },
+                  {
+                      "id":  "fp16_64k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "fp16",
+                      "ctx":  65536,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.12,
+                      "idle_gpu":  {
+                                       "pwr_w":  110.4,
+                                       "temp_c":  61,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1347,
+                                       "clk_mhz":  1830
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  58.24,
+                                       "temp_c":  57,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17715,
+                                       "clk_mhz":  360
+                                   },
+                      "peak_vram_mib":  17762,
+                      "expert_slots":  3115,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_58k",
+                                          "vision":  false,
+                                          "target_tok":  58000,
+                                          "prompt_n":  60666,
+                                          "prompt_ms":  18869.9,
+                                          "pp_tps":  3215,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  2253,
+                                          "tg_tps":  56.4,
+                                          "draft_acc":  73,
+                                          "draft_n":  99,
+                                          "wall_s":  21.2,
+                                          "vram_mib":  17762,
+                                          "reply_preview":  "The bottleneck is memory capacity: on memory-constrained accelerators and shared-memory APUs, sparse MoE models must keep frequently routed "
+                                      }
+                                  ],
+                      "decode_hit_pct":  96.5
+                  },
+                  {
+                      "id":  "q8_0_64k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  65536,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.09,
+                      "idle_gpu":  {
+                                       "pwr_w":  110.53,
+                                       "temp_c":  63,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1381,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  68.37,
+                                       "temp_c":  58,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17701,
+                                       "clk_mhz":  375
+                                   },
+                      "peak_vram_mib":  17701,
+                      "expert_slots":  3314,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_58k",
+                                          "vision":  false,
+                                          "target_tok":  58000,
+                                          "prompt_n":  60666,
+                                          "prompt_ms":  18020.3,
+                                          "pp_tps":  3366.5,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  2201.3,
+                                          "tg_tps":  57.7,
+                                          "draft_acc":  68,
+                                          "draft_n":  81,
+                                          "wall_s":  20.28,
+                                          "vram_mib":  17700,
+                                          "reply_preview":  "The primary bottleneck is that sparse Mixture-of-Experts models on memory-constrained accelerators and shared-memory APUs"
+                                      }
+                                  ],
+                      "decode_hit_pct":  96.3
+                  },
+                  {
+                      "id":  "q4_0_64k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q4_0",
+                      "ctx":  65536,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.6,
+                      "idle_gpu":  {
+                                       "pwr_w":  112.38,
+                                       "temp_c":  63,
+                                       "mclk_mhz":  5001,
+                                       "vram_mib":  1322,
+                                       "clk_mhz":  765
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  65.88,
+                                       "temp_c":  60,
+                                       "mclk_mhz":  9368,
+                                       "vram_mib":  17677,
+                                       "clk_mhz":  1710
+                                   },
+                      "peak_vram_mib":  17677,
+                      "expert_slots":  3429,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_58k",
+                                          "vision":  false,
+                                          "target_tok":  58000,
+                                          "prompt_n":  60666,
+                                          "prompt_ms":  18220.4,
+                                          "pp_tps":  3329.6,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  2397.2,
+                                          "tg_tps":  53,
+                                          "draft_acc":  64,
+                                          "draft_n":  87,
+                                          "wall_s":  20.69,
+                                          "vram_mib":  17659,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory on memory-constrained accelerators and shared-memo"
+                                      }
+                                  ],
+                      "decode_hit_pct":  96.6
+                  },
+                  {
+                      "id":  "fp16_128k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "fp16",
+                      "ctx":  131072,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  9.59,
+                      "idle_gpu":  {
+                                       "pwr_w":  110.99,
+                                       "temp_c":  63,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1271,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  52.65,
+                                       "temp_c":  59,
+                                       "mclk_mhz":  810,
+                                       "vram_mib":  17646,
+                                       "clk_mhz":  360
+                                   },
+                      "peak_vram_mib":  18082,
+                      "expert_slots":  2653,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_60k",
+                                          "vision":  false,
+                                          "target_tok":  60000,
+                                          "prompt_n":  62778,
+                                          "prompt_ms":  19887.2,
+                                          "pp_tps":  3156.7,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  3283.2,
+                                          "tg_tps":  38.7,
+                                          "draft_acc":  66,
+                                          "draft_n":  85,
+                                          "wall_s":  23.22,
+                                          "vram_mib":  18082,
+                                          "reply_preview":  "The bottleneck is keeping frequently routed \"hot\" experts resident in fast memory while streaming \"cold\" experts in from NVMe or system RAM."
+                                      }
+                                  ],
+                      "decode_hit_pct":  95.9
+                  },
+                  {
+                      "id":  "q8_0_128k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  131072,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.14,
+                      "idle_gpu":  {
+                                       "pwr_w":  113.19,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1568,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  73.38,
+                                       "temp_c":  60,
+                                       "mclk_mhz":  5001,
+                                       "vram_mib":  18287,
+                                       "clk_mhz":  585
+                                   },
+                      "peak_vram_mib":  18287,
+                      "expert_slots":  3223,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_60k",
+                                          "vision":  false,
+                                          "target_tok":  60000,
+                                          "prompt_n":  62778,
+                                          "prompt_ms":  20255.2,
+                                          "pp_tps":  3099.3,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  2368.4,
+                                          "tg_tps":  53.6,
+                                          "draft_acc":  63,
+                                          "draft_n":  81,
+                                          "wall_s":  22.7,
+                                          "vram_mib":  18054,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory while streaming \"cold\" experts from NVMe or system"
+                                      }
+                                  ],
+                      "decode_hit_pct":  96.5
+                  },
+                  {
+                      "id":  "q4_0_128k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q4_0",
+                      "ctx":  131072,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.13,
+                      "idle_gpu":  {
+                                       "pwr_w":  117.61,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1249,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  116.82,
+                                       "temp_c":  62,
+                                       "mclk_mhz":  9368,
+                                       "vram_mib":  18141,
+                                       "clk_mhz":  1800
+                                   },
+                      "peak_vram_mib":  18141,
+                      "expert_slots":  3300,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "long_60k",
+                                          "vision":  false,
+                                          "target_tok":  60000,
+                                          "prompt_n":  62778,
+                                          "prompt_ms":  19659.1,
+                                          "pp_tps":  3193.3,
+                                          "predicted_n":  100,
+                                          "predicted_ms":  1754.9,
+                                          "tg_tps":  56.4,
+                                          "draft_acc":  50,
+                                          "draft_n":  62,
+                                          "wall_s":  21.46,
+                                          "vram_mib":  17625,
+                                          "reply_preview":  "The primary bottleneck is keeping frequently routed \"hot\" experts resident in fast memory on memory-constrained accelerators and shared-memo"
+                                      }
+                                  ],
+                      "decode_hit_pct":  96
+                  },
+                  {
+                      "id":  "vision_q8_32k",
+                      "quant":  "UD-Q8_K_XL",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "bias":  1,
+                      "ok":  true,
+                      "error":  null,
+                      "load_s":  10.16,
+                      "idle_gpu":  {
+                                       "pwr_w":  113.46,
+                                       "temp_c":  64,
+                                       "mclk_mhz":  9618,
+                                       "vram_mib":  1184,
+                                       "clk_mhz":  1815
+                                   },
+                      "load_gpu":  {
+                                       "pwr_w":  105.79,
+                                       "temp_c":  62,
+                                       "mclk_mhz":  9368,
+                                       "vram_mib":  17531,
+                                       "clk_mhz":  1710
+                                   },
+                      "peak_vram_mib":  17849,
+                      "expert_slots":  3475,
+                      "prefill_cap":  32768,
+                      "prompts":  [
+                                      {
+                                          "name":  "vis_5k",
+                                          "vision":  true,
+                                          "target_tok":  5000,
+                                          "prompt_n":  5148,
+                                          "prompt_ms":  3043.3,
+                                          "pp_tps":  1691.6,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1908.2,
+                                          "tg_tps":  66.6,
+                                          "draft_acc":  76,
+                                          "draft_n":  89,
+                                          "wall_s":  14.76,
+                                          "vram_mib":  17849,
+                                          "reply_preview":  "The user wants two things: (1) two concise sentences summarizing the memory bottleneck and the hybrid-layer mitigation from the technical br"
+                                      },
+                                      {
+                                          "name":  "vis_15k",
+                                          "vision":  true,
+                                          "target_tok":  15200,
+                                          "prompt_n":  15839,
+                                          "prompt_ms":  4924.2,
+                                          "pp_tps":  3216.5,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1357.4,
+                                          "tg_tps":  93.6,
+                                          "draft_acc":  73,
+                                          "draft_n":  88,
+                                          "wall_s":  6.3,
+                                          "vram_mib":  17779,
+                                          "reply_preview":  "The user wants two things: (1) a two-sentence summary of the memory bottleneck and the hybrid-layer mitigation from the technical brief, and"
+                                      },
+                                      {
+                                          "name":  "vis_29k",
+                                          "vision":  true,
+                                          "target_tok":  29000,
+                                          "prompt_n":  30271,
+                                          "prompt_ms":  10778.2,
+                                          "pp_tps":  2808.5,
+                                          "predicted_n":  128,
+                                          "predicted_ms":  1716.6,
+                                          "tg_tps":  74,
+                                          "draft_acc":  71,
+                                          "draft_n":  85,
+                                          "wall_s":  12.54,
+                                          "vram_mib":  17778,
+                                          "reply_preview":  "The user wants two things: (1) two concise sentences summarizing the memory bottleneck and the hybrid-layer mitigation from the technical br"
+                                      }
+                                  ],
+                      "decode_hit_pct":  98.9
+                  }
+              ]
+}

@@ -179,6 +179,39 @@ common_chat_msg task_result_state::update_chat_msg(
         bool is_partial,
         std::vector<common_chat_msg_diff> & diffs,
         bool filter_tool_calls) {
+// PRO-STRATA BEGIN: text mode latch — once the reader cannot follow the reply, stream every piece as content
+    const size_t prev_gen_len = generated_text.size();
+    if (parse_drop_log().in_text_mode(oai_resp_id)) {
+        generated_text += text_added;
+        diffs.clear();
+        if (chat_msg.role.empty()) {
+            chat_msg.role = "assistant";
+        }
+        if (!text_added.empty()) {
+            chat_msg.content += text_added;
+            common_chat_msg_diff d;
+            d.content_delta = text_added;
+            diffs.push_back(std::move(d));
+        }
+        if (!is_partial) {
+            if (filter_tool_calls) {
+                for (size_t i = 0; i < chat_msg.tool_calls.size(); ++i) {
+                    if (!sent_tool_call_names.count(i) && !chat_msg.tool_calls[i].name.empty()) {
+                        common_chat_msg_diff header;
+                        header.tool_call_index      = i;
+                        header.tool_call_delta.id   = chat_msg.tool_calls[i].id;
+                        header.tool_call_delta.name = chat_msg.tool_calls[i].name;
+                        diffs.push_back(std::move(header));
+                        sent_tool_call_names.insert(i);
+                    }
+                }
+            }
+            parse_drop_log().finish_text_mode(oai_resp_id);
+        }
+        return chat_msg;
+    }
+    strata_frontend::last_peg_parse_tail() = {};
+// PRO-STRATA END
     generated_text += text_added;
     auto msg_prv_copy = chat_msg;
     //SRV_DBG("Parsing chat message: %s\n", generated_text.c_str());
@@ -188,39 +221,181 @@ common_chat_msg task_result_state::update_chat_msg(
     } catch (const std::exception & e) {
         // UnbiasedStrata: the engine samples unconstrained (the tool grammar is parsing-only), so a malformed call
         // reaches the parser. Hand the raw text back as content instead of failing the request (issue #17).
-// PRO-STRATA BEGIN: one line, no model text
+// PRO-STRATA BEGIN: switch to text mode on parse exception without model text in logs or compute_diffs throws
 //~         SRV_WRN("chat parse failed (%s); returning the raw text as content:\n=== BEGIN ===\n%s\n=== END ===\n",
 //~                 e.what(), generated_text.c_str());
-        SRV_WRN("%s\n", strata_frontend::ParseDropLog::failed(e.what(), generated_text).c_str());
+//~         new_msg.role    = "assistant";
+//~         new_msg.content = generated_text;
+        const std::string line = parse_drop_log().enter_text_mode(oai_resp_id, e.what(), generated_text);
+        if (!line.empty()) {
+            SRV_WRN("%s\n", line.c_str());
+        }
+        diffs.clear();
+        if (chat_msg.role.empty()) {
+            chat_msg.role = "assistant";
+        }
+        if (filter_tool_calls) {
+            for (size_t i = 0; i < chat_msg.tool_calls.size(); ++i) {
+                if (!sent_tool_call_names.count(i) && !chat_msg.tool_calls[i].name.empty()) {
+                    common_chat_msg_diff header;
+                    header.tool_call_index      = i;
+                    header.tool_call_delta.id   = chat_msg.tool_calls[i].id;
+                    header.tool_call_delta.name = chat_msg.tool_calls[i].name;
+                    diffs.push_back(std::move(header));
+                    sent_tool_call_names.insert(i);
+                }
+            }
+        }
+        const std::string raw_rest = chat_msg.empty() ? generated_text : generated_text.substr(prev_gen_len);
+        if (!raw_rest.empty()) {
+            chat_msg.content += raw_rest;
+            common_chat_msg_diff d;
+            d.content_delta = raw_rest;
+            diffs.push_back(std::move(d));
+        }
+        if (!is_partial) {
+            parse_drop_log().finish_text_mode(oai_resp_id);
+        }
+        return chat_msg;
 // PRO-STRATA END
-        new_msg.role    = "assistant";
-        new_msg.content = generated_text;
     }
     if (new_msg.tool_calls.size() < chat_msg.tool_calls.size()) {
         // UnbiasedStrata: a re-parse that loses a tool call (the function rule is atomic, so one token the grammar
         // does not expect after the last argument wipes the whole call) is not progress. Partial: keep the previous
         // message and emit nothing for this token. Final: the calls already streamed stand, with the arguments as
         // last parsed; compute_diffs would otherwise throw and the stream would end in a 500 (issue #17).
-// PRO-STRATA BEGIN: one line, no model text; partial drops logged once per request and counted
+// PRO-STRATA BEGIN: trigger (a) — re-read dropped a tool call: latch text mode, keep streamed calls, stream raw rest as content
 //~         SRV_WRN("%s chat parse dropped from %zu to %zu tool calls; %s. Raw text:\n=== BEGIN ===\n%s\n=== END ===\n",
 //~                 is_partial ? "partial" : "final", chat_msg.tool_calls.size(), new_msg.tool_calls.size(),
 //~                 is_partial ? "holding the delta" : "keeping the streamed calls", generated_text.c_str());
-        {
-            const std::string line = parse_drop_log().drop(oai_resp_id, is_partial, chat_msg.tool_calls.size(),
-                                                           new_msg.tool_calls.size(), generated_text);
+//~         diffs.clear();
+//~         return chat_msg;
+        const std::string line = parse_drop_log().enter_text_mode(oai_resp_id, "dropped tool call", generated_text);
+        if (!line.empty()) {
+            SRV_WRN("%s\n", line.c_str());
+        }
+        diffs.clear();
+        if (chat_msg.role.empty()) {
+            chat_msg.role = "assistant";
+        }
+        if (filter_tool_calls) {
+            for (size_t i = 0; i < chat_msg.tool_calls.size(); ++i) {
+                if (!sent_tool_call_names.count(i) && !chat_msg.tool_calls[i].name.empty()) {
+                    common_chat_msg_diff header;
+                    header.tool_call_index      = i;
+                    header.tool_call_delta.id   = chat_msg.tool_calls[i].id;
+                    header.tool_call_delta.name = chat_msg.tool_calls[i].name;
+                    diffs.push_back(std::move(header));
+                    sent_tool_call_names.insert(i);
+                }
+            }
+        }
+        const std::string raw_rest = generated_text.substr(prev_gen_len);
+        if (!raw_rest.empty()) {
+            chat_msg.content += raw_rest;
+            common_chat_msg_diff d;
+            d.content_delta = raw_rest;
+            diffs.push_back(std::move(d));
+        }
+        if (!is_partial) {
+            parse_drop_log().finish_text_mode(oai_resp_id);
+        }
+        return chat_msg;
+// PRO-STRATA END
+    }
+// PRO-STRATA BEGIN: trigger (b) — parse succeeded with non-whitespace trailing text: latch text mode and continue content from result.end
+    {
+        const auto peg_tail = strata_frontend::last_peg_parse_tail();
+        if (peg_tail.has_trailing) {
+            const std::string line = parse_drop_log().enter_text_mode(oai_resp_id, "unparsed trailing text", generated_text);
             if (!line.empty()) {
                 SRV_WRN("%s\n", line.c_str());
             }
-        }
-// PRO-STRATA END
-        diffs.clear();
-        return chat_msg;
-    }
-// PRO-STRATA BEGIN: the request's final parse dropped nothing: the count of its partial drops, if it had any
-    if (!is_partial) {
-        const std::string line = parse_drop_log().final_parse(oai_resp_id, generated_text);
-        if (!line.empty()) {
-            SRV_WRN("%s\n", line.c_str());
+            const std::string tail = peg_tail.tail_offset <= generated_text.size()
+                ? generated_text.substr(peg_tail.tail_offset)
+                : std::string();
+            if (new_msg.role.empty()) {
+                new_msg.role = "assistant";
+            }
+            // Keep content monotonically growing from chat_msg.content
+            if (new_msg.content.rfind(chat_msg.content, 0) == 0) {
+                new_msg.content += tail;
+            } else {
+                new_msg.content = chat_msg.content + (tail.empty() ? text_added : tail);
+            }
+            // Keep reasoning_content safe for compute_diffs
+            if (!chat_msg.reasoning_content.empty() &&
+                new_msg.reasoning_content.rfind(chat_msg.reasoning_content, 0) != 0 &&
+                chat_msg.reasoning_content.rfind(new_msg.reasoning_content, 0) != 0) {
+                new_msg.reasoning_content = chat_msg.reasoning_content;
+            }
+            // Keep already-streamed tool calls safe for compute_diffs
+            if (!chat_msg.tool_calls.empty()) {
+                const size_t last = chat_msg.tool_calls.size() - 1;
+                const auto & pref = chat_msg.tool_calls[last];
+                const auto & newf = new_msg.tool_calls[last];
+                const bool name_bad = !pref.name.empty() && !newf.name.empty() &&
+                                      pref.name != newf.name && newf.name.rfind(pref.name, 0) != 0;
+                const bool args_bad = !pref.arguments.empty() &&
+                                      newf.arguments.rfind(pref.arguments, 0) != 0 &&
+                                      pref.arguments.rfind(newf.arguments, 0) != 0;
+                if (name_bad || args_bad) {
+                    new_msg.tool_calls = chat_msg.tool_calls;
+                }
+            }
+            if (!is_partial) {
+                parse_drop_log().finish_text_mode(oai_resp_id);
+            }
+        } else {
+            // Guard against non-monotonic re-parse that would otherwise make compute_diffs throw
+            const bool content_bad = !chat_msg.content.empty() &&
+                                     new_msg.content.rfind(chat_msg.content, 0) != 0 &&
+                                     chat_msg.content.rfind(new_msg.content, 0) != 0;
+            const bool reason_bad  = !chat_msg.reasoning_content.empty() &&
+                                     new_msg.reasoning_content.rfind(chat_msg.reasoning_content, 0) != 0 &&
+                                     chat_msg.reasoning_content.rfind(new_msg.reasoning_content, 0) != 0;
+            bool call_bad = false;
+            if (!chat_msg.tool_calls.empty()) {
+                const size_t last = chat_msg.tool_calls.size() - 1;
+                const auto & pref = chat_msg.tool_calls[last];
+                const auto & newf = new_msg.tool_calls[last];
+                if (!pref.name.empty() && !newf.name.empty() &&
+                    pref.name != newf.name && newf.name.rfind(pref.name, 0) != 0) {
+                    call_bad = true;
+                }
+                if (!pref.arguments.empty() &&
+                    newf.arguments.rfind(pref.arguments, 0) != 0 &&
+                    pref.arguments.rfind(newf.arguments, 0) != 0) {
+                    call_bad = true;
+                }
+            }
+            if (content_bad || reason_bad || call_bad) {
+                const std::string line = parse_drop_log().enter_text_mode(oai_resp_id, "diverged re-parse", generated_text);
+                if (!line.empty()) {
+                    SRV_WRN("%s\n", line.c_str());
+                }
+                diffs.clear();
+                if (chat_msg.role.empty()) {
+                    chat_msg.role = "assistant";
+                }
+                const std::string raw_rest = generated_text.substr(prev_gen_len);
+                if (!raw_rest.empty()) {
+                    chat_msg.content += raw_rest;
+                    common_chat_msg_diff d;
+                    d.content_delta = raw_rest;
+                    diffs.push_back(std::move(d));
+                }
+                if (!is_partial) {
+                    parse_drop_log().finish_text_mode(oai_resp_id);
+                }
+                return chat_msg;
+            }
+            if (!is_partial) {
+                const std::string line = parse_drop_log().final_parse(oai_resp_id, generated_text);
+                if (!line.empty()) {
+                    SRV_WRN("%s\n", line.c_str());
+                }
+            }
         }
     }
 // PRO-STRATA END

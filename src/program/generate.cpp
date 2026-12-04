@@ -1118,8 +1118,9 @@ void drive_pool(void* user, const float* x_f, const int32_t* ids, const float* w
         // unaffected - it is a per-layer split, and shifting every layer by one preserves both metrics - but
         // anything keyed on the layer index, which is exactly what a cache profile is, would have been wrong.
         const int32_t layer_idx = (int32_t) (t->d.layers - 1);
-        if (layer_idx < 0 || layer_idx >= 48) {
-            std::fprintf(stderr, "strata generate: the routing trace saw layer %d, outside 0..47\n", layer_idx);
+        const int64_t n_lay = strata::kernels::cpu::expert_layout().n_layers > 0 ? strata::kernels::cpu::expert_layout().n_layers : 48;
+        if (layer_idx < 0 || layer_idx >= n_lay) {
+            std::fprintf(stderr, "strata generate: the routing trace saw layer %d, outside 0..%lld\n", layer_idx, (long long) (n_lay - 1));
             return;
         }
         const int32_t rec[2] = {layer_idx, (int32_t) k};
@@ -1142,7 +1143,8 @@ void drive_pool_multi(void* user, const float* x_f, const int32_t* ids, int64_t 
     // one record per token.  The multi dispatch fuses the router weights into the kernel and does not surface
     // them, so records carry unit weights: tools/make_profile.py ranks pairs by routed frequency, which is the
     // signal that matters; a one-shot --dump-routing run records true weights if a weighted ranking is wanted.
-    if (t->routing != nullptr && layer >= 0 && layer < 48) {
+    const int64_t n_lay = strata::kernels::cpu::expert_layout().n_layers > 0 ? strata::kernels::cpu::expert_layout().n_layers : 48;
+    if (t->routing != nullptr && layer >= 0 && layer < n_lay) {
         for (int64_t tok = 0; tok < n_tok; ++tok) {
             const int32_t rec[2] = {(int32_t) layer, (int32_t) k};
             std::fwrite(rec, sizeof rec, 1, t->routing);
@@ -2073,14 +2075,15 @@ strata::kernels::cpu::PoolAffinity measure_pool_affinity(strata::core::ExpertSou
                              "the layout stays all\n");
         return cpu::PoolAffinity::All;
     }
+    const int64_t n_embd = (lay.native && !lay.fmt.empty() && lay.fmt[0].n_embd > 0) ? lay.fmt[0].n_embd : cpu::H;
     std::vector<uint8_t> nact((size_t) nl * kTok * cpu::kNativeActBytes);
     std::vector<cpu::ActQ> qact((size_t) nl * kTok);
-    std::vector<float> x((size_t) cpu::H), out((size_t) kExperts * kTok * cpu::H);
+    std::vector<float> x((size_t) n_embd), out((size_t) kExperts * kTok * (size_t) n_embd);
     for (int64_t l = 0; l < nl; ++l)
         for (int t = 0; t < kTok; ++t) {
-            for (int i = 0; i < cpu::H; ++i) x[(size_t) i] = std::sin((float) (i + 13 * t + 7 * (int) l) * 0.031f);
+            for (int64_t i = 0; i < n_embd; ++i) x[(size_t) i] = std::sin((float) (i + 13 * t + 7 * (int) l) * 0.031f);
             const size_t at = (size_t) l * kTok + (size_t) t;
-            if (cpu::q2_native_kernels(lay.fmt[(size_t) l].gu_type)) cpu::act_quant_any(x.data(), cpu::H, qact[at]);
+            if (cpu::q2_native_kernels(lay.fmt[(size_t) l].gu_type)) cpu::act_quant_any(x.data(), (int) n_embd, qact[at]);
             else cpu::native_quant_act(lay.fmt[(size_t) l], x.data(), nact.data() + at * cpu::kNativeActBytes);
         }
     int n_workers[2] = {0, 0};
@@ -2101,7 +2104,7 @@ strata::kernels::cpu::PoolAffinity measure_pool_affinity(strata::core::ExpertSou
                         const size_t at = (size_t) l * kTok + (size_t) t;
                         jobs[j].act[t] = &qact[at];
                         jobs[j].nact[t] = nact.data() + at * cpu::kNativeActBytes;
-                        jobs[j].out[t] = out.data() + ((size_t) j * kTok + (size_t) t) * cpu::H;
+                        jobs[j].out[t] = out.data() + ((size_t) j * kTok + (size_t) t) * (size_t) n_embd;
                     }
                 }
                 const Clock::time_point t0 = Clock::now();
@@ -2182,7 +2185,7 @@ static double ple_direct_rows_per_s(strata::kernels::PleTable& t) {
     if (n < 4096) return -1.0;
     constexpr size_t kTok = 4;   // 64 rows a batch
     std::vector<uint32_t> rows(kTok * 16);
-    std::vector<float> out(kTok * 2560);
+    std::vector<float> out(kTok * (size_t) t.embd_dim());
     uint64_t x = 0x9E3779B97F4A7C15ull ^ n;
     const auto t0 = std::chrono::steady_clock::now();
     uint64_t done = 0;
@@ -3333,12 +3336,42 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--native-head-gguf requires --stream-token\n");
         return 2;
     }
+    // Read the model's geometry from the GGUF metadata shard BEFORE loading expert_layout so non-QFN geometries
+    // (such as Qwen4-35B-A3B: 40L, 2048, 512, 256x8) validate native_experts.txt with their actual dimensions.
+    strata::core::ModelGeometry g;
+    int64_t K = g.n_expert_used;
+    std::string gguf_rope_type;
+    double gguf_rope_base = 0, gguf_rope_factor = 0, gguf_rope_orig_ctx = 0;
+    if (!o.native_preset.empty()) {
+        try {
+            strata::GgufFile model_gguf(o.native_shards.front());   // the metadata shard
+            std::string gerr;
+            if (!strata::core::geometry_from_gguf(model_gguf, g, K, gerr)) {
+                std::fprintf(stderr, "strata generate: %s\n", gerr.c_str());
+                return 1;
+            }
+            const std::string mismatch = strata::core::compiled_geometry_mismatch(g);
+            if (!mismatch.empty()) {
+                std::fprintf(stderr, "strata generate: %s: %s\n", o.native_preset.c_str(), mismatch.c_str());
+                return 1;
+            }
+            const std::string p = std::string(strata::model_family_arch(g.family)) + ".";
+            if (const strata::MetaValue* v = model_gguf.get(p + "rope.freq_base")) gguf_rope_base = v->num();
+            if (const strata::MetaValue* v = model_gguf.get(p + "rope.scaling.type")) gguf_rope_type = v->s;
+            if (const strata::MetaValue* v = model_gguf.get(p + "rope.scaling.factor")) gguf_rope_factor = v->num();
+            if (const strata::MetaValue* v = model_gguf.get(p + "rope.scaling.original_context_length"))
+                gguf_rope_orig_ctx = v->num();
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "strata generate: reading the model's geometry from %s: %s\n",
+                         o.native_preset.c_str(), e.what());
+            return 1;
+        }
+    }
     // Plan v0.3 P6: where the experts live.  A native pack (tools/iq_pack.py: the IQ2_XS / IQ3_XXS files) keeps
     // every quantized tensor in its GGUF form, so it needs --native (the dense projections, head and embedding
     // come from the model file) and runs its experts in verify windows only (--spec).
     {
-        const strata::core::ModelGeometry g0;
-        if (!strata::kernels::cpu::expert_layout_load(o.pack, g0.n_layers, g0.n_expert, err)) {
+        if (!strata::kernels::cpu::expert_layout_load(o.pack, g.n_layers, g.n_expert, err, g.n_embd, g.n_ff)) {
             std::fprintf(stderr, "strata generate: %s\n", err.c_str());
             return 1;
         }
@@ -3476,6 +3509,31 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "strata auto: the VRAM reserve stays %d MiB (%s)\n", o.vram_reserve_mib,
                          auto_gv.reserve ? "as given" : "the default");
         }
+        // On a shared-memory / integrated GPU (e.g. Steam Deck 16 GB LPDDR5), host RAM and GPU VRAM draw from
+        // the same physical pool. Loading an entire 8-9 GiB expert arena into page-locked RAM can consume the
+        // remaining pool and starve the GPU expert cache to 0 slots (e.g. Qwen4 UD-IQ2_XXS on Steam Deck).
+        // Switch automatically to --mmap-experts when experts + GPU/OS headroom exceed available RAM.
+        if (auto_m.integrated && !o.mmap_experts && o.shared_expert_arena.empty()) {
+            strata::core::detail::HostMemory hm{};
+            const uint64_t exp_bytes = strata::kernels::cpu::expert_layout().total;
+            const uint64_t need_headroom = (uint64_t) std::max(o.vram_reserve_mib, 1200) * 1048576ull + (4ull << 30);
+            if (strata::core::detail::host_available_memory(hm) &&
+                exp_bytes + need_headroom > hm.available) {
+                o.mmap_experts = true;
+                auto_m.experts_from_storage = true;
+                std::fprintf(stderr,
+                             "strata auto: shared-memory GPU with %.2f GiB available and %.2f GiB of experts -> "
+                             "--mmap-experts (keeps shared RAM free for the GPU expert cache)\n",
+                             (double) hm.available / 1073741824.0, (double) exp_bytes / 1073741824.0);
+                const as::Choice cio = as::choose(auto_m, auto_gv);
+                if (cio.io_prefetch) {
+                    auto_setenv("STRATA_IO_PREFETCH", "1");
+                    if (cio.io_ahead_off) auto_setenv("STRATA_IO_PF_AHEAD", "0");
+                    std::fprintf(stderr, "strata auto: STRATA_IO_PREFETCH=1%s (%s)\n",
+                                 cio.io_ahead_off ? " STRATA_IO_PF_AHEAD=0" : "", cio.io_why.c_str());
+                }
+            }
+        }
     }
     // STRATA_PCIE_BALANCE=1 (opt-in): each verify layer's PCIe count from measured costs (Verifier::set_pcie_balance)
     // instead of the probe's fixed share above - the CPU's speed sets the right share as much as the link's.  IQ2_XS,
@@ -3514,10 +3572,6 @@ int main(int argc, char** argv) {
                             ? "AVX1 128-bit (iq_avx1, the older-CPU build)"
                             : "ggml-cpu vec_dot (no AVX2: the older-CPU build)")
                      : std::getenv("STRATA_NO_IQ256") == nullptr ? "AVX-2" : "ggml-cpu vec_dot (STRATA_NO_IQ256 set)");
-    // the compiled shape; a native model's file replaces it below with its own metadata (read_geometry), which a
-    // pruned variant (GSQ-RCO Coder, fewer than 512 experts) differs from
-    strata::core::ModelGeometry g;
-    int64_t K = g.n_expert_used;
     // THE ROPE CONFIG RESOLVES HERE, BEFORE ANY WEIGHT MOVES - the CLI and the model file have both spoken,
     // and `session_init` below builds the rope table from it and captures the kernels reading its constants
     // (rope_scaling.hpp); the only hard constraint is "set before that", and dying on a bad rope key beats
@@ -3525,38 +3579,6 @@ int main(int argc, char** argv) {
     // the struct defaults.  The empty --rope-scaling and the 0 --rope-scale mean the flag is absent, so the
     // model file decides; an explicit value - `none` and `1` included, the opt-outs - wins over the model file.
     {
-        // The model file's rope keys (llama.cpp's names under the arch prefix), when it carries any - the
-        // artifact today ships none, so this is a no-op defaults channel for future fine-tunes.
-        std::string gguf_rope_type;
-        double gguf_rope_base = 0, gguf_rope_factor = 0, gguf_rope_orig_ctx = 0;
-        if (!o.native_preset.empty()) {
-            // The geometry is the model file's (core::geometry_from_gguf: every "<arch>.*" shape key), checked
-            // against the shapes this engine's kernels are built for.  The expert count and top-k are run-time
-            // sizes: a pruned variant (GSQ-RCO Coder) ships fewer experts than the canonical 512x10.
-            try {
-                strata::GgufFile model_gguf(o.native_shards.front());   // the metadata shard
-                std::string gerr;
-                if (!strata::core::geometry_from_gguf(model_gguf, g, K, gerr)) {
-                    std::fprintf(stderr, "strata generate: %s\n", gerr.c_str());
-                    return 1;
-                }
-                const std::string mismatch = strata::core::compiled_geometry_mismatch(g);
-                if (!mismatch.empty()) {
-                    std::fprintf(stderr, "strata generate: %s: %s\n", o.native_preset.c_str(), mismatch.c_str());
-                    return 1;
-                }
-                const std::string p = std::string(strata::model_family_arch(g.family)) + ".";
-                if (const strata::MetaValue* v = model_gguf.get(p + "rope.freq_base")) gguf_rope_base = v->num();
-                if (const strata::MetaValue* v = model_gguf.get(p + "rope.scaling.type")) gguf_rope_type = v->s;
-                if (const strata::MetaValue* v = model_gguf.get(p + "rope.scaling.factor")) gguf_rope_factor = v->num();
-                if (const strata::MetaValue* v = model_gguf.get(p + "rope.scaling.original_context_length"))
-                    gguf_rope_orig_ctx = v->num();
-            } catch (const std::exception& e) {
-                std::fprintf(stderr, "strata generate: reading the model's geometry from %s: %s\n",
-                             o.native_preset.c_str(), e.what());
-                return 1;
-            }
-        }
         using RST = strata::kernels::RopeScalingType;
         if (!o.rope_scaling.empty()) {
             // the early validation pinned the spelling; `none` here is the CLI opting OUT of the model file's keys
@@ -3906,7 +3928,7 @@ int main(int argc, char** argv) {
     // is a mapping of the ORIGINAL second GGUF shard, the six weights are already loaded in the arena, and the
     // three buffers are the only allocation.
     strata::kernels::PleTable ple_table;
-    std::vector<float> ple_emb_host((size_t) strata::kernels::NG_N_EMBD);
+    std::vector<float> ple_emb_host((size_t) g.n_embd);
     float* ple_emb_dev = nullptr;
     float* ple_scratch = nullptr;
     if (!o.ple_gguf.empty()) {
@@ -4011,7 +4033,8 @@ int main(int argc, char** argv) {
         }
         if (o.native_ple_key && wk->quantized()) {
             if (!wk->native_data || (wk->native_type != 42 && wk->native_type != 18 && wk->native_type != 23 &&
-                                     wk->native_type != 8) || !wk->native_q8_1) {
+                                     wk->native_type != 8 && wk->native_type != 12 && wk->native_type != 14) ||
+                !wk->native_q8_1) {
                 std::fprintf(stderr, "strata generate: native PLE key is absent or incompatible\n");
                 return 1;
             }
@@ -4019,6 +4042,8 @@ int main(int argc, char** argv) {
             ss.ple.w.key_native_type = wk->native_type;
             ss.ple.w.key_native_q8_1 = wk->native_q8_1;
         }
+        ss.ple.w.n_embd = (int) g.n_embd;
+        ss.ple.w.hc = (int) g.hc;
         ss.ple.w.value_bf16 = (const uint16_t*) wv->data;
         ss.ple.w.norm_key = (const float*) wnk->data;
         ss.ple.w.norm_query = (const float*) wnq->data;
@@ -4038,7 +4063,15 @@ int main(int argc, char** argv) {
             return 1;
         }
         ss.ple.w.conv1d_f16 = (const uint16_t*) wc->data;
-        ss.ple.consts = strata::kernels::ple_artifact_consts();
+        if (!o.native_shards.empty()) {
+            std::string perr;
+            if (!strata::kernels::ple_consts_from_gguf(o.native_shards.front(), ss.ple.consts, perr)) {
+                std::fprintf(stderr, "strata generate: %s\n", perr.c_str());
+                return 1;
+            }
+        } else {
+            ss.ple.consts = strata::kernels::ple_artifact_consts();
+        }
         if (o.ple_delay_us > 0) ple_table.set_injected_delay_us(o.ple_delay_us);
         ss.ple.table = &ple_table;
         ss.ple.token = &ss.ple_token;
@@ -4046,8 +4079,8 @@ int main(int argc, char** argv) {
         // `ss.ple.hist` and the ready() check wait for `session_init`, which carves the history - the session is
         // now allocated after the layer-split search (see the carve), and the wiring lands there
         ss.ple.emb_host = ple_emb_host.data();
-        if (cudaMalloc((void**) &ple_emb_dev, (size_t) strata::kernels::NG_N_EMBD * 4) != cudaSuccess ||
-            cudaMalloc((void**) &ple_scratch, strata::core::ple_run_scratch_bytes()) != cudaSuccess) {
+        if (cudaMalloc((void**) &ple_emb_dev, (size_t) g.n_embd * 4) != cudaSuccess ||
+            cudaMalloc((void**) &ple_scratch, strata::core::ple_run_scratch_bytes((int) g.n_embd, (int) g.hc)) != cudaSuccess) {
             std::fprintf(stderr, "strata generate: the PLE buffers failed\n");
             return 1;
         }
@@ -5318,7 +5351,9 @@ int main(int argc, char** argv) {
     strata::core::MtpDrafter mtp;
     // the draft layer's geometry (the canonical model's MTP head), `static` because MtpDrafter keeps a reference; the batch
     // slots' draft-KV copies use this one too
-    static const strata::core::ModelGeometry draft_geometry{};
+    static strata::core::ModelGeometry draft_geometry{};
+    draft_geometry = strata::core::compiled_geometry_for(g);
+    draft_geometry.n_vocab = g.n_vocab;
     std::vector<std::unique_ptr<strata::core::MtpDrafter>> slot_mtp;
     if (!o.mtp.empty()) {
         if (o.spec < 2) {
@@ -6616,7 +6651,7 @@ int main(int argc, char** argv) {
     float* d_hit_q8_scale = nullptr;   ///< R4.2h: the fp32 activation scales the CPU path also uses
     float* d_hit_out = nullptr;
     if (o.expert_cache > 0 && !o.no_pool) {
-        const uint64_t sb = strata::kernels::moe_hit_grouped_scratch_bytes(K, g.n_embd, strata::kernels::cpu::FF);
+        const uint64_t sb = strata::kernels::moe_hit_grouped_scratch_bytes(K, g.n_embd, g.n_ff);
         if (cudaMalloc(&hit_scratch, (size_t) sb) != cudaSuccess ||
             cudaMalloc((void**) &d_hit_slot, (size_t) K * sizeof(int32_t)) != cudaSuccess ||
             cudaMalloc((void**) &d_hit_dst, (size_t) K * sizeof(int32_t)) != cudaSuccess ||
@@ -7901,18 +7936,29 @@ int main(int argc, char** argv) {
         }
         const std::vector<std::pair<int32_t, int32_t>>& rank_all = profile_all.empty() ? profile : profile_all;
         // On high-RAM machines launched with the frontend's default 2 GiB disk RAM budget
-        // (STRATA_PREFILL_STREAM_MIN_AUTO=1), expand up to 5 GiB while keeping >= 12 GiB physical RAM and >= 10 GiB
-        // Windows commit headroom so 100% of a 16K prompt's ~4.4 GiB LendBackup remains page-locked. Smaller hosts
-        // (Steam Deck, 16 GB PCs, small VMs) and explicit operator budgets stay unchanged. STRATA_AUTO_RAM_BUDGET=0 opts out.
+        // (STRATA_PREFILL_STREAM_MIN_AUTO=1), expand up to 12 GiB while keeping >= 6 GiB physical RAM and >= 4 GiB
+        // Windows commit headroom so large models (e.g. Qwen4-35B Q4/Q8, QFN 80B) keep far more hot experts and
+        // prompt lendable backups in RAM (paced page-locking / pageable fallback handles WDDM limits safely).
+        // Smaller hosts (Steam Deck, 16 GB PCs, small VMs) and explicit operator budgets stay unchanged.
+        // STRATA_AUTO_RAM_BUDGET=0 opts out.
         if (o.resident_budget == (2ull << 30)) {
             const char* sm_auto = std::getenv("STRATA_PREFILL_STREAM_MIN_AUTO");
             const char* auto_ram = std::getenv("STRATA_AUTO_RAM_BUDGET");
             if (sm_auto != nullptr && sm_auto[0] == '1' && (auto_ram == nullptr || auto_ram[0] != '0')) {
                 strata::core::detail::HostMemory hm;
                 if (strata::core::detail::host_available_memory(hm)) {
-                    constexpr uint64_t kPhysKeep = 8ull << 30;
+#ifdef _WIN32
+                    // Windows WDDM caps total page-locked (cudaHostAlloc) memory to ~25-30% of physical RAM
+                    // (~9-10 GiB on a 32 GB PC). Cap auto-budget at 8 GiB with >= 6 GiB RAM and >= 6 GiB commit
+                    // headroom so runtime pinned staging (fill_slot_queued, tok_up) never hits WDDM pinned OOM.
+                    constexpr uint64_t kPhysKeep = 6ull << 30;
                     constexpr uint64_t kCommitKeep = 6ull << 30;
-                    constexpr uint64_t kMaxAuto = 5ull << 30;
+                    constexpr uint64_t kMaxAuto = 8ull << 30;
+#else
+                    constexpr uint64_t kPhysKeep = 6ull << 30;
+                    constexpr uint64_t kCommitKeep = 4ull << 30;
+                    constexpr uint64_t kMaxAuto = 12ull << 30;
+#endif
                     const uint64_t by_phys = hm.available > kPhysKeep ? hm.available - kPhysKeep : 0;
                     const uint64_t by_commit = hm.commit == ~uint64_t{0} ? kMaxAuto
                                              : (hm.commit > kCommitKeep ? hm.commit - kCommitKeep : 0);
@@ -11127,7 +11173,7 @@ int main(int argc, char** argv) {
         // or more strata-vision records (int32 'SVE1', n, nx, ny, n_embd, then n x n_embd floats) in prompt order;
         // each image's rows go to its run of <|image_pad|> tokens, whose M-RoPE positions are mtmd's: t = p,
         // h = p + y, w = p + x, and the text after the image continues at p + max(nx, ny).
-        constexpr int64_t kImagePad = 248056;   // qwen4exp.ple.image_token_id: the PLE hash reads it for image cells
+        const int64_t kImagePad = ss.ple.ready() ? (int64_t) ss.ple.consts.image_token_id : 248056;   // qwen4exp.ple.image_token_id: the PLE hash reads it for image cells
         bool mrope_identity = true;
         std::vector<float> img_rows;
         std::vector<const float*> row_ptr;

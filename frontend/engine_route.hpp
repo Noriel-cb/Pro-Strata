@@ -73,8 +73,9 @@ struct RouteFacts {
     // reads the GPU's kind and where the experts come from and prints each choice; a --vram-reserve-mib in the
     // options is passed)
     std::string mtp_dir;         // the MTP draft layer's files for `strata --mtp` (main.cpp makes them with strata-mtp
-                                 // from --draft-model's GGUF), "" when there are none
+                                 // from --draft-model's GGUF or from an in-file nextn layer), "" when there are none
     std::string mtp_why;         // why --draft-model's file is not used, when it is not
+    bool mtp_embedded = false;   // true when mtp_dir came from the main model's own nextn_predict_layers (no --draft-model)
     bool vision = false;         // the front end was given a projector (--mmproj): it will send pictures' rows (GENI)
     bool stream_min_set = false; // STRATA_PREFILL_STREAM_MIN is already in this environment (even empty): the
     std::string stream_min_env;  // operator's, kept; its value
@@ -250,7 +251,7 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     // 3 while the layer is sure enough (--spec-min-p 0.5, upstream setup's value): 2-8% faster per question on the Steam
     // Deck and 3-15% on an RTX 3080 than 2, every draft still checked by the model; 4 was a wash on both (its third
     // guess was right 58% of the time) (14 November 2026, docs/models/qwen38.md)
-    const bool mtp_on = !draft_model.empty() && !no_draft_layer && !f.mtp_dir.empty();
+    const bool mtp_on = (!draft_model.empty() || f.mtp_embedded) && !no_draft_layer && !f.mtp_dir.empty();
     out.insert(out.end(), {"--pack", f.pack_dir, "--native", f.model, "--kv", kv, "--spec", mtp_on ? "3" : "2",
                            "--prefill", "auto", "--expert-profile", f.profile, "--expert-cache", f.expert_cache});
     if (!reserve.empty()) {
@@ -397,6 +398,10 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     if (draft_model.empty()) {
         if (no_draft_layer) {
             r.notes.push_back("--no-draft: strata runs no MTP draft layer here; it still guesses from repeats");
+        } else if (mtp_on) {
+            out.insert(out.end(), {"--mtp", f.mtp_dir, "--mtp-hnorm", "stream", "--spec-min-p", "0.5"});
+            r.notes.push_back("the model's own MTP layer: strata's MTP draft layer, from the files strata-mtp made in " +
+                              f.mtp_dir);
         }
     } else if (no_draft_layer) {
         r.notes.push_back("--draft-model " + draft_model + ": not used, since --no-draft turns the MTP draft layer "

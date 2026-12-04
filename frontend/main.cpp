@@ -480,6 +480,25 @@ bool strata_facts(const std::string & model, uint32_t splits, const std::string 
 // used; route_engine says which. Never stops the start: without the draft layer strata guesses from repeats. (strata
 // itself stops when the layer leaves no expert-cache slot on a GPU that shares system memory: generate.cpp says what
 // makes room, a smaller --vram-reserve-mib first.)
+// Whether a GGUF carries an in-file nextn/MTP layer (`<arch>.nextn_predict_layers > 0`).
+bool read_model_has_nextn(const std::string & path, const std::string & arch) {
+    gguf_init_params gp{ /* no_alloc */ true, /* ctx */ nullptr };
+    gguf_context * g = gguf_init_from_file(path.c_str(), gp);
+    if (g == nullptr) return false;
+    bool has = false;
+    const std::string key = arch + ".nextn_predict_layers";
+    const int64_t k = gguf_find_key(g, key.c_str());
+    if (k >= 0) {
+        const enum gguf_type kt = gguf_get_kv_type(g, k);
+        if (kt == GGUF_TYPE_UINT32) has = gguf_get_val_u32(g, k) > 0;
+        else if (kt == GGUF_TYPE_INT32) has = gguf_get_val_i32(g, k) > 0;
+        else if (kt == GGUF_TYPE_UINT64) has = gguf_get_val_u64(g, k) > 0;
+        else if (kt == GGUF_TYPE_INT64) has = gguf_get_val_i64(g, k) > 0;
+    }
+    gguf_free(g);
+    return has;
+}
+
 void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::string & engine_exe,
                       strata_frontend::RouteFacts & f) {
     using namespace strata_frontend;
@@ -492,8 +511,14 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
             return;   // off, as in strata-poly
         }
     }
+    bool embedded = false;
     if (file.empty()) {
-        return;
+        if (!f.model.empty() && read_model_has_nextn(f.model, f.arch)) {
+            file = f.model;
+            embedded = true;
+        } else {
+            return;
+        }
     }
     std::string arch, err;
     uint32_t splits = 1;
@@ -501,7 +526,7 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
         f.mtp_why = err;
         return;
     }
-    if (arch != "qwen4exp" || splits != 1) {
+    if (arch != "qwen4exp" || (!embedded && splits != 1)) {
         f.mtp_why = file + " is not a draft layer for this model: strata reads a one-file 'qwen4exp' GGUF of it, and "
                     "this is '" + arch + "'" + (splits != 1 ? " in " + std::to_string(splits) + " files" : std::string());
         return;
@@ -526,6 +551,7 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
 #endif
     if (mtp_ready(dir, stamp)) {
         f.mtp_dir = dir;
+        f.mtp_embedded = embedded;
         return;
     }
     const std::string here = dir_name(engine_exe), up = dir_name(here), self = self_dir();
@@ -556,6 +582,7 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
         return;
     }
     f.mtp_dir = dir;
+    f.mtp_embedded = embedded;
 }
 
 // --plan (Pro-Strata, 20 November 2026; the contract is src/poly/kv_rules.hpp's, kv_plan_lines): what the engine this

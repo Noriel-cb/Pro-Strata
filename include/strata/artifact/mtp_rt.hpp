@@ -335,24 +335,39 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
     namespace fs = std::filesystem;
     using detail::Source;
     try {
-        if (o.h <= 0 || o.ff <= 0 || o.ne <= 0 || o.h % 64 != 0 || o.ff % 64 != 0) {
-            err = "the expert geometry must be positive multiples of 64";
-            return false;
-        }
         const GgufModel m = GgufModel::open(o.gguf);
         const MetaValue* arch = m.meta().get("general.architecture");
         if (arch == nullptr || arch->s != "qwen4exp") {
-            err = "not a Qwen3.8-Flash-Next layer: general.architecture is " +
+            err = "not a qwen4exp draft layer: general.architecture is " +
                   (arch == nullptr ? std::string("missing") : "'" + arch->s + "'") + ", not 'qwen4exp'";
             return false;
         }
-        bool ok_b = false, ok_n = false;
+        // Auto-detect expert geometry from GGUF metadata when caller kept the default QFN constants.
+        int eff_h = o.h, eff_ff = o.ff, eff_ne = o.ne;
+        if (o.h == kH && o.ff == kFF && o.ne == kNE) {
+            bool ok_h = false, ok_ff = false, ok_ne = false;
+            const uint64_t mh = detail::meta_u(m.meta(), "qwen4exp.embedding_length", ok_h);
+            const uint64_t mff = detail::meta_u(m.meta(), "qwen4exp.expert_feed_forward_length", ok_ff);
+            const uint64_t mne = detail::meta_u(m.meta(), "qwen4exp.expert_count", ok_ne);
+            if (ok_h && mh > 0) eff_h = (int) mh;
+            if (ok_ff && mff > 0) eff_ff = (int) mff;
+            if (ok_ne && mne > 0) eff_ne = (int) mne;
+        }
+        if (eff_h <= 0 || eff_ff <= 0 || eff_ne <= 0 || eff_h % 64 != 0 || eff_ff % 64 != 0) {
+            err = "the expert geometry must be positive multiples of 64";
+            return false;
+        }
+        bool ok_b = false, ok_n = false, ok_hc = false, ok_lr = false;
         const uint64_t blocks = detail::meta_u(m.meta(), "qwen4exp.block_count", ok_b);
         const uint64_t nextn = detail::meta_u(m.meta(), "qwen4exp.nextn_predict_layers", ok_n);
         if (!ok_b || !ok_n || nextn == 0 || nextn > blocks) {
             err = "the GGUF carries no draft layer (qwen4exp.nextn_predict_layers is missing or 0)";
             return false;
         }
+        const uint64_t hc_cnt = detail::meta_u(m.meta(), "qwen4exp.hyper_connection.count", ok_hc);
+        const uint64_t hc_lr_v = detail::meta_u(m.meta(), "qwen4exp.hyper_connection.low_rank", ok_lr);
+        const uint64_t hc = (ok_hc && hc_cnt > 0) ? hc_cnt : 4;
+        const uint64_t hc_lr = (ok_lr && hc_lr_v > 0) ? hc_lr_v : (uint64_t) (eff_h / 8);
         const uint64_t layer = blocks - nextn;   // the first draft layer: the engine has one
         const std::string pre = "blk." + std::to_string(layer) + ".";
 
@@ -363,11 +378,46 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
             !detail::find(m, pre + "ffn_down_exps.weight", down, err) ||
             !detail::find(m, pre + "nextn.eh_proj.weight", eh, err))
             return false;
-        std::vector<Source> dense(entries().size());
+        // Support both separate (QFN: hc_*_down + hc_*_inject) and fused (Qwen4: hc_*_down_inject) tensors.
+        struct DenseSlice {
+            Source src;
+            uint64_t row_off = 0;   // byte offset into src.raw
+            uint64_t cols = 0;
+            uint64_t rows = 0;
+        };
+        std::vector<DenseSlice> dense(entries().size());
+        auto find_slice = [&](size_t i, const Entry& e) -> bool {
+            Source s;
+            std::string tmp_err;
+            if (detail::find(m, pre + e.gguf, s, tmp_err)) {
+                const uint64_t n = s.t->elements();
+                const uint64_t cols = e.kind == Kind::F32 ? n : s.t->shape[0];
+                dense[i] = {s, 0, cols, n / cols};
+                return true;
+            }
+            const std::string gname(e.gguf);
+            const char* fused = nullptr;
+            bool second_half = false;
+            if (gname == "hc_attn_down.weight")        { fused = "hc_attn_down_inject.weight"; second_half = false; }
+            else if (gname == "hc_attn_inject.weight") { fused = "hc_attn_down_inject.weight"; second_half = true; }
+            else if (gname == "hc_ffn_down.weight")    { fused = "hc_ffn_down_inject.weight"; second_half = false; }
+            else if (gname == "hc_ffn_inject.weight")  { fused = "hc_ffn_down_inject.weight"; second_half = true; }
+            if (fused != nullptr && detail::find(m, pre + fused, s, tmp_err)) {
+                int be = 0, bb = 0;
+                if (s.t->shape.size() == 2 && s.t->shape[1] == hc_lr + hc &&
+                    block_geometry(s.t->type, be, bb) && s.t->shape[0] % (uint64_t) be == 0) {
+                    const uint64_t rb = (s.t->shape[0] / (uint64_t) be) * (uint64_t) bb;
+                    dense[i] = {s, second_half ? hc_lr * rb : 0, s.t->shape[0], second_half ? hc : hc_lr};
+                    return true;
+                }
+            }
+            err = tmp_err;
+            return false;
+        };
         for (size_t i = 0; i < entries().size(); ++i)
-            if (!detail::find(m, pre + entries()[i].gguf, dense[i], err)) return false;
+            if (!find_slice(i, entries()[i])) return false;
         const auto shape_is = [](const TensorInfo& t, std::vector<uint64_t> want) { return t.shape == want; };
-        const uint64_t H = (uint64_t) o.h, FF = (uint64_t) o.ff, NE = (uint64_t) o.ne;
+        const uint64_t H = (uint64_t) eff_h, FF = (uint64_t) eff_ff, NE = (uint64_t) eff_ne;
         if (!shape_is(*gate.t, {H, FF, NE}) || !shape_is(*up.t, {H, FF, NE}) || !shape_is(*down.t, {FF, H, NE})) {
             err = "the experts are not the engine's geometry (gate/up [" + std::to_string(H) + ", " + std::to_string(FF) +
                   ", " + std::to_string(NE) + "], down [" + std::to_string(FF) + ", " + std::to_string(H) + ", " +
@@ -381,14 +431,13 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
         const uint64_t N = eh.t->shape[1];
         for (size_t i = 0; i < entries().size(); ++i) {
             const Entry& e = entries()[i];
-            const TensorInfo& t = *dense[i].t;
-            if (e.kind == Kind::Q8 && t.shape[0] % 32 != 0) {
-                err = pre + e.gguf + ": its rows (" + std::to_string(t.shape[0]) + " values) are not whole Q8_0 blocks";
+            if (e.kind == Kind::Q8 && dense[i].cols % 32 != 0) {
+                err = pre + e.gguf + ": its rows (" + std::to_string(dense[i].cols) + " values) are not whole Q8_0 blocks";
                 return false;
             }
             const bool enorm = std::string(e.gguf) == "nextn.enorm.weight";   // the embedding's norm: N values
-            if (enorm && t.elements() != N) {
-                err = pre + e.gguf + " has " + std::to_string(t.elements()) + " values, not eh_proj's N = " + std::to_string(N);
+            if (enorm && dense[i].rows * dense[i].cols != N) {
+                err = pre + e.gguf + " has " + std::to_string(dense[i].rows * dense[i].cols) + " values, not eh_proj's N = " + std::to_string(N);
                 return false;
             }
         }
@@ -425,8 +474,8 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
         detail::Tmp tmp;
         tmp.dir = dir;
 
-        // ---- experts.bin: the 512 experts, quantized a few at a time and written in order
-        const uint64_t blob = expert_bytes(o.h, o.ff);
+        // ---- experts.bin: the routed experts, quantized a few at a time and written in order
+        const uint64_t blob = expert_bytes(eff_h, eff_ff);
         const uint64_t g_stride = tensor_payload_bytes(*gate.t) / NE, u_stride = tensor_payload_bytes(*up.t) / NE,
                        d_stride = tensor_payload_bytes(*down.t) / NE;
         const int T = std::max(1, o.threads > 0 ? o.threads : (int) std::thread::hardware_concurrency());
@@ -453,11 +502,11 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
                         ok[k] = to_f32(gate.raw + e * g_stride, gate.t->type, H * FF, g[k].data()) &&
                                 to_f32(up.raw + e * u_stride, up.t->type, H * FF, u[k].data()) &&
                                 to_f32(down.raw + e * d_stride, down.t->type, H * FF, d[k].data()) &&
-                                expert_blob(g[k].data(), u[k].data(), d[k].data(), o.h, o.ff, b[k].data());
+                                expert_blob(g[k].data(), u[k].data(), d[k].data(), eff_h, eff_ff, b[k].data());
                         e2[k] = r2[k] = 0;
                         if (ok[k] && e < 8) {
                             std::vector<float> bg(rows), bu(rows), bd(rows);
-                            blob_values(b[k].data(), o.h, o.ff, bg.data(), bu.data(), bd.data());
+                            blob_values(b[k].data(), eff_h, eff_ff, bg.data(), bu.data(), bd.data());
                             for (size_t i = 0; i < rows; ++i) {
                                 const double x[3] = {g[k][i], u[k][i], d[k][i]}, y[3] = {bg[i], bu[i], bd[i]};
                                 for (int j = 0; j < 3; ++j) {
@@ -561,10 +610,11 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
             }
             for (size_t i = 0; i < entries().size(); ++i) {
                 const Entry& e = entries()[i];
-                const TensorInfo& t = *dense[i].t;
-                const uint64_t n = t.elements(), cols = e.kind == Kind::F32 ? n : t.shape[0], rows = n / cols;
+                const DenseSlice& ds = dense[i];
+                const TensorInfo& t = *ds.src.t;
+                const uint64_t cols = ds.cols, rows = ds.rows, n = rows * cols;
                 v.resize((size_t) n);
-                if (!to_f32(dense[i].raw, t.type, n, v.data())) {
+                if (!to_f32(ds.src.raw + ds.row_off, t.type, n, v.data())) {
                     err = pre + e.gguf + ": type " + t.type_name() + " is not one this tool reads";
                     return false;
                 }

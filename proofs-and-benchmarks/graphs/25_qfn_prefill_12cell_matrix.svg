@@ -10,20 +10,20 @@
   </style>
   <rect width="1320" height="680" fill="#0f172a" rx="10"/>
   <rect x="18" y="14" width="66" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
-  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.01</text>
+  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.02</text>
   <text x="96" y="33" class="title">QFN Prefill Optimization — Full 12-Cell KV × Context Matrix + Vision (Interleaved A/B, 20 GB RTX 3080)</text>
   <text x="78" y="56" class="meta">Model: Qwen3.8-Flash-Next 80B UD-IQ3_XXS (qwen4exp) + mmproj-QFN-BF16.gguf (Vision) + mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf (MTP) | --cache-bias 1</text>
   <text x="78" y="72" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | OS: Windows 11 x64</text>
   <rect x="78" y="85" width="12" height="12" rx="2" fill="#475569"/>
   <text x="95" y="95" class="axis">Baseline (v0.1.0)</text>
   <rect x="224.2" y="85" width="12" height="12" rx="2" fill="#3b82f6"/>
-  <text x="241.2" y="95" class="axis">v0.1.01 fp16 KV</text>
+  <text x="241.2" y="95" class="axis">v0.1.02 fp16 KV</text>
   <rect x="357.2" y="85" width="12" height="12" rx="2" fill="#8b5cf6"/>
-  <text x="374.2" y="95" class="axis">v0.1.01 q8_0 KV</text>
+  <text x="374.2" y="95" class="axis">v0.1.02 q8_0 KV</text>
   <rect x="490.2" y="85" width="12" height="12" rx="2" fill="#f59e0b"/>
-  <text x="507.2" y="95" class="axis">v0.1.01 q4_0 KV</text>
+  <text x="507.2" y="95" class="axis">v0.1.02 q4_0 KV</text>
   <rect x="623.2" y="85" width="12" height="12" rx="2" fill="#10b981"/>
-  <text x="640.2" y="95" class="axis">v0.1.01 Vision (640×480 PNG + 29K)</text>
+  <text x="640.2" y="95" class="axis">v0.1.02 Vision (640×480 PNG + 29K)</text>
   <line x1="78" y1="552" x2="1284" y2="552" stroke="#1e293b"/>
   <text x="68" y="556" text-anchor="end" class="axis">0</text>
   <line x1="78" y1="497.5" x2="1284" y2="497.5" stroke="#1e293b"/>
@@ -154,5 +154,5 @@
   <text x="1237.6" y="572" text-anchor="middle" class="axis" font-weight="600">Vision</text>
   <text x="1237.6" y="587" text-anchor="middle" class="axis">q8 32K</text>
   <text x="1237.6" y="602" text-anchor="middle" class="sub">29k tok</text>
-  <text x="78" y="658" class="meta">All 13 cells run interleaved Baseline vs v0.1.01 back-to-back with cold unique prompts (zero KV prefix reuse). v0.1.01 hits 1,649–2,111 tok/s E2E across all 12 KV×Context cells + Vision.</text>
+  <text x="78" y="658" class="meta">All 13 cells run interleaved Baseline vs v0.1.02 back-to-back with cold unique prompts (zero KV prefix reuse). v0.1.02 hits 1,649–2,111 tok/s E2E across all 12 KV×Context cells + Vision.</text>
 </svg>

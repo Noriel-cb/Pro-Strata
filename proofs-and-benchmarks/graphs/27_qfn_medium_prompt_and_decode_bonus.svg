@@ -10,7 +10,7 @@
   </style>
   <rect width="1320" height="640" fill="#0f172a" rx="10"/>
     <rect x="18" y="14" width="66" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
-  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.01</text>
+  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.02</text>
   <text x="96" y="33" class="title">QFN Interactive 5K Prefill Speedup (Cache-Bias Routing) &amp; Decode Throughput Bonus (WDDM + RAM Pool)</text>
   <text x="48" y="54" class="meta">Model: Qwen3.8-Flash-Next 80B UD-IQ3_XXS (qwen4exp) + mmproj-QFN-BF16.gguf (Vision) + mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf (MTP) | --cache-bias 1</text>
   <text x="48" y="70" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | OS: Windows 11 x64</text>

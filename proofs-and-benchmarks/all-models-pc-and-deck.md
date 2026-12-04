@@ -7,6 +7,7 @@
 ## Models & Quants Tested
 | Model Family | PC GGUF + Vision / Draft | Steam Deck GGUF + Vision / Draft | Engine |
 |---|---|---|---|
+| **Qwen4-35B-A3B** | `Qwen4-35B-A3B-UD-Q4_K_XL` & `UD-Q8_K_XL` + `mmproj-Qwen4-35B-BF16.gguf` + embedded `blk.40.*` MTP | `Qwen4-35B-A3B-UD-IQ3_XXS` & `UD-IQ4_XS` + `mmproj-Qwen4-35B-BF16.gguf` + embedded `blk.40.*` MTP | `strata` |
 | **Qwen3.8-Flash-Next 80B (QFN)** | `Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf` + `mmproj-QFN-BF16.gguf` + `mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf` | Same | `strata` |
 | **Qwen 3.6 35B-A3B** | `Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf` | Same | `strata-poly` |
 | **Gemma 4 26B-A4B** | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf` + `Gemma26b-mmproj-BF16.gguf` + `mtp-gemma-4-26B-A4B-it-Q4_0.gguf` | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL.gguf` + `mtp-gemma-4-26B-A4B-it-qat-Q4_0.gguf` | `strata-poly` |
@@ -37,11 +38,19 @@ Without a WDDM reserve floor, `strata-poly` kept only `640 → 320 MiB` free on 
 | `gemma4_20GB_int8_128k` | `Gemma-4-26B-A4B-it-qat UD-Q4_K_XL` | `long_58k` (62602) | 2403.3 → **2042.4** (**0.85×**) | 121.5 → **89.7** | 2295 → **3397 MiB** | EXACT |
 | `inkling_parity_bias0` | `Inkling-2-Mini UD-Q4_K_XL` | `par_5k` (5645) | 884.5 → **1157.3** (**1.31×**) | 19.7 → **33.9** | 463 → **1641 MiB** | EXACT |
 
-### Full PC `strata-poly` Survey (Qwen 3.6, Gemma 4, Inkling Q4_K_XL, Inkling GSQ-RCO-IQ3_S)
-Raw JSON: [poly_pc_all_models.json](raw/poly_pc_all_models.json) & [poly_pc_wddm_ab.json](raw/poly_pc_wddm_ab.json). *(Note: QFN 12-cell & 4-tier tables live in [qfn-prefill-opt.md](qfn-prefill-opt.md).)*
+### Full PC Cross-Model Survey (Qwen4-35B, QFN 80B, Qwen 3.6, Gemma 4, Inkling Q4_K_XL, Inkling GSQ-RCO-IQ3_S)
+Raw JSON: [qwen4_pc_vram_tiers.json](raw/qwen4_pc_vram_tiers.json), [qwen4_pc_matrix.json](raw/qwen4_pc_matrix.json), [poly_pc_all_models.json](raw/poly_pc_all_models.json) & [poly_pc_wddm_ab.json](raw/poly_pc_wddm_ab.json). *(Note: Qwen4 full 12-cell & parity report lives in [qwen4-35b-support.md](qwen4-35b-support.md); QFN 12-cell & 4-tier tables live in [qfn-prefill-opt.md](qfn-prefill-opt.md).)*
 
 | Model & Quant | Tier | KV | Ctx | Med Prompt (~5K) | Long Prompt | Decode | Peak VRAM |
 |---|---|---|---|---:|---:|---:|---:|
+| `Qwen4-35B-A3B UD-Q4_K_XL` *(Vision+MTP, `strata`)* | **20GB** | `q8_0` | 32K | 2856.9 tok/s (5119 tok) | **3691.4 tok/s** (30482 tok) | **129.0 tok/s** | 17746 MiB |
+| `Qwen4-35B-A3B UD-Q4_K_XL` *(Vision+MTP, `strata`)* | **16GB** | `q8_0` | 32K | 2310.0 tok/s (5119 tok) | **3370.5 tok/s** (30482 tok) | 79.4 tok/s *(5K: 110.0)* | 16068 MiB |
+| `Qwen4-35B-A3B UD-Q4_K_XL` *(Vision+MTP, `strata`)* | **12GB** | `q8_0` | 32K | 2244.4 tok/s (5119 tok) | **2337.5 tok/s** (15605 tok) | **102.2 tok/s** | 12507 MiB |
+| `Qwen4-35B-A3B UD-Q4_K_XL` *(Vision+MTP, `strata`)* | **8GB** | `q8_0` | 16K | 2183.8 tok/s (5119 tok) | **2841.0 tok/s** (15605 tok) | **99.2 tok/s** | 8534 MiB |
+| `Qwen4-35B-A3B UD-Q8_K_XL` *(Vision+MTP, `strata`)* | **20GB** | `q8_0` | 32K | 2195.2 tok/s (5179 tok) | **3026.4 tok/s** (31186 tok) | **78.5 tok/s** | 17849 MiB |
+| `Qwen4-35B-A3B UD-Q8_K_XL` *(Vision+MTP, `strata`)* | **16GB** | `q8_0` | 32K | 1810.7 tok/s (5119 tok) | **3020.0 tok/s** (30482 tok) | 61.2 tok/s | 15077 MiB |
+| `Qwen4-35B-A3B UD-Q8_K_XL` *(Vision+MTP, `strata`)* | **12GB** | `q8_0` | 32K | 1650.9 tok/s (5119 tok) | **2765.7 tok/s** (15605 tok) | 53.0 tok/s | 12422 MiB |
+| `Qwen4-35B-A3B UD-Q8_K_XL` *(Vision+MTP, `strata`)* | **8GB** | `q8_0` | 16K | 1644.4 tok/s (5119 tok) | **2290.9 tok/s** (15605 tok) | 33.7 tok/s | 8894 MiB |
 | `Qwen3.6-35B-A3B UD-IQ3_XXS` | **20GB** | `fp16` | 32K | 3207.7 tok/s (4965 tok) | 2985.6 tok/s (28321 tok) | 169.0 tok/s | 17119 MiB |
 | `Qwen3.6-35B-A3B UD-IQ3_XXS` | **20GB** | `q8_0` | 32K | 3712.2 tok/s (4965 tok) | 3612.0 tok/s (28321 tok) | 192.0 tok/s | 16563 MiB |
 | `Qwen3.6-35B-A3B UD-IQ3_XXS` | **20GB** | `q4_0` | 32K | 3777.7 tok/s (4965 tok) | 3553.6 tok/s (28321 tok) | 113.4 tok/s | 16391 MiB |
@@ -88,11 +97,15 @@ Raw JSON: [poly_pc_all_models.json](raw/poly_pc_all_models.json) & [poly_pc_wddm
 
 ![Steam Deck All 5 Models](graphs/29_steam_deck_all_models.svg)
 
-- **Unit & GPU Kernel Suites on Deck (6/6 PASS, 0 failures):** `route_test` (282/282), `arch_defaults_test`, `ple_reader_test --selftest`, `poly_opt_kernels_test` (ALL PASSED), `poly_mmq_tiles_test` (102/102), `primo_kernels_test` (38/38).
-- Raw JSON: [deck_all_models_opt.json](raw/deck_all_models_opt.json).
+- **Unit & GPU Kernel Suites on Deck (12/12 PASS, 0 failures):** `pack_test`, `mtp_test`, `model_family_test`, `route_test` (290/290), `arch_defaults_test`, `ple_reader_test --selftest`, `prompt_timing_test`, `chat_text_mode_test`, `chat_inkling_test`, `parse_drop_log_test`, `server_task_copy_test`, `upstream_copy_test` (plus `poly_opt_kernels_test`, `poly_mmq_tiles_test` 102/102, `primo_kernels_test` 38/38).
+- Raw JSON: [qwen4_deck.json](raw/qwen4_deck.json) & [deck_all_models_opt.json](raw/deck_all_models_opt.json).
 
 | Run ID | Model & Quant | Engine | KV | Short (~0.9K–1.0K tok) | Long (~2.8K–3.3K tok) |
 |---|---|---|---|---:|---:|
+| `qwen4_iq3_q8_cb1` | `Qwen4-35B-A3B UD-IQ3_XXS (Vision+Embedded MTP)` | `strata` | `q8_0` | 905: **99.6** tok/s (tg 13.6) | 2969: **158.5** tok/s (tg 13.6) |
+| `qwen4_iq3_q4_cb1` | `Qwen4-35B-A3B UD-IQ3_XXS (Vision+Embedded MTP)` | `strata` | `q4_0` | 905: **94.6** tok/s (tg 15.7) | 2969: **164.3** tok/s (tg **18.0**) |
+| `qwen4_iq4_q8_cb1` | `Qwen4-35B-A3B UD-IQ4_XS (Vision+Embedded MTP)` | `strata` | `q8_0` | 905: **89.9** tok/s (tg 11.4) | 2969: **149.9** tok/s (tg 11.2) |
+| `qwen4_iq4_q4_cb1` | `Qwen4-35B-A3B UD-IQ4_XS (Vision+Embedded MTP)` | `strata` | `q4_0` | 905: **90.6** tok/s (tg 12.7) | 2969: **153.0** tok/s (tg **14.6**) |
 | `qfn_q8_base` | `Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)` | `strata` | `q8_0` | 891: **22.7** tok/s (tg 1.4) | 2806: **34.2** tok/s (tg 1.9) |
 | `qfn_q8_opt` | `Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)` | `strata` | `q8_0` | 891: **24.5** tok/s (tg 1.9) | 2806: **39.0** tok/s (tg 2.4) |
 | `qfn_q4_base` | `Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)` | `strata` | `q4_0` | 891: **24.5** tok/s (tg 1.8) | 2806: **37.5** tok/s (tg 2.7) |

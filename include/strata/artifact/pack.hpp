@@ -179,8 +179,8 @@ inline uint16_t fp32_to_fp16_rne(float f) {
     return (uint16_t) (sign | h);
 }
 
-/// The tensor's values as float32: float types exactly, Q8_0 through ggml's arithmetic (dequant.hpp).  False for a
-/// type this port does not dequantize.
+/// The tensor's values as float32: float types exactly, quantized types through ggml's arithmetic (dequant.hpp).
+/// False for a type this port does not dequantize.
 inline bool values_f32(const uint8_t* raw, uint32_t type, uint64_t elements, std::vector<float>& out) {
     out.resize((size_t) elements);
     if (type == kF32) {
@@ -194,11 +194,26 @@ inline bool values_f32(const uint8_t* raw, uint32_t type, uint64_t elements, std
         }
         return true;
     }
-    if (type == kQ8_0 && elements % 32 == 0) {
-        for (uint64_t b = 0; b < elements / 32; ++b) dequantize_q8_0(raw + 34 * b, out.data() + 32 * b);
-        return true;
+    int be = 0, bb = 0;
+    if (!block_geometry(type, be, bb) || elements % (uint64_t) be != 0) return false;
+    void (*block)(const uint8_t*, float*) = nullptr;
+    switch (type) {
+    case 2: block = dequantize_q4_0; break;
+    case 6: block = dequantize_q5_0; break;
+    case 7: block = dequantize_q5_1; break;
+    case 8: block = dequantize_q8_0; break;
+    case 11: block = dequantize_q3_K; break;
+    case 12: block = dequantize_q4_K; break;
+    case 13: block = dequantize_q5_K; break;
+    case 14: block = dequantize_q6_K; break;
+    case 20: block = dequantize_iq4_nl; break;
+    case 23: block = dequantize_iq4_xs; break;
+    case 42: block = dequantize_q2_0; break;
+    default: return false;
     }
-    return false;
+    for (uint64_t b = 0; b < elements / (uint64_t) be; ++b)
+        block(raw + b * (uint64_t) bb, out.data() + b * (uint64_t) be);
+    return true;
 }
 
 // ---- what the engine reads, and in which form -------------------------------------------------------------------
@@ -233,10 +248,28 @@ inline const char* form_of(const std::string& name) {
     return it == form.end() ? nullptr : it->second;
 }
 
-/// PLE key encodings the engine's native PLE key serves from the GGUF: Q2_0, Q8_0, IQ3_XXS, IQ4_XS
+/// PLE key encodings the engine's native PLE key serves from the GGUF: Q2_0, Q8_0, Q4_K, Q6_K, IQ3_XXS, IQ4_XS
 /// (src/core/native_dense.cpp).  Another quantized key takes the BF16 path (--compat-bf16).
 inline bool native_ple_key(const std::string& name, uint32_t type) {
-    return name == "blk.1.ple_key.weight" && (type == 42 || type == kQ8_0 || type == 18 || type == 23);
+    return name == "blk.1.ple_key.weight" && (type == 42 || type == kQ8_0 || type == 12 || type == 14 || type == 18 || type == 23);
+}
+inline int64_t blk_index(const std::string& name) {
+    if (name.compare(0, 4, "blk.") != 0) return -1;
+    size_t i = 4;
+    while (i < name.size() && name[i] >= '0' && name[i] <= '9') ++i;
+    if (i == 4 || i >= name.size() || name[i] != '.') return -1;
+    return std::atoll(name.c_str() + 4);
+}
+inline int64_t trunk_layer_count(const GgufModel& m) {
+    const MetaValue* bc = m.meta().get("qwen4exp.block_count");
+    if (bc && bc->is_num() && bc->u > 0) {
+        int64_t n = (int64_t) bc->u;
+        const MetaValue* nextn = m.meta().get("qwen4exp.nextn_predict_layers");
+        if (nextn && nextn->is_num() && (int64_t) nextn->u > 0 && (int64_t) nextn->u < n)
+            n -= (int64_t) nextn->u;
+        return n;
+    }
+    return -1;
 }
 inline bool is_expert(const std::string& name) {
     return name.compare(0, 4, "blk.") == 0 && name.size() > 12 && name.compare(name.size() - 12, 12, "_exps.weight") == 0;
@@ -285,8 +318,7 @@ inline Converted convert(const std::string& name, uint32_t type, const uint8_t* 
     }
     std::vector<float> v;
     if (!values_f32(raw, type, elements, v)) {
-        c.error = name + " is " + tname + ", but the engine reads " + form + " and this port dequantizes only Q8_0 "
-                  "(iq_pack.py took any type through gguf-py)";
+        c.error = name + " is " + tname + ", but the engine reads " + form + " and this port does not dequantize " + tname;
         return c;
     }
     c.converted = true;
@@ -403,13 +435,16 @@ inline std::string base_name(const std::string& p) { return std::filesystem::pat
 /// in THAT shard (two shards do not start their data at the same byte; per-role data_start as in #255).
 inline bool expert_table(const GgufModel& m, std::string& text, int64_t& n_layers_out, int64_t& n_expert_out,
                          uint64_t& total_out, int& n_split_out, std::string& err) {
+    const int64_t max_trunk = trunk_layer_count(m);
     int64_t n_layers = 0;
     bool any = false;
     for (size_t s = 0; s < m.size(); ++s)
         for (const auto& t : m.shard(s).tensors())
             if (is_expert(t.name)) {
+                const int64_t l = blk_index(t.name);
+                if (l < 0 || (max_trunk > 0 && l >= max_trunk)) continue;
                 any = true;
-                n_layers = std::max<int64_t>(n_layers, 1 + std::atoll(t.name.c_str() + 4));
+                n_layers = std::max<int64_t>(n_layers, 1 + l);
             }
     if (!any) { err = "the model has no expert tensors (blk.N.ffn_{gate,up,down}_exps.weight)"; return false; }
     const TensorInfo* r0 = m.find("blk.0.ffn_gate_inp.weight");
@@ -579,23 +614,75 @@ inline bool make_pack(const Options& o, std::string& log, std::string& err) {
         return false;
     }
 
-    // the non-expert tensors, in shard and file order (iq_pack.py's index_standalone)
-    struct Todo { size_t shard; const TensorInfo* t; bool native; };
+    // Model geometry (for splitting Qwen4 fused tensors into canonical pack tensors; miniature test GGUFs without
+    // geometry keys fall back to the default QFN geometry with the discovered expert layer count)
+    core::ModelGeometry geom;
+    if (m.meta().get("qwen4exp.block_count") != nullptr) {
+        const std::string gerr = read_geometry(m.meta(), geom);
+        if (!gerr.empty()) { err = gerr; return false; }
+    } else {
+        geom.n_layers = n_layers;
+    }
+
+    // the non-expert tensors, in shard and file order (iq_pack.py's index_standalone).
+    // Fused Qwen4 tensors (hc_*_down_inject, ssm_beta_alpha, attn_qkv_gate) are split cleanly along ne1
+    // into their canonical pair of tensors so every engine path sees one uniform layout.
+    struct Todo {
+        size_t shard;
+        const TensorInfo* t;
+        std::string out_name;
+        uint64_t row_off;    // byte offset inside t's payload
+        uint64_t nbytes;     // byte length of this slice
+        uint64_t ne0;
+        uint64_t ne1;        // 0 for 1-D
+        bool native;
+    };
     std::vector<Todo> todo;
     std::vector<std::string> problems;
+    auto push_entry = [&](size_t s, const TensorInfo& t, const std::string& out_name,
+                          uint64_t row_off, uint64_t nbytes, uint64_t ne0, uint64_t ne1) {
+        const char* form = form_of(out_name);
+        const bool native = !is_float(t.type) && (form == nullptr || native_ple_key(out_name, t.type));
+        if (!is_float(t.type) && !native && !o.compat_bf16) {
+            const std::string label = out_name == t.name ? out_name : (out_name + " (from " + t.name + ")");
+            problems.push_back(label + " is " + t.type_name() + ", but the engine requires " + form + "; use --compat-bf16");
+        }
+        todo.push_back({s, &t, out_name, row_off, nbytes, ne0, ne1, native});
+    };
     for (size_t s = 0; s < m.size(); ++s)
         for (const auto& t : m.shard(s).tensors()) {
             if (is_expert(t.name) || not_in_pack(t.name)) continue;
+            const int64_t bl = blk_index(t.name);
+            if (bl >= 0 && bl >= n_layers) continue;   // skip embedded MTP (nextn) blocks
             if (t.shape.size() > 2) {
                 err = "tensor " + t.name + " has " + std::to_string(t.shape.size()) + " dimensions; the index holds two";
                 return false;
             }
-            const char* form = form_of(t.name);
-            const bool native = !is_float(t.type) && (form == nullptr || native_ple_key(t.name, t.type));
-            if (!is_float(t.type) && !native && !o.compat_bf16)
-                problems.push_back(t.name + " is " + t.type_name() + ", but the engine requires " + form +
-                                   "; use --compat-bf16");
-            todo.push_back({s, &t, native});
+            const std::string role = role_of(t.name);
+            const std::string pref = bl >= 0 ? ("blk." + std::to_string(bl) + ".") : std::string();
+            int be = 0, bb = 0;
+            const uint64_t ne0 = t.shape[0];
+            const uint64_t ne1 = t.shape.size() > 1 ? t.shape[1] : 0;
+            if (bl >= 0 && t.shape.size() == 2 && block_geometry(t.type, be, bb) && ne0 % (uint64_t) be == 0) {
+                const uint64_t row_bytes = (ne0 / (uint64_t) be) * (uint64_t) bb;
+                auto try_split = [&](const char* fused, const char* name_a, const char* name_b,
+                                     uint64_t rows_a, uint64_t rows_b) -> bool {
+                    if (role != fused || ne1 != rows_a + rows_b) return false;
+                    push_entry(s, t, pref + name_a, 0, rows_a * row_bytes, ne0, rows_a);
+                    push_entry(s, t, pref + name_b, rows_a * row_bytes, rows_b * row_bytes, ne0, rows_b);
+                    return true;
+                };
+                if (try_split("hc_attn_down_inject.weight", "hc_attn_down.weight", "hc_attn_inject.weight",
+                              (uint64_t) geom.hc_lr, (uint64_t) geom.hc)) continue;
+                if (try_split("hc_ffn_down_inject.weight", "hc_ffn_down.weight", "hc_ffn_inject.weight",
+                              (uint64_t) geom.hc_lr, (uint64_t) geom.hc)) continue;
+                if (try_split("ssm_beta_alpha.weight", "ssm_beta.weight", "ssm_alpha.weight",
+                              (uint64_t) geom.ssm_v_heads, (uint64_t) geom.ssm_v_heads)) continue;
+                if (try_split("attn_qkv_gate.weight", "attn_qkv.weight", "attn_gate.weight",
+                              (uint64_t) geom.ssm_conv_channels, (uint64_t) geom.ssm_value_dim)) continue;
+            }
+            const uint64_t norm_ne1 = (role == "ffn_gate_inp_shexp.weight" && ne1 == 1) ? 0 : ne1;
+            push_entry(s, t, t.name, 0, tensor_payload_bytes(t), ne0, norm_ne1);
         }
     if (!problems.empty()) {
         for (size_t i = 0; i < problems.size() && i < 8; ++i) err += (i ? "\n" : "") + problems[i];
@@ -617,16 +704,17 @@ inline bool make_pack(const Options& o, std::string& log, std::string& err) {
         static const char zeros[kAlign] = {};
         for (const Todo& d : todo) {
             const TensorInfo& t = *d.t;
-            const std::string ne0 = std::to_string(t.shape[0]);
-            const std::string ne1 = std::to_string(t.shape.size() > 1 ? t.shape[1] : 0);
+            const std::string ne0_s = std::to_string(d.ne0);
+            const std::string ne1_s = std::to_string(d.ne1);
             if (d.native) {
                 ++served;
-                rows.push_back({t.name, "0", "0", "0", "0", "0", "0", ne0, ne1, "8", "0", "32", "0", "0", "0", "0", "0", "0", "0"});
+                rows.push_back({d.out_name, "0", "0", "0", "0", "0", "0", ne0_s, ne1_s, "8", "0", "32", "0", "0", "0", "0", "0", "0", "0"});
                 continue;
             }
-            const uint64_t nbytes = tensor_payload_bytes(t);
-            const uint8_t* raw = m.shard(d.shard).tensor_data(t);
-            Converted c = convert(t.name, t.type, raw, nbytes, t.elements(), o.compat_bf16);
+            const uint64_t nbytes = d.nbytes;
+            const uint64_t elems = d.ne0 * (d.ne1 > 0 ? d.ne1 : 1);
+            const uint8_t* raw = m.shard(d.shard).tensor_data(t) + d.row_off;
+            Converted c = convert(d.out_name, t.type, raw, nbytes, elems, o.compat_bf16);
             if (!c.error.empty()) {
                 fo.close();
                 fs::remove(out / "dense.bin.tmp", ec);
@@ -637,7 +725,7 @@ inline bool make_pack(const Options& o, std::string& log, std::string& err) {
                 ++n_rec;
                 n_exact += c.rec.exact;
                 worst = std::max(worst, c.rec.max_abs_err);
-                records += std::string(n_rec > 1 ? ",\n" : "") + "  {\"name\": " + json_str(t.name) +
+                records += std::string(n_rec > 1 ? ",\n" : "") + "  {\"name\": " + json_str(d.out_name) +
                            ", \"shard\": " + json_str(base_name(m.shard(d.shard).path())) +
                            ", \"src_type\": " + json_str(c.rec.src_type) + ", \"dst_type\": " + json_str(c.rec.dst_type) +
                            ", \"method\": " + json_str(c.rec.method) + ", \"exact\": " + (c.rec.exact ? "true" : "false") +
@@ -646,14 +734,14 @@ inline bool make_pack(const Options& o, std::string& log, std::string& err) {
                 if (c.rec.method.find("--compat-bf16") != std::string::npos) {
                     ++n_compat;
                     compat_bytes += c.data.size();
-                    compat_list += std::string(n_compat > 1 ? ",\n" : "") + "    {\"name\": " + json_str(t.name) +
+                    compat_list += std::string(n_compat > 1 ? ",\n" : "") + "    {\"name\": " + json_str(d.out_name) +
                                    ", \"source_type\": " + json_str(t.type_name()) +
                                    ", \"bytes\": " + std::to_string(c.data.size()) + "}";
                 }
-                if (c.rec.dst_type == "F16") narrowed.push_back(t.name + " (" + c.rec.method + ")");
+                if (c.rec.dst_type == "F16") narrowed.push_back(d.out_name + " (" + c.rec.method + ")");
             }
-            rows.push_back({t.name, "0", std::to_string(c.kind), std::to_string(at), std::to_string(c.data.size()), "0",
-                            std::to_string(c.dst_bytes), ne0, ne1, "0", "0", "1", "0", "0", "0", "0", "0", "0", "0"});
+            rows.push_back({d.out_name, "0", std::to_string(c.kind), std::to_string(at), std::to_string(c.data.size()), "0",
+                            std::to_string(c.dst_bytes), ne0_s, ne1_s, "0", "0", "1", "0", "0", "0", "0", "0", "0", "0"});
             fo.write((const char*) c.data.data(), (std::streamsize) c.data.size());
             const uint64_t pad = (kAlign - c.data.size() % kAlign) % kAlign;
             fo.write(zeros, (std::streamsize) pad);

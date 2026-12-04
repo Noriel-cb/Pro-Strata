@@ -10,20 +10,20 @@
   </style>
   <rect width="1320" height="680" fill="#0f172a" rx="10"/>
   <rect x="18" y="14" width="66" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
-  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.01</text>
+  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.02</text>
   <text x="96" y="33" class="title">QFN Prefill Scaling Across 4 VRAM Tiers — 20 GB, 16 GB, 12 GB, and 8 GB (Interleaved A/B)</text>
   <text x="78" y="56" class="meta">Model: Qwen3.8-Flash-Next 80B UD-IQ3_XXS (qwen4exp) + mmproj-QFN-BF16.gguf (Vision) + mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf (MTP) | --cache-bias 1</text>
   <text x="78" y="72" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | OS: Windows 11 x64 | Simulated via --vram-reserve-mib (0 / 5120 / 8896 / 12588)</text>
   <rect x="78" y="85" width="12" height="12" rx="2" fill="#475569"/>
   <text x="95" y="95" class="axis">Baseline (v0.1.0)</text>
   <rect x="213.1" y="85" width="12" height="12" rx="2" fill="#3b82f6"/>
-  <text x="230.1" y="95" class="axis">v0.1.01 20 GB (32K, 29.5k tok)</text>
+  <text x="230.1" y="95" class="axis">v0.1.02 20 GB (32K, 29.5k tok)</text>
   <rect x="430.1" y="85" width="12" height="12" rx="2" fill="#8b5cf6"/>
-  <text x="447.1" y="95" class="axis">v0.1.01 16 GB (32K, 29.5k tok)</text>
+  <text x="447.1" y="95" class="axis">v0.1.02 16 GB (32K, 29.5k tok)</text>
   <rect x="647.1" y="85" width="12" height="12" rx="2" fill="#f59e0b"/>
-  <text x="664.1" y="95" class="axis">v0.1.01 12 GB (32K, 15.3k tok)</text>
+  <text x="664.1" y="95" class="axis">v0.1.02 12 GB (32K, 15.3k tok)</text>
   <rect x="864.1" y="85" width="12" height="12" rx="2" fill="#10b981"/>
-  <text x="881.1" y="95" class="axis">v0.1.01 8 GB (16K/32K, 15.3k tok)</text>
+  <text x="881.1" y="95" class="axis">v0.1.02 8 GB (16K/32K, 15.3k tok)</text>
   <line x1="78" y1="548" x2="1284" y2="548" stroke="#1e293b"/>
   <text x="68" y="552" text-anchor="end" class="axis">0</text>
   <line x1="78" y1="461.6" x2="1284" y2="461.6" stroke="#1e293b"/>

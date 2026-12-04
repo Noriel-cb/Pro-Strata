@@ -16,8 +16,21 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace strata_frontend {
+
+// Thread-local handoff from common_chat_peg_parse (frontend/chat.cpp) to task_result_state::update_chat_msg
+// (frontend/server-task.cpp) without changing the submodule's common/chat.h signatures.
+struct PegParseTail {
+    bool   has_trailing = false;
+    size_t tail_offset  = 0;   // byte offset into `input` (excluding generation_prompt) where result.end stopped
+};
+
+inline PegParseTail & last_peg_parse_tail() {
+    thread_local PegParseTail tail;
+    return tail;
+}
 
 // The length of a UTF-8 text in code points: the bytes that do not continue a sequence (10xxxxxx). Malformed input
 // still gives a number (a stray continuation byte counts as nothing, a lone lead byte as one).
@@ -95,6 +108,36 @@ public:
         return partial_.size();
     }
 
+    // Text mode: latched once per request when the chat reader cannot follow the reply.
+    // Returns true if this request is already latched in text mode.
+    bool in_text_mode(const std::string & request) const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return text_mode_.find(request) != text_mode_.end();
+    }
+
+    // Latch text mode for this request and return the one-line log message (no model text),
+    // or "" if this request was already in text mode.
+    std::string enter_text_mode(const std::string & request, const char * trigger, const std::string & text) {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (text_mode_.find(request) != text_mode_.end()) {
+            return "";
+        }
+        if (text_mode_.size() >= MAX_TRACKED) {
+            text_mode_.clear();
+        }
+        text_mode_.insert(request);
+        partial_.erase(request);
+        return "chat parse switched to text mode (" + one_line(trigger) + "); streaming remaining output as content (" +
+               std::to_string(utf8_chars(text)) + " chars)";
+    }
+
+    // Clear per-request text-mode state when the request finishes (!is_partial).
+    void finish_text_mode(const std::string & request) {
+        std::lock_guard<std::mutex> lock(mu_);
+        text_mode_.erase(request);
+        partial_.erase(request);
+    }
+
 private:
     size_t take(const std::string & request) {   // mu_ held
         auto it = partial_.find(request);
@@ -108,6 +151,7 @@ private:
 
     mutable std::mutex mu_;
     std::unordered_map<std::string, size_t> partial_;
+    std::unordered_set<std::string> text_mode_;
 };
 
 }  // namespace strata_frontend

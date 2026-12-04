@@ -274,7 +274,10 @@ void test_convert() {
               "Q8_0 with --compat-bf16: d * q, rounded to BF16");
         const std::vector<uint8_t> q6(210 * 1, 0);
         const P::Converted k6 = P::convert("blk.7.hc_ffn_up.weight", 14, q6.data(), q6.size(), 256, true);
-        check(k6.error.find("dequantizes only Q8_0") != std::string::npos, "Q6_K where BF16 is read: refused, not guessed");
+        check(k6.error.empty() && k6.kind == 4 && k6.data.size() == 512, "Q6_K with --compat-bf16: dequantized to BF16");
+        const std::vector<uint8_t> mxfp4(17 * 1, 0);
+        const P::Converted u39 = P::convert("blk.7.hc_ffn_up.weight", 39, mxfp4.data(), mxfp4.size(), 32, true);
+        check(u39.error.find("does not dequantize") != std::string::npos, "unsupported quant where BF16 is read: refused, not guessed");
     }
     {   // the PLE convolution: F32 kept, narrowed by the loader
         std::vector<float> v = {0.5f, -0.25f, 0.1f, 1.0f};

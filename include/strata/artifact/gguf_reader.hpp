@@ -670,8 +670,9 @@ inline std::string read_geometry(const GgufFile& f, core::ModelGeometry& g) {
         int64_t core::ModelGeometry::*field;
         bool required;
     };
+    int64_t block_count = g.n_layers;
+    int64_t nextn_layers = 0;
     const Key keys[] = {
-        {"block_count", &core::ModelGeometry::n_layers, true},
         {"embedding_length", &core::ModelGeometry::n_embd, true},
         {"expert_count", &core::ModelGeometry::n_expert, true},
         {"expert_used_count", &core::ModelGeometry::n_expert_used, true},
@@ -692,8 +693,22 @@ inline std::string read_geometry(const GgufFile& f, core::ModelGeometry& g) {
         {"hyper_connection.low_rank", &core::ModelGeometry::hc_lr, false},
         {"expert_feed_forward_length", &core::ModelGeometry::n_ff, false},
     };
+    if (!read_int("block_count", block_count, true)) return err;
+    if (const MetaValue* v = f.get(p + "nextn_predict_layers")) {
+        if (!v->is_num() || v->type == MetaType::F32 || v->type == MetaType::F64 || v->type == MetaType::BOOL)
+            return p + "nextn_predict_layers is not an integer";
+        nextn_layers = (int64_t) v->u;
+    }
+    if (nextn_layers < 0 || nextn_layers >= block_count)
+        return p + "nextn_predict_layers = " + std::to_string(nextn_layers) + " is out of range for block_count = " +
+               std::to_string(block_count);
+    g.n_layers = block_count - nextn_layers;
+    g.n_mtp_layers = nextn_layers;
     for (const Key& k : keys)
         if (!read_int(k.key, g.*k.field, k.required)) return err;
+
+    g.ple_dim = g.n_embd / 16;
+    if (!read_int("embedding_length_per_layer_input", g.ple_dim, false)) return err;
 
     int64_t value_length = g.head_dim, ff_shexp = g.n_ff;
     if (!read_int("attention.value_length", value_length, false) ||
@@ -706,6 +721,7 @@ inline std::string read_geometry(const GgufFile& f, core::ModelGeometry& g) {
         return p + "expert_shared_feed_forward_length = " + std::to_string(ff_shexp) +
                " and expert_feed_forward_length = " + std::to_string(g.n_ff) +
                ": the shared expert is read with the routed experts' width";
+    g.n_ff_shexp = ff_shexp;
     if (const MetaValue* v = f.get(p + "attention.layer_norm_rms_epsilon")) {
         if (!v->is_num() || !(v->num() > 0)) return p + "attention.layer_norm_rms_epsilon must be a positive number";
         g.rms_eps = v->num();
@@ -730,9 +746,12 @@ inline std::string read_geometry(const GgufFile& f, core::ModelGeometry& g) {
         return p + "rope.dimension_count = " + std::to_string(g.n_rot) + " is not an even slice of the head widths";
 
     // The layer split, twice over: the interval, and a ratio per layer that is non-zero (the indexer's pooling
-    // block) exactly on the full-attention layers.
+    // block) exactly on the full-attention layers.  Files with in-file MTP blocks (Qwen4-35B-A3B: 40 + 1) list
+    // `block_count` entries; trunk layers 0..g.n_layers-1 follow the interval.
     if (const MetaValue* v = f.get(p + "attention.compress_ratios")) {
-        if (v->type != MetaType::ARRAY || v->count != (uint64_t) g.n_layers || v->items.size() != v->count)
+        const bool ok_len = v->type == MetaType::ARRAY && v->items.size() == v->count &&
+                            (v->count == (uint64_t) g.n_layers || v->count == (uint64_t) block_count);
+        if (!ok_len)
             return p + "attention.compress_ratios must list one entry for each of the " + std::to_string(g.n_layers) +
                    " layers";
         // A list of zeros only is a converter's placeholder, not a layer split (#2396: orcarouter's
@@ -766,10 +785,9 @@ inline std::string read_geometry(const GgufFile& f, core::ModelGeometry& g) {
 }
 
 /// Returns "" when the compiled kernels can run `g`, else the first metadata key whose value they are not
-/// compiled for.  Only the expert count and the experts per token are free (the router and the expert paths
-/// take them at run time); the vocabulary is free because the head and the embedding take their tensors' shapes.
+/// compiled for.  Supports both Qwen3.8-Flash-Next (48L/2560/640) and Qwen4-35B-A3B (40L/2048/512).
 inline std::string geometry_unsupported(const core::ModelGeometry& g) {
-    const core::ModelGeometry& c = core::kCompiledGeometry;
+    const core::ModelGeometry& c = core::compiled_geometry_for(g);
     struct Pin {
         const char* key;
         int64_t core::ModelGeometry::*field;
@@ -794,6 +812,7 @@ inline std::string geometry_unsupported(const core::ModelGeometry& g) {
         {"hyper_connection.count", &core::ModelGeometry::hc},
         {"hyper_connection.low_rank", &core::ModelGeometry::hc_lr},
         {"expert_feed_forward_length", &core::ModelGeometry::n_ff},
+        {"embedding_length_per_layer_input", &core::ModelGeometry::ple_dim},
     };
     for (const Pin& pin : pins)
         if (g.*pin.field != c.*pin.field)

@@ -80,12 +80,13 @@ test: frontend
 	cmake --build $(BUILD_DIR)-frontend -j $(JOBS) --target literals_test picture_cache_test picture_placeholder_test \
 	      route_test reasoning_cap_test os_rules_test fake_engine engine_test plan_test request_start_test \
 	      parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test chat_inkling_test \
-	      prompt_timing_test
+	      chat_text_mode_test prompt_timing_test
 	$(BUILD_DIR)-frontend/bin/literals_test
 	$(BUILD_DIR)-frontend/bin/picture_cache_test
 	$(BUILD_DIR)-frontend/bin/picture_placeholder_test
 	$(BUILD_DIR)-frontend/bin/inkling_media_test
 	$(BUILD_DIR)-frontend/bin/chat_inkling_test
+	$(BUILD_DIR)-frontend/bin/chat_text_mode_test
 	$(BUILD_DIR)-frontend/bin/route_test $(BUILD_DIR)-frontend/route-test
 	$(BUILD_DIR)-frontend/bin/reasoning_cap_test
 	$(BUILD_DIR)-frontend/bin/os_rules_test
@@ -98,6 +99,7 @@ test: frontend
 	$(BUILD_DIR)-frontend/bin/server_task_copy_test frontend/server-task.cpp third_party/llama.cpp/tools/server/server-task.cpp
 	$(BUILD_DIR)-frontend/bin/upstream_copy_test frontend/chat.cpp third_party/llama.cpp/common/chat.cpp \
 	      frontend/jinja-value.cpp third_party/llama.cpp/common/jinja/value.cpp \
+	      frontend/llama-vocab.cpp third_party/llama.cpp/src/llama-vocab.cpp \
 	      frontend/mtmd/clip-impl.h third_party/llama.cpp/tools/mtmd/clip-impl.h \
 	      frontend/mtmd/clip-model.h third_party/llama.cpp/tools/mtmd/clip-model.h \
 	      frontend/mtmd/clip.cpp third_party/llama.cpp/tools/mtmd/clip.cpp \

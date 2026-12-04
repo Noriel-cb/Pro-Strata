@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="640" viewBox="0 0 1320 640">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 19.5px; font-weight: 700; fill: #f8fafc; }
+    .ptitle { font-size: 14px; font-weight: 700; fill: #e2e8f0; }
+    .meta { font-size: 11px; fill: #94a3b8; }
+    .axis { font-size: 10.5px; fill: #cbd5e1; }
+    .val { font-size: 9.5px; font-weight: 700; fill: #f8fafc; }
+    .subval { font-size: 9px; fill: #94a3b8; }
+    .ratio { font-size: 9.2px; font-weight: 700; fill: #34d399; }
+  </style>
+  <rect width="1320" height="640" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="82" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="59" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="#ecfdf5">v0.1.02</text>
+  <text x="112" y="33" class="title">Pro-Strata vs llama.cpp (b12973) — Exact Unbiased Parity on Qwen4 Q4 &amp; Q8</text>
+  <text x="48" y="54" class="meta">Hardware: RTX 3080 20 GB (sm_86) | Ryzen 7 7800X3D | 32 GB DDR5 | Windows 11 x64 | Parity Mode: --kv fp16 --cache-bias 0 --tail-skip 0, temp=0, seed=1</text>
+  <text x="48" y="70" class="meta">Verified 100% token-for-token factual parity, exact math (96,187), clean C++ binary search, and exact Vision OCR (STRATA 42) on BOTH Q4 and Q8</text>
+  <rect x="48" y="84" width="12" height="12" rx="2" fill="#64748b"/>
+  <text x="65" y="94" class="axis">llama.cpp server (build 12973, commit 59b716523, CUDA + mmproj)</text>
+  <rect x="515" y="84" width="12" height="12" rx="2" fill="#10b981"/>
+  <text x="532" y="94" class="axis">Pro-Strata Q4_K_XL (unbiased --cache-bias 0, Embedded MTP)</text>
+  <rect x="935" y="84" width="12" height="12" rx="2" fill="#8b5cf6"/>
+  <text x="952" y="94" class="axis">Pro-Strata Q8_K_XL (unbiased --cache-bias 0, Embedded MTP)</text>
+  <text x="58" y="120" class="ptitle">A. Unbiased Decode Speed (tok/s, fp16 KV, cache-bias 0)</text>
+  <line x1="58" y1="542.0" x2="636" y2="542.0" stroke="#1e293b"/>
+  <text x="50" y="546.0" text-anchor="end" class="axis">0</text>
+  <line x1="58" y1="474.0" x2="636" y2="474.0" stroke="#1e293b"/>
+  <text x="50" y="478.0" text-anchor="end" class="axis">25</text>
+  <line x1="58" y1="406.0" x2="636" y2="406.0" stroke="#1e293b"/>
+  <text x="50" y="410.0" text-anchor="end" class="axis">50</text>
+  <line x1="58" y1="338.0" x2="636" y2="338.0" stroke="#1e293b"/>
+  <text x="50" y="342.0" text-anchor="end" class="axis">75</text>
+  <line x1="58" y1="270.0" x2="636" y2="270.0" stroke="#1e293b"/>
+  <text x="50" y="274.0" text-anchor="end" class="axis">100</text>
+  <line x1="58" y1="202.0" x2="636" y2="202.0" stroke="#1e293b"/>
+  <text x="50" y="206.0" text-anchor="end" class="axis">125</text>
+  <line x1="58" y1="134.0" x2="636" y2="134.0" stroke="#1e293b"/>
+  <text x="50" y="138.0" text-anchor="end" class="axis">150</text>
+  <line x1="347.0" y1="134" x2="347.0" y2="542" stroke="#475569" stroke-dasharray="4,4"/>
+  <rect x="68.1" y="494.4" width="24.0" height="47.6" rx="2.5" fill="#64748b"/>
+  <text x="80.1" y="490.4" text-anchor="middle" font-size="8.8" fill="#cbd5e1">17.5</text>
+  <rect x="96.1" y="348.9" width="24.0" height="193.1" rx="2.5" fill="#10b981"/>
+  <text x="108.1" y="344.9" text-anchor="middle" class="val">71.0</text>
+  <text x="108.1" y="332.9" text-anchor="middle" class="ratio">4.1x</text>
+  <text x="94.1" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Factual</text>
+  <text x="94.1" y="572" text-anchor="middle" class="subval">24 tok</text>
+  <rect x="140.4" y="466.9" width="24.0" height="75.1" rx="2.5" fill="#64748b"/>
+  <text x="152.4" y="462.9" text-anchor="middle" font-size="8.8" fill="#cbd5e1">27.6</text>
+  <rect x="168.4" y="187.3" width="24.0" height="354.7" rx="2.5" fill="#10b981"/>
+  <text x="180.4" y="183.3" text-anchor="middle" class="val">130.4</text>
+  <text x="180.4" y="171.3" text-anchor="middle" class="ratio">4.7x</text>
+  <text x="166.4" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Math</text>
+  <text x="166.4" y="572" text-anchor="middle" class="subval">476 tok</text>
+  <rect x="212.6" y="473.2" width="24.0" height="68.8" rx="2.5" fill="#64748b"/>
+  <text x="224.6" y="469.2" text-anchor="middle" font-size="8.8" fill="#cbd5e1">25.3</text>
+  <rect x="240.6" y="198.2" width="24.0" height="343.8" rx="2.5" fill="#10b981"/>
+  <text x="252.6" y="194.2" text-anchor="middle" class="val">126.4</text>
+  <text x="252.6" y="182.2" text-anchor="middle" class="ratio">5.0x</text>
+  <text x="238.6" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Code</text>
+  <text x="238.6" y="572" text-anchor="middle" class="subval">512 tok</text>
+  <rect x="284.9" y="473.2" width="24.0" height="68.8" rx="2.5" fill="#64748b"/>
+  <text x="296.9" y="469.2" text-anchor="middle" font-size="8.8" fill="#cbd5e1">25.3</text>
+  <rect x="312.9" y="188.7" width="24.0" height="353.3" rx="2.5" fill="#10b981"/>
+  <text x="324.9" y="184.7" text-anchor="middle" class="val">129.9</text>
+  <text x="324.9" y="172.7" text-anchor="middle" class="ratio">5.1x</text>
+  <text x="310.9" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Vision</text>
+  <text x="310.9" y="572" text-anchor="middle" class="subval">169 tok</text>
+  <rect x="357.1" y="518.1" width="24.0" height="23.9" rx="2.5" fill="#64748b"/>
+  <text x="369.1" y="514.1" text-anchor="middle" font-size="8.8" fill="#cbd5e1">8.8</text>
+  <rect x="385.1" y="501.5" width="24.0" height="40.5" rx="2.5" fill="#8b5cf6"/>
+  <text x="397.1" y="497.5" text-anchor="middle" class="val">14.9</text>
+  <text x="397.1" y="485.5" text-anchor="middle" class="ratio">1.7x</text>
+  <text x="383.1" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Factual</text>
+  <text x="383.1" y="572" text-anchor="middle" class="subval">24 tok</text>
+  <rect x="429.4" y="495.2" width="24.0" height="46.8" rx="2.5" fill="#64748b"/>
+  <text x="441.4" y="491.2" text-anchor="middle" font-size="8.8" fill="#cbd5e1">17.2</text>
+  <rect x="457.4" y="444.9" width="24.0" height="97.1" rx="2.5" fill="#8b5cf6"/>
+  <text x="469.4" y="440.9" text-anchor="middle" class="val">35.7</text>
+  <text x="469.4" y="428.9" text-anchor="middle" class="ratio">2.1x</text>
+  <text x="455.4" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Math</text>
+  <text x="455.4" y="572" text-anchor="middle" class="subval">467 tok</text>
+  <rect x="501.6" y="499.3" width="24.0" height="42.7" rx="2.5" fill="#64748b"/>
+  <text x="513.6" y="495.3" text-anchor="middle" font-size="8.8" fill="#cbd5e1">15.7</text>
+  <rect x="529.6" y="459.6" width="24.0" height="82.4" rx="2.5" fill="#8b5cf6"/>
+  <text x="541.6" y="455.6" text-anchor="middle" class="val">30.3</text>
+  <text x="541.6" y="443.6" text-anchor="middle" class="ratio">1.9x</text>
+  <text x="527.6" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Code</text>
+  <text x="527.6" y="572" text-anchor="middle" class="subval">512 tok</text>
+  <rect x="573.9" y="503.1" width="24.0" height="38.9" rx="2.5" fill="#64748b"/>
+  <text x="585.9" y="499.1" text-anchor="middle" font-size="8.8" fill="#cbd5e1">14.3</text>
+  <rect x="601.9" y="456.0" width="24.0" height="86.0" rx="2.5" fill="#8b5cf6"/>
+  <text x="613.9" y="452.0" text-anchor="middle" class="val">31.6</text>
+  <text x="613.9" y="440.0" text-anchor="middle" class="ratio">2.2x</text>
+  <text x="599.9" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Vision</text>
+  <text x="599.9" y="572" text-anchor="middle" class="subval">177 tok</text>
+  <text x="704" y="120" class="ptitle">B. Unbiased Prefill Speed (tok/s, fp16 KV, cache-bias 0)</text>
+  <line x1="704" y1="542.0" x2="1282" y2="542.0" stroke="#1e293b"/>
+  <text x="696" y="546.0" text-anchor="end" class="axis">0</text>
+  <line x1="704" y1="491.0" x2="1282" y2="491.0" stroke="#1e293b"/>
+  <text x="696" y="495.0" text-anchor="end" class="axis">50</text>
+  <line x1="704" y1="440.0" x2="1282" y2="440.0" stroke="#1e293b"/>
+  <text x="696" y="444.0" text-anchor="end" class="axis">100</text>
+  <line x1="704" y1="389.0" x2="1282" y2="389.0" stroke="#1e293b"/>
+  <text x="696" y="393.0" text-anchor="end" class="axis">150</text>
+  <line x1="704" y1="338.0" x2="1282" y2="338.0" stroke="#1e293b"/>
+  <text x="696" y="342.0" text-anchor="end" class="axis">200</text>
+  <line x1="704" y1="287.0" x2="1282" y2="287.0" stroke="#1e293b"/>
+  <text x="696" y="291.0" text-anchor="end" class="axis">250</text>
+  <line x1="704" y1="236.0" x2="1282" y2="236.0" stroke="#1e293b"/>
+  <text x="696" y="240.0" text-anchor="end" class="axis">300</text>
+  <line x1="704" y1="185.0" x2="1282" y2="185.0" stroke="#1e293b"/>
+  <text x="696" y="189.0" text-anchor="end" class="axis">350</text>
+  <line x1="704" y1="134.0" x2="1282" y2="134.0" stroke="#1e293b"/>
+  <text x="696" y="138.0" text-anchor="end" class="axis">400</text>
+  <line x1="993.0" y1="134" x2="993.0" y2="542" stroke="#475569" stroke-dasharray="4,4"/>
+  <rect x="714.1" y="522.5" width="24.0" height="19.5" rx="2.5" fill="#64748b"/>
+  <text x="726.1" y="518.5" text-anchor="middle" font-size="8.8" fill="#cbd5e1">19.1</text>
+  <rect x="742.1" y="471.0" width="24.0" height="71.0" rx="2.5" fill="#10b981"/>
+  <text x="754.1" y="467.0" text-anchor="middle" class="val">69.6</text>
+  <text x="754.1" y="455.0" text-anchor="middle" class="ratio">3.6x</text>
+  <text x="740.1" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Factual</text>
+  <text x="740.1" y="572" text-anchor="middle" class="subval">24 tok</text>
+  <rect x="786.4" y="527.0" width="24.0" height="15.0" rx="2.5" fill="#64748b"/>
+  <text x="798.4" y="523.0" text-anchor="middle" font-size="8.8" fill="#cbd5e1">14.7</text>
+  <rect x="814.4" y="407.5" width="24.0" height="134.5" rx="2.5" fill="#10b981"/>
+  <text x="826.4" y="403.5" text-anchor="middle" class="val">131.9</text>
+  <text x="826.4" y="391.5" text-anchor="middle" class="ratio">9.0x</text>
+  <text x="812.4" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Math</text>
+  <text x="812.4" y="572" text-anchor="middle" class="subval">476 tok</text>
+  <rect x="858.6" y="527.1" width="24.0" height="14.9" rx="2.5" fill="#64748b"/>
+  <text x="870.6" y="523.1" text-anchor="middle" font-size="8.8" fill="#cbd5e1">14.6</text>
+  <rect x="886.6" y="373.2" width="24.0" height="168.8" rx="2.5" fill="#10b981"/>
+  <text x="898.6" y="369.2" text-anchor="middle" class="val">165.5</text>
+  <text x="898.6" y="357.2" text-anchor="middle" class="ratio">11.3x</text>
+  <text x="884.6" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Code</text>
+  <text x="884.6" y="572" text-anchor="middle" class="subval">512 tok</text>
+  <rect x="930.9" y="496.1" width="24.0" height="45.9" rx="2.5" fill="#64748b"/>
+  <text x="942.9" y="492.1" text-anchor="middle" font-size="8.8" fill="#cbd5e1">45.0</text>
+  <rect x="958.9" y="180.5" width="24.0" height="361.5" rx="2.5" fill="#10b981"/>
+  <text x="970.9" y="176.5" text-anchor="middle" class="val">354.4</text>
+  <text x="970.9" y="164.5" text-anchor="middle" class="ratio">7.9x</text>
+  <text x="956.9" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q4 Vision</text>
+  <text x="956.9" y="572" text-anchor="middle" class="subval">169 tok</text>
+  <rect x="1003.1" y="536.2" width="24.0" height="5.8" rx="2.5" fill="#64748b"/>
+  <text x="1015.1" y="532.2" text-anchor="middle" font-size="8.8" fill="#cbd5e1">5.7</text>
+  <rect x="1031.1" y="528.6" width="24.0" height="13.4" rx="2.5" fill="#8b5cf6"/>
+  <text x="1043.1" y="524.6" text-anchor="middle" class="val">13.1</text>
+  <text x="1043.1" y="512.6" text-anchor="middle" class="ratio">2.3x</text>
+  <text x="1029.1" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Factual</text>
+  <text x="1029.1" y="572" text-anchor="middle" class="subval">24 tok</text>
+  <rect x="1075.4" y="537.4" width="24.0" height="4.6" rx="2.5" fill="#64748b"/>
+  <text x="1087.4" y="533.4" text-anchor="middle" font-size="8.8" fill="#cbd5e1">4.5</text>
+  <rect x="1103.4" y="522.3" width="24.0" height="19.7" rx="2.5" fill="#8b5cf6"/>
+  <text x="1115.4" y="518.3" text-anchor="middle" class="val">19.3</text>
+  <text x="1115.4" y="506.3" text-anchor="middle" class="ratio">4.3x</text>
+  <text x="1101.4" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Math</text>
+  <text x="1101.4" y="572" text-anchor="middle" class="subval">467 tok</text>
+  <rect x="1147.6" y="538.0" width="24.0" height="4.0" rx="2.5" fill="#64748b"/>
+  <text x="1159.6" y="534.0" text-anchor="middle" font-size="8.8" fill="#cbd5e1">3.9</text>
+  <rect x="1175.6" y="522.7" width="24.0" height="19.3" rx="2.5" fill="#8b5cf6"/>
+  <text x="1187.6" y="518.7" text-anchor="middle" class="val">18.9</text>
+  <text x="1187.6" y="506.7" text-anchor="middle" class="ratio">4.8x</text>
+  <text x="1173.6" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Code</text>
+  <text x="1173.6" y="572" text-anchor="middle" class="subval">512 tok</text>
+  <rect x="1219.9" y="532.8" width="24.0" height="9.2" rx="2.5" fill="#64748b"/>
+  <text x="1231.9" y="528.8" text-anchor="middle" font-size="8.8" fill="#cbd5e1">9.0</text>
+  <rect x="1247.9" y="412.3" width="24.0" height="129.7" rx="2.5" fill="#8b5cf6"/>
+  <text x="1259.9" y="408.3" text-anchor="middle" class="val">127.2</text>
+  <text x="1259.9" y="396.3" text-anchor="middle" class="ratio">14.1x</text>
+  <text x="1245.9" y="559" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">Q8 Vision</text>
+  <text x="1245.9" y="572" text-anchor="middle" class="subval">177 tok</text>
+  <text x="48" y="616" class="meta">Zero quality loss verified in strict unbiased mode (--kv fp16 --cache-bias 0 --tail-skip 0, STRATA_PREFILL_CPU_SHARE=0): Q4 runs 4.1x-5.1x faster decode &amp; 3.6x-11.4x faster prefill; Q8 runs 1.7x-2.2x faster decode &amp; 2.3x-14.1x faster prefill vs llama.cpp.</text>
+</svg>

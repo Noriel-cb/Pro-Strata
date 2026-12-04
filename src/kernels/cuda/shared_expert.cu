@@ -215,29 +215,50 @@ void shared_expert_multi(int n_tok, const float* x, const uint16_t* x_bf16, cons
                          const uint16_t* gate_inp_bf16, float* gate, float* up, float* g, float* out, int64_t n_embd,
                          int64_t n_ff, void* stream, const void* x_q8_1_ready, int lfuse) {
     const bool gate_deferred = (lfuse & 1) != 0, pair = (lfuse & 2) != 0;
-    if (n_tok < 1 || n_tok > 8 || !nw.q8_1 || !nw.gate_data || !nw.up_data || !nw.down_data || !stream)
+    const bool gate_bf16 = nw.gate_type == 30, up_bf16 = nw.up_type == 30, down_bf16 = nw.down_type == 30;
+    const bool need_q8 = !gate_bf16 || !up_bf16 || !down_bf16;
+    if (n_tok < 1 || n_tok > 8 || (need_q8 && !nw.q8_1) || !nw.gate_data || !nw.up_data || !nw.down_data || !stream)
         throw std::invalid_argument("shared_expert_multi: needs 1..8 tokens, native weights, scratch and a stream");
     cudaStream_t cs = (cudaStream_t) stream;
     // the activation's q8_1: the caller's (STRATA_VERIFY_QDEDUP, x_q8_1_ready) or the descriptor's, else quantized here
-    const void* x_q8_1 = x_q8_1_ready ? x_q8_1_ready : nw.x_q8_1;
-    if (!x_q8_1) {
-        native_quantize_q8_1(x, nw.q8_1, (int) n_embd, n_tok, stream);
-        x_q8_1 = nw.q8_1;
+    const void* x_q8_1 = nullptr;
+    if (!gate_bf16 || !up_bf16) {
+        x_q8_1 = x_q8_1_ready ? x_q8_1_ready : nw.x_q8_1;
+        if (!x_q8_1) {
+            native_quantize_q8_1(x, nw.q8_1, (int) n_embd, n_tok, stream);
+            x_q8_1 = nw.q8_1;
+        }
     }
     // S26 STRATA_LFUSE (gate_deferred): gate and up in one launch where the pair applies (bitwise the two calls)
-    if (!(pair && nw.gate_type == nw.up_type &&
-          native_mmvq_pair(nw.gate_type, nw.gate_data, nw.up_data, x_q8_1, gate, up, (int) n_embd, (int) n_ff, n_tok, stream))) {
-        native_mmvq(nw.gate_type, nw.gate_data, x_q8_1, gate, (int) n_embd, (int) n_ff, n_tok, stream);
-        native_mmvq(nw.up_type, nw.up_data, x_q8_1, up, (int) n_embd, (int) n_ff, n_tok, stream);
+    if (gate_bf16 && up_bf16) {
+        bf16_gemv_fp32_mmvf_multi(x, n_embd, (const uint16_t*) nw.gate_data, gate, n_ff, n_embd, n_ff, n_tok, stream);
+        bf16_gemv_fp32_mmvf_multi(x, n_embd, (const uint16_t*) nw.up_data, up, n_ff, n_embd, n_ff, n_tok, stream);
+    } else if (!gate_bf16 && !up_bf16 && pair && nw.gate_type == nw.up_type &&
+               native_mmvq_pair(nw.gate_type, nw.gate_data, nw.up_data, x_q8_1, gate, up, (int) n_embd, (int) n_ff, n_tok, stream)) {
+        // fused pair ran
+    } else {
+        if (gate_bf16)
+            bf16_gemv_fp32_mmvf_multi(x, n_embd, (const uint16_t*) nw.gate_data, gate, n_ff, n_embd, n_ff, n_tok, stream);
+        else
+            native_mmvq(nw.gate_type, nw.gate_data, x_q8_1, gate, (int) n_embd, (int) n_ff, n_tok, stream);
+        if (up_bf16)
+            bf16_gemv_fp32_mmvf_multi(x, n_embd, (const uint16_t*) nw.up_data, up, n_ff, n_embd, n_ff, n_tok, stream);
+        else
+            native_mmvq(nw.up_type, nw.up_data, x_q8_1, up, (int) n_embd, (int) n_ff, n_tok, stream);
     }
     const int n = (int) (n_ff * n_tok);
-    if (fused_swiglu_q81_enabled()) {
-        native_swiglu_quantize_q8_1(gate, up, nw.q8_1, (int) n_ff, n_tok, stream);
-    } else {
+    if (down_bf16) {
         native_swiglu_kernel<<<(unsigned) ((n + THREADS - 1) / THREADS), THREADS, 0, cs>>>(gate, up, gate, n);
-        native_quantize_q8_1(gate, nw.q8_1, (int) n_ff, n_tok, stream);
+        bf16_gemv_fp32_mmvf_multi(gate, n_ff, (const uint16_t*) nw.down_data, out, n_embd, n_ff, n_embd, n_tok, stream);
+    } else {
+        if (fused_swiglu_q81_enabled()) {
+            native_swiglu_quantize_q8_1(gate, up, nw.q8_1, (int) n_ff, n_tok, stream);
+        } else {
+            native_swiglu_kernel<<<(unsigned) ((n + THREADS - 1) / THREADS), THREADS, 0, cs>>>(gate, up, gate, n);
+            native_quantize_q8_1(gate, nw.q8_1, (int) n_ff, n_tok, stream);
+        }
+        native_mmvq(nw.down_type, nw.down_data, nw.q8_1, out, (int) n_ff, (int) n_embd, n_tok, stream);
     }
-    native_mmvq(nw.down_type, nw.down_data, nw.q8_1, out, (int) n_ff, (int) n_embd, n_tok, stream);
     if (gate_deferred) {   // the caller computed g (raw) with the router and scales `out` in the combine
         const cudaError_t e = cudaGetLastError();
         if (e != cudaSuccess) throw std::runtime_error(std::string("shared_expert_multi: ") + cudaGetErrorString(e));
@@ -283,13 +304,16 @@ void shared_expert(const uint8_t* x_q8_0, const uint8_t* x_q8k, const uint16_t* 
                    const NativeSharedWeights* native) {
     if (n_embd <= 0 || n_ff <= 0) return;
     const bool use_native = native_bf16;
+    const bool bf16_gate = native && native->gate_data && native->gate_type == 30;
+    const bool bf16_up = native && native->up_data && native->up_type == 30;
+    const bool bf16_down = native && native->down_data && native->down_type == 30;
     const bool native_gate = native && native->gate_data && native_mmvq_supported(native->gate_type);
     const bool native_up = native && native->up_data && native_mmvq_supported(native->up_type);
     const bool native_down = native && native->down_data && native_mmvq_supported(native->down_type);
-    const bool native_projection = native_gate || native_up || native_down;
-    if ((use_native || native_gate || native_up) && !x_f32)
+    const bool native_projection = native_gate || native_up || native_down || bf16_gate || bf16_up || bf16_down;
+    if ((use_native || native_gate || native_up || bf16_gate || bf16_up) && !x_f32)
         throw std::invalid_argument("shared_expert native input projection requires unrounded x_f32");
-    if (native_projection) {
+    if (native_gate || native_up || native_down) {
         if (!native->q8_1 || !stream || n_embd > INT_MAX || n_ff > INT_MAX)
             throw std::invalid_argument("shared_expert native projections require scratch, stream and int32 dimensions");
         // Validate every active shape before any kernel is enqueued.
@@ -333,11 +357,15 @@ void shared_expert(const uint8_t* x_q8_0, const uint8_t* x_q8k, const uint16_t* 
     // gate and up projections, then silu(gate) * up in place in `gate`
     if (native_gate || native_up)
         native_quantize_q8_1(x_f32, native->q8_1, (int) n_embd, 1, stream);
-    if (native_gate)
+    if (bf16_gate)
+        bf16_gemv_fp32_mmvf(x_f32, (const uint16_t*) native->gate_data, gate, n_embd, n_ff, stream);
+    else if (native_gate)
         native_mmvq(native->gate_type, native->gate_data, native->q8_1, gate, (int) n_embd, (int) n_ff, 1, stream);
     else
         gemv(gate_form, gate_codes, gate_scales, gate_off, x_q8_0, x_q8k, gate, n_embd, n_ff);
-    if (native_up)
+    if (bf16_up)
+        bf16_gemv_fp32_mmvf(x_f32, (const uint16_t*) native->up_data, up, n_embd, n_ff, stream);
+    else if (native_up)
         native_mmvq(native->up_type, native->up_data, native->q8_1, up, (int) n_embd, (int) n_ff, 1, stream);
     else
         gemv(up_form, up_codes, up_scales, up_off, x_q8_0, x_q8k, up, n_embd, n_ff);
@@ -353,7 +381,9 @@ void shared_expert(const uint8_t* x_q8_0, const uint8_t* x_q8k, const uint16_t* 
         // down: (n_ff) -> (n_embd), and THE INTERMEDIATE IS QUANTIZED TO THE DOWN WEIGHT'S OWN CONTRACT - which is
         // what `ggml_mul_mat` does for every matmul in the model.  It used to be rounded to fp16 with no
         // justification beyond "the kernel takes fp16".
-        if (native_down) {
+        if (bf16_down) {
+            bf16_gemv_fp32_mmvf(gate, (const uint16_t*) native->down_data, out, n_ff, n_embd, stream);
+        } else if (native_down) {
             native_quantize_q8_1(gate, native->q8_1, (int) n_ff, 1, stream);
             native_mmvq(native->down_type, native->down_data, native->q8_1, out, (int) n_ff, (int) n_embd, 1, stream);
         } else if (down_form.act_kind == 1) {

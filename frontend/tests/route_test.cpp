@@ -711,6 +711,32 @@ int main(int argc, char ** argv) {
         CHECK(write_file_atomic(dir + "/twice.txt", "second", err));
         CHECK(read_file(dir + "/twice.txt", back) && back == "second");
     }
+    // 13. Qwen4-35B-A3B embedded MTP (in-file nextn_predict_layers without --draft-model)
+    {
+        auto arg_of = [](const std::vector<std::string> & v, const std::string & flag) -> std::string {
+            for (size_t i = 0; i + 1 < v.size(); ++i) {
+                if (v[i] == flag) return v[i + 1];
+            }
+            return {};
+        };
+        RouteFacts f = q38();
+        f.mtp_dir = "/cache/mtp/qwen4-35b";
+        f.mtp_embedded = true;
+        const std::vector<std::string> q4_line = {"--max-context", "32768", "--model", f.model, "--kv", "q8_0"};
+        const Route r = route_engine(f, q4_line);
+        CHECK(r.error.empty() && r.routed);
+        CHECK(arg_of(r.args, "--mtp") == "/cache/mtp/qwen4-35b");
+        CHECK(arg_of(r.args, "--spec") == "3");
+        CHECK(arg_of(r.args, "--spec-min-p") == "0.5");
+        CHECK(arg_of(r.args, "--mtp-hnorm") == "stream");
+        // --no-draft disables embedded MTP
+        auto nodraft = q4_line;
+        nodraft.push_back("--no-draft");
+        const Route r2 = route_engine(f, nodraft);
+        CHECK(r2.error.empty() && r2.routed);
+        CHECK(arg_of(r2.args, "--mtp").empty());
+        CHECK(arg_of(r2.args, "--spec") == "2");
+    }
     std::printf("route_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

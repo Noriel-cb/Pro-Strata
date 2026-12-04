@@ -41,7 +41,8 @@
 #include <vector>
 
 using json = common_json;
-// PRO-STRATA BEGIN: Inkling's parser, frontend/chat-inkling.cpp
+// PRO-STRATA BEGIN: Inkling's parser and text-mode PEG tail handoff (frontend/chat-inkling.cpp, frontend/parse_drop_log.hpp)
+#include "parse_drop_log.hpp"
 
 bool is_inkling_template(const std::string & src);
 common_chat_params common_chat_params_init_inkling(const common_chat_template & tmpl, const autoparser::generation_params & inputs);
@@ -1571,6 +1572,9 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
     }
 
     common_peg_parse_context ctx(effective_input, flags);
+// PRO-STRATA BEGIN: clear thread-local trailing-text handoff before parsing
+    strata_frontend::last_peg_parse_tail() = {};
+// PRO-STRATA END
     auto result = parser.parse(ctx);
 
     if (result.fail()) {
@@ -1600,7 +1604,11 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
             }
             return msg;
         }
-        LOG_WRN("%s: unparsed %s output: %s\n", __func__, common_chat_format_name(params.format), effective_input.substr(result.end).c_str());
+// PRO-STRATA BEGIN: no model text in unparsed-output warning
+//~         LOG_WRN("%s: unparsed %s output: %s\n", __func__, common_chat_format_name(params.format), effective_input.substr(result.end).c_str());
+        LOG_WRN("%s: unparsed %s output (%zu trailing chars)\n", __func__, common_chat_format_name(params.format),
+                strata_frontend::utf8_chars(effective_input.substr(result.end)));
+// PRO-STRATA END
         LOG_DBG("%s: full %s output triggering error:\n=== BEGIN ===\n%s\n=== END ===\n", __func__, common_chat_format_name(params.format), effective_input.c_str());
         throw std::runtime_error(std::string("The model produced output that does not match the expected ") + common_chat_format_name(params.format) + " format");
     }
@@ -1621,6 +1629,25 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
         mapper = std::make_unique<common_chat_peg_mapper>(msg);
     }
     mapper->from_ast(ctx.ast, result);
+// PRO-STRATA BEGIN: record non-whitespace trailing text left unconsumed by a successful PEG parse
+    if ((result.type == COMMON_PEG_PARSE_RESULT_SUCCESS || !is_partial) && result.end < effective_input.size()) {
+        bool has_non_ws = false;
+        for (size_t i = result.end; i < effective_input.size(); ++i) {
+            const unsigned char c = static_cast<unsigned char>(effective_input[i]);
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') {
+                has_non_ws = true;
+                break;
+            }
+        }
+        if (has_non_ws) {
+            const size_t gp_len = params.generation_prompt.size();
+            strata_frontend::last_peg_parse_tail() = {
+                true,
+                result.end > gp_len ? (result.end - gp_len) : 0,
+            };
+        }
+    }
+// PRO-STRATA END
 
     if (ctx.is_debug()) {
         fprintf(stderr, "\nAST for %s parse:\n%s\n", is_partial ? "partial" : "full", ctx.ast.dump().c_str());

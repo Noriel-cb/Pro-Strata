@@ -57,7 +57,8 @@ struct ModelGeometry {
     // appended for the model families (Qwen3.6 = qwen35moe); the defaults keep Flash-Next's values
     int64_t n_ff_shexp = 640;       ///< the shared expert's FFN width (qwen4exp: equal to n_ff, read_geometry checks)
     ModelFamily family = ModelFamily::Qwen4Exp;
-    int64_t n_mtp_layers = 0;       ///< MTP blocks inside the model file, after the trunk (qwen35moe: blk.40)
+    int64_t n_mtp_layers = 0;       ///< MTP blocks inside the model file, after the trunk (qwen35moe: blk.40, qwen4-35b: blk.40)
+    int64_t ple_dim = 160;          ///< embedding_length_per_layer_input (QFN: 160, Qwen4-35B-A3B: 128)
 
     constexpr bool has_indexer() const { return idx_q_heads > 0; }              ///< false: dense attention only
     constexpr bool has_hyper_connections() const { return hc > 0; }             ///< false: plain pre-norm residual
@@ -67,8 +68,47 @@ struct ModelGeometry {
     constexpr int64_t n_gdn_layers() const { return n_layers - n_qsa_layers(); }
 };
 
-/// The shape the kernels are compiled for.  A kernel that fixes a dimension at compile time asserts it here.
+/// The primary compiled shape (Qwen3.8-Flash-Next).  A kernel that fixes QFN's dimensions asserts against this.
 inline constexpr ModelGeometry kCompiledGeometry{};
+
+/// Second compiled qwen4exp shape: Qwen4-35B-A3B (40 trunk layers + optional in-file MTP blk.40).
+inline constexpr ModelGeometry kQwen4_35B_Geometry = []() constexpr {
+    ModelGeometry g{};
+    g.n_embd = 2048;
+    g.n_layers = 40;
+    g.qsa_interval = 4;
+    g.n_vocab = 248320;
+    g.rms_eps = 1e-6;
+    g.ssm_state_size = 128;
+    g.ssm_k_heads = 16;
+    g.ssm_v_heads = 32;
+    g.ssm_d_conv = 4;
+    g.ssm_conv_channels = 8192;
+    g.ssm_value_dim = 4096;
+    g.n_head = 16;
+    g.n_head_kv = 2;
+    g.head_dim = 256;
+    g.n_rot = 64;
+    g.idx_q_heads = 4;
+    g.idx_key_dim = 128;
+    g.idx_block = 4;
+    g.idx_top_k = 2048;
+    g.hc = 4;
+    g.hc_lr = 256;
+    g.n_expert = 256;
+    g.n_expert_used = 8;
+    g.n_ff = 512;
+    g.n_ff_shexp = 512;
+    g.family = ModelFamily::Qwen4Exp;
+    g.n_mtp_layers = 0;
+    g.ple_dim = 128;
+    return g;
+}();
+
+/// Returns the closest compiled qwen4exp profile for `g` (Qwen4-35B-A3B when n_embd == 2048, else QFN).
+inline constexpr const ModelGeometry& compiled_geometry_for(const ModelGeometry& g) {
+    return (g.n_embd == kQwen4_35B_Geometry.n_embd) ? kQwen4_35B_Geometry : kCompiledGeometry;
+}
 
 /// True for the full-attention layers.  `docs/semantics.md` gives this twice over - `full_attention_interval
 /// = 4` and an explicit `attention.compress_ratios` array - and `read_geometry` checks that the two agree.

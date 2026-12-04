@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="640" viewBox="0 0 1320 640">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 19.5px; font-weight: 700; fill: #f8fafc; }
+    .ptitle { font-size: 14px; font-weight: 700; fill: #e2e8f0; }
+    .meta { font-size: 11px; fill: #94a3b8; }
+    .axis { font-size: 10px; fill: #cbd5e1; }
+    .ratio { font-size: 8.8px; font-weight: 700; fill: #34d399; }
+  </style>
+  <rect width="1320" height="640" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="82" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="59" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="#ecfdf5">v0.1.02</text>
+  <text x="112" y="33" class="title">Steam Deck (RDNA2 gfx1033 HIP) — Qwen4-35B (UD-IQ3_XXS &amp; UD-IQ4_XS) vs QFN 80B</text>
+  <text x="48" y="54" class="meta">Hardware: Steam Deck OLED / Van Gogh APU (AMD Custom APU 0405, Radeon RDNA2 gfx1033, 16 GB LPDDR5 shared memory, NVMe SSD)</text>
+  <text x="48" y="70" class="meta">OS: SteamOS (Linux 7.2.7) | ROCm 10.2 HIP (AMD_OPT_FLUSH=0, HSA_ENABLE_SDMA=0, MemoryMax=12G, 8K ctx, ~2.8K-3.0K prompt, Vision+Embedded MTP)</text>
+  <text x="54" y="108" class="ptitle">A. Long Prompt Prefill (~2.8K-3.0K tok, tok/s)</text>
+  <line x1="54" y1="534.0" x2="638" y2="534.0" stroke="#1e293b"/>
+  <text x="46" y="538.0" text-anchor="end" class="axis">0</text>
+  <line x1="54" y1="482.5" x2="638" y2="482.5" stroke="#1e293b"/>
+  <text x="46" y="486.5" text-anchor="end" class="axis">25</text>
+  <line x1="54" y1="431.0" x2="638" y2="431.0" stroke="#1e293b"/>
+  <text x="46" y="435.0" text-anchor="end" class="axis">50</text>
+  <line x1="54" y1="379.5" x2="638" y2="379.5" stroke="#1e293b"/>
+  <text x="46" y="383.5" text-anchor="end" class="axis">75</text>
+  <line x1="54" y1="328.0" x2="638" y2="328.0" stroke="#1e293b"/>
+  <text x="46" y="332.0" text-anchor="end" class="axis">100</text>
+  <line x1="54" y1="276.5" x2="638" y2="276.5" stroke="#1e293b"/>
+  <text x="46" y="280.5" text-anchor="end" class="axis">125</text>
+  <line x1="54" y1="225.0" x2="638" y2="225.0" stroke="#1e293b"/>
+  <text x="46" y="229.0" text-anchor="end" class="axis">150</text>
+  <line x1="54" y1="173.5" x2="638" y2="173.5" stroke="#1e293b"/>
+  <text x="46" y="177.5" text-anchor="end" class="axis">175</text>
+  <line x1="54" y1="122.0" x2="638" y2="122.0" stroke="#1e293b"/>
+  <text x="46" y="126.0" text-anchor="end" class="axis">200</text>
+  <line x1="213.3" y1="122" x2="213.3" y2="534" stroke="#475569" stroke-dasharray="4,4"/>
+  <line x1="425.6" y1="122" x2="425.6" y2="534" stroke="#475569" stroke-dasharray="4,4"/>
+  <rect x="64.5" y="453.7" width="32.0" height="80.3" rx="3" fill="#3b82f6"/>
+  <text x="80.5" y="449.7" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">39.0</text>
+  <text x="80.5" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">QFN 80B</text>
+  <text x="80.5" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb1</text>
+  <rect x="117.6" y="456.1" width="32.0" height="77.9" rx="3" fill="#60a5fa"/>
+  <text x="133.6" y="452.1" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">37.8</text>
+  <text x="133.6" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">QFN 80B</text>
+  <text x="133.6" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q4_0 cb1</text>
+  <rect x="170.7" y="458.2" width="32.0" height="75.8" rx="3" fill="#93c5fd"/>
+  <text x="186.7" y="454.2" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">36.8</text>
+  <text x="186.7" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">QFN 80B</text>
+  <text x="186.7" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">fp16 cb1</text>
+  <rect x="223.8" y="207.5" width="32.0" height="326.5" rx="3" fill="#10b981"/>
+  <text x="239.8" y="203.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">158.5</text>
+  <text x="239.8" y="192.5" text-anchor="middle" class="ratio">4.1x</text>
+  <text x="239.8" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="239.8" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb1</text>
+  <rect x="276.9" y="195.5" width="32.0" height="338.5" rx="3" fill="#34d399"/>
+  <text x="292.9" y="191.5" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">164.3</text>
+  <text x="292.9" y="180.5" text-anchor="middle" class="ratio">4.3x</text>
+  <text x="292.9" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="292.9" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q4_0 cb1</text>
+  <rect x="330.0" y="224.2" width="32.0" height="309.8" rx="3" fill="#6ee7b7"/>
+  <text x="346.0" y="220.2" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">150.4</text>
+  <text x="346.0" y="209.2" text-anchor="middle" class="ratio">4.1x</text>
+  <text x="346.0" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="346.0" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">fp16 cb1</text>
+  <rect x="383.1" y="251.2" width="32.0" height="282.8" rx="3" fill="#059669"/>
+  <text x="399.1" y="247.2" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">137.3</text>
+  <text x="399.1" y="236.2" text-anchor="middle" class="ratio">3.5x</text>
+  <text x="399.1" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="399.1" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb0</text>
+  <rect x="436.2" y="225.2" width="32.0" height="308.8" rx="3" fill="#8b5cf6"/>
+  <text x="452.2" y="221.2" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">149.9</text>
+  <text x="452.2" y="210.2" text-anchor="middle" class="ratio">3.8x</text>
+  <text x="452.2" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="452.2" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb1</text>
+  <rect x="489.3" y="218.8" width="32.0" height="315.2" rx="3" fill="#a78bfa"/>
+  <text x="505.3" y="214.8" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">153.0</text>
+  <text x="505.3" y="203.8" text-anchor="middle" class="ratio">4.0x</text>
+  <text x="505.3" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="505.3" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q4_0 cb1</text>
+  <rect x="542.4" y="242.7" width="32.0" height="291.3" rx="3" fill="#c4b5fd"/>
+  <text x="558.4" y="238.7" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">141.4</text>
+  <text x="558.4" y="227.7" text-anchor="middle" class="ratio">3.8x</text>
+  <text x="558.4" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="558.4" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">fp16 cb1</text>
+  <rect x="595.5" y="301.4" width="32.0" height="232.6" rx="3" fill="#7c3aed"/>
+  <text x="611.5" y="297.4" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">112.9</text>
+  <text x="611.5" y="286.4" text-anchor="middle" class="ratio">2.9x</text>
+  <text x="611.5" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="611.5" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb0</text>
+  <text x="698" y="108" class="ptitle">B. Decode Throughput (tok/s, + Embedded MTP)</text>
+  <line x1="698" y1="534.0" x2="1282" y2="534.0" stroke="#1e293b"/>
+  <text x="690" y="538.0" text-anchor="end" class="axis">0</text>
+  <line x1="698" y1="459.1" x2="1282" y2="459.1" stroke="#1e293b"/>
+  <text x="690" y="463.1" text-anchor="end" class="axis">4</text>
+  <line x1="698" y1="384.2" x2="1282" y2="384.2" stroke="#1e293b"/>
+  <text x="690" y="388.2" text-anchor="end" class="axis">8</text>
+  <line x1="698" y1="309.3" x2="1282" y2="309.3" stroke="#1e293b"/>
+  <text x="690" y="313.3" text-anchor="end" class="axis">12</text>
+  <line x1="698" y1="234.4" x2="1282" y2="234.4" stroke="#1e293b"/>
+  <text x="690" y="238.4" text-anchor="end" class="axis">16</text>
+  <line x1="698" y1="159.5" x2="1282" y2="159.5" stroke="#1e293b"/>
+  <text x="690" y="163.5" text-anchor="end" class="axis">20</text>
+  <line x1="857.3" y1="122" x2="857.3" y2="534" stroke="#475569" stroke-dasharray="4,4"/>
+  <line x1="1069.6" y1="122" x2="1069.6" y2="534" stroke="#475569" stroke-dasharray="4,4"/>
+  <rect x="708.5" y="489.1" width="32.0" height="44.9" rx="3" fill="#3b82f6"/>
+  <text x="724.5" y="485.1" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">2.4</text>
+  <text x="724.5" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">QFN 80B</text>
+  <text x="724.5" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb1</text>
+  <rect x="761.6" y="481.6" width="32.0" height="52.4" rx="3" fill="#60a5fa"/>
+  <text x="777.6" y="477.6" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">2.8</text>
+  <text x="777.6" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">QFN 80B</text>
+  <text x="777.6" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q4_0 cb1</text>
+  <rect x="814.7" y="485.3" width="32.0" height="48.7" rx="3" fill="#93c5fd"/>
+  <text x="830.7" y="481.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">2.6</text>
+  <text x="830.7" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">QFN 80B</text>
+  <text x="830.7" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">fp16 cb1</text>
+  <rect x="867.8" y="279.3" width="32.0" height="254.7" rx="3" fill="#10b981"/>
+  <text x="883.8" y="275.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">13.6</text>
+  <text x="883.8" y="264.3" text-anchor="middle" class="ratio">5.7x</text>
+  <text x="883.8" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="883.8" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb1</text>
+  <rect x="920.9" y="196.9" width="32.0" height="337.1" rx="3" fill="#34d399"/>
+  <text x="936.9" y="192.9" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">18.0</text>
+  <text x="936.9" y="181.9" text-anchor="middle" class="ratio">6.4x</text>
+  <text x="936.9" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="936.9" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q4_0 cb1</text>
+  <rect x="974.0" y="198.8" width="32.0" height="335.2" rx="3" fill="#6ee7b7"/>
+  <text x="990.0" y="194.8" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">17.9</text>
+  <text x="990.0" y="183.8" text-anchor="middle" class="ratio">6.9x</text>
+  <text x="990.0" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="990.0" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">fp16 cb1</text>
+  <rect x="1027.1" y="389.8" width="32.0" height="144.2" rx="3" fill="#059669"/>
+  <text x="1043.1" y="385.8" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">7.7</text>
+  <text x="1043.1" y="374.8" text-anchor="middle" class="ratio">3.2x</text>
+  <text x="1043.1" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ3</text>
+  <text x="1043.1" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb0</text>
+  <rect x="1080.2" y="324.3" width="32.0" height="209.7" rx="3" fill="#8b5cf6"/>
+  <text x="1096.2" y="320.3" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">11.2</text>
+  <text x="1096.2" y="309.3" text-anchor="middle" class="ratio">4.7x</text>
+  <text x="1096.2" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="1096.2" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb1</text>
+  <rect x="1133.3" y="260.6" width="32.0" height="273.4" rx="3" fill="#a78bfa"/>
+  <text x="1149.3" y="256.6" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">14.6</text>
+  <text x="1149.3" y="245.6" text-anchor="middle" class="ratio">5.2x</text>
+  <text x="1149.3" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="1149.3" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q4_0 cb1</text>
+  <rect x="1186.4" y="225.0" width="32.0" height="309.0" rx="3" fill="#c4b5fd"/>
+  <text x="1202.4" y="221.0" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">16.5</text>
+  <text x="1202.4" y="210.0" text-anchor="middle" class="ratio">6.3x</text>
+  <text x="1202.4" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="1202.4" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">fp16 cb1</text>
+  <rect x="1239.5" y="425.4" width="32.0" height="108.6" rx="3" fill="#7c3aed"/>
+  <text x="1255.5" y="421.4" text-anchor="middle" font-size="9.2" font-weight="700" fill="#f8fafc">5.8</text>
+  <text x="1255.5" y="410.4" text-anchor="middle" class="ratio">2.4x</text>
+  <text x="1255.5" y="551" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">Qwen4 IQ4</text>
+  <text x="1255.5" y="564" text-anchor="middle" font-size="8.6" fill="#cbd5e1">q8_0 cb0</text>
+  <text x="48" y="616" class="meta">UD-IQ4_XS replaces UD-IQ2_XXS for higher quality on Steam Deck: 141.4-153.0 tok/s prefill (3.8x-4.0x QFN), 11.2-16.5 tok/s decode (4.7x-6.4x QFN), Vision 60.8 / 16.8 tok/s (exact STRATA42). UD-IQ3_XXS reaches 164.3 / 18.0 tok/s (Vision 64.6 / 17.7 tok/s).</text>
+</svg>

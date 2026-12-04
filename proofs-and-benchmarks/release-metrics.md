@@ -80,6 +80,16 @@ While Section 6 measures every allocated context window across all four VRAM tie
 
 | Model | Depth Step | Total Prompt Tokens | Reused + Read | Prefill (tok/s) | Decode (tok/s) | TPOT (ms/tok) | Draft Acc. | Wall Time |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B (UD-Q4_K_XL)** *(v0.1.02)* | **5K** | `4,742` | `0 + 4,742` | **`2152.9`** | **`116.2`** | `8.6` | `91.9%` | `3.31 s` |
+|  | **32K** | `28,886` | `4,738 + 24,148` | **`3418.0`** | **`116.7`** | `8.6` | `81.1%` | `8.18 s` |
+|  | **64K** | `59,925` | `28,882 + 31,043` | **`3070.4`** | **`118.3`** | `8.5` | `84.0%` | `11.22 s` |
+|  | **128K** | `121,653` | `59,921 + 61,732` | **`2690.5`** | **`67.0`** | `14.9` | `74.7%` | `24.91 s` |
+|  | **256K** | `241,770` | `121,649 + 120,121` | **`2541.3`** | **`95.2`** | `10.5` | `80.0%` | `48.74 s` |
+| **Qwen4-35B (UD-Q8_K_XL)** *(v0.1.02)* | **5K** | `4,742` | `0 + 4,742` | **`1628.4`** | **`55.5`** | `18.0` | `85.2%` | `5.21 s` |
+|  | **32K** | `28,909` | `4,738 + 24,171` | **`2223.7`** | **`56.5`** | `17.7` | `91.7%` | `13.14 s` |
+|  | **64K** | `59,988` | `28,905 + 31,083` | **`3016.6`** | **`68.8`** | `14.5` | `88.8%` | `12.19 s` |
+|  | **128K** | `121,759` | `59,984 + 61,775` | **`2197.1`** | **`65.1`** | `15.4` | `82.7%` | `30.15 s` |
+|  | **256K** | `241,914` | `121,755 + 120,159` | **`2211.3`** | **`51.7`** | `19.3` | `75.0%` | `56.93 s` |
 | **Qwen 3.6 (UD-IQ3_XXS)** | **5K** | `4,754` | `0 + 4,754` | **`2444.8`** | **`165.6`** | `6.0` | `68.6%` | `2.74 s` |
 |  | **32K** | `29,288` | `4,096 + 25,192` | **`3078.2`** | **`179.3`** | `5.6` | `76.8%` | `8.94 s` |
 |  | **64K** | `60,284` | `28,672 + 31,612` | **`2216.2`** | **`158.6`** | `6.3` | `76%` | `15.17 s` |
@@ -107,8 +117,8 @@ While Section 6 measures every allocated context window across all four VRAM tie
 |  | **256K** | `241,066` | `114,688 + 126,378` | **`1347.0`** | **`40.6`** | `24.6` | `86.5%` | `97.39 s` |
 
 > [!NOTE]
-> **Key Finding at 256K Active Tokens:**  
-> At `241K–255K` active tokens in KV cache, **Qwen3.8-Flash-Next 80B** achieves the **fastest prefill of all five models (`1,347.0 tok/s`)** and **`40.6 tok/s` decode (`86.5%` MTP acceptance)** — outpacing much smaller models because 36 of its 48 layers are constant-state Gated Delta Net (GDN) layers and its 12 QSA layers run INT8 Tensor-Core prompt attention. **Qwen3.6-35B-A3B** (30 GDN + 10 Attn) remains the overall decode leader at 241K (**`86.4 tok/s`** decode, **`1,110.5 tok/s`** prefill).
+> **Key Finding at 256K Active Tokens (`v0.1.02`):**  
+> At `241.8K–241.9K` active tokens in KV cache, **Qwen4-35B-A3B `UD-Q4_K_XL`** (`strata`) leads every model in **both prefill (`2,541.3 tok/s`) and decode (`95.2 tok/s`, `80.0%` MTP acceptance)**, while **`UD-Q8_K_XL`** holds **`2,211.3 tok/s`** prefill and **`51.7 tok/s`** decode (`75.0%` MTP acceptance) with exact needle recall ([raw/qwen4_depth_256k.json](raw/qwen4_depth_256k.json)). Among the earlier `v0.1.0` cohort, **Qwen3.8-Flash-Next 80B** holds `1,347.0 / 40.6 tok/s` and **Qwen3.6-35B-A3B** holds `1,110.5 / 86.4 tok/s`.
 
 ---
 
