@@ -5850,22 +5850,31 @@ int main(int argc, char** argv) {
                 o.vram_reserve_mib = kWddmAutoReserveMib;
             }
 #elif defined(_WIN32)
-            // Under WDDM CUDA on >= 15 GiB cards, Prefill + Verifier + Drafter bind + CUDA graphs allocate ~300-450 MiB
-            // after expert_cache auto sizing. The default 700 MiB reserve leaves only ~329-498 MiB free, triggering
-            // WDDM VRAM-to-RAM paging stalls whenever a desktop/browser/PROMPIT shares the GPU. Keeping 1024 MiB before
-            // post-cache allocations leaves ~750-850 MiB free (safely above the 512 MiB WDDM cliff) at <2.5% cache cost.
+            // Under WDDM CUDA on >= 15 GiB cards, Windows VidMm silently demotes CUDA allocations to shared host RAM
+            // (~1.7x slowdown across every memory-bound kernel, with no CUDA error) when total VRAM exceeds ~88-90% of
+            // dedicated capacity (~18.4 GiB on a 20 GiB card, including desktop DWM/apps). Reserving 12.5% of total
+            // VRAM (clamped [2048, 2560] MiB: 2048 MiB on 16 GB, 2560 MiB on 20+ GB) before post-cache allocations keeps
+            // peak VRAM safely under the WDDM VidMm demotion cliff across all fp16/q8/q4 KV configs up to 128K.
             // STRATA_WDDM_CUDA_RESERVE_MIB or --vram-reserve-mib N overrides.
-            static const int kWddmCudaReserveMib = [] {
+            static const int kWddmCudaReserveEnv = [] {
                 const char* v = std::getenv("STRATA_WDDM_CUDA_RESERVE_MIB");
-                return (v != nullptr && v[0] != '\0') ? std::atoi(v) : 1024;
+                if (v == nullptr || v[0] == '\0') return -1;
+                char* end = nullptr;
+                const long parsed = std::strtol(v, &end, 10);
+                return (end != v && parsed >= 0) ? (int) std::min<long>(parsed, 1L << 20) : -1;
             }();
             size_t fb_now = 0, tb_now = 0;
-            if (kWddmCudaReserveMib > o.vram_reserve_mib &&
-                cudaMemGetInfo(&fb_now, &tb_now) == cudaSuccess && tb_now >= (15ull << 30)) {
-                std::fprintf(stderr, "strata generate: expert cache auto: Windows WDDM keeps %d MiB reserve before post-cache "
-                                     "allocations on a >=15 GiB card (prevents <512 MiB WDDM paging; --vram-reserve-mib N sets it)\n",
-                             kWddmCudaReserveMib);
-                o.vram_reserve_mib = kWddmCudaReserveMib;
+            if (cudaMemGetInfo(&fb_now, &tb_now) == cudaSuccess && tb_now >= (15ull << 30)) {
+                const int max_res = (int) (tb_now >> 21);   // never reserve more than half of dedicated VRAM
+                const int auto_res = kWddmCudaReserveEnv >= 0
+                                         ? std::min(kWddmCudaReserveEnv, max_res)
+                                         : std::min(2560, std::max(2048, (int) ((tb_now >> 20) / 8)));
+                if (auto_res > o.vram_reserve_mib) {
+                    std::fprintf(stderr, "strata generate: expert cache auto: Windows WDDM keeps %d MiB reserve before post-cache "
+                                         "allocations on a >=15 GiB card (prevents WDDM VidMm demotion; --vram-reserve-mib N sets it)\n",
+                                 auto_res);
+                    o.vram_reserve_mib = auto_res;
+                }
             }
 #endif
         }
@@ -7372,15 +7381,15 @@ int main(int argc, char** argv) {
     // context, but a bare `auto` always reaches 8192.  32768 and 16384 stay opt-in (#282): a 32K prompt with
     // IQ2_XS (RTX 5090, 64K context) read at 5,624 tok/s in 8192-token chunks and 6,465 in one 32768 chunk (40K
     // -> 18K experts streamed; an NVFP4 pack at 262K: 3,535 -> 5,201).
-    // Single-GPU bare `--prefill auto`: allow chunks up to 16384 when context > 8192 and host RAM has ample
-    // headroom (avoids double-chunk expert streaming on 8K-16K prompts across GPUs whose expert cache fits;
-    // smaller VRAM cards still clamp cleanly in the bisection scan). STRATA_PREFILL_AUTO_16K=0 keeps 8192.
-    if (o.prefill_auto_bare && o.prefill_auto_cap == 0 && !multi_gpu && o.prefill_auto_max < 16384 &&
+    // Single-GPU bare `--prefill auto`: allow chunks up to 32768 (when context > 16384) or 16384 (when context > 8192)
+    // when host RAM has headroom (with direct-bo + sub-batched attention, 32K fits in ~4.2 GiB so 20K-128K prompts halve
+    // their NVMe/RAM expert-stream passes; smaller VRAM cards still clamp cleanly in the bisection scan).
+    // STRATA_PREFILL_AUTO_32K=0 caps bare auto at 16384; STRATA_PREFILL_AUTO_16K=0 keeps 8192.
+    if (o.prefill_auto_bare && o.prefill_auto_cap == 0 && !multi_gpu && o.prefill_auto_max < 32768 &&
         o.max_context > 8192) {
         const char* e16 = std::getenv("STRATA_PREFILL_AUTO_16K");
+        const char* e32 = std::getenv("STRATA_PREFILL_AUTO_32K");
         if (!(e16 != nullptr && e16[0] == '0')) {
-            const int64_t extra_slots = std::max<int64_t>(0, lend_slots(16384) - lend_slots(8192));
-            const uint64_t extra_mib = ((uint64_t) extra_slots * strata::kernels::cpu::expert_layout().max_blob) >> 20;
             const auto hm = strata::core::sample_host_memory();
             const uint64_t avail_mib = hm ? hm->available >> 20 : mem_sample().avail_mib;
             uint64_t pin_mib = 0;
@@ -7395,12 +7404,21 @@ int main(int argc, char** argv) {
                                             strata::kernels::cpu::expert_layout().max_blob) >> 20;
             }
             const bool unbounded_resident = o.resident_cpu_experts && o.resident_budget == 0;
-            const uint64_t need_mib = pin_mib + (unbounded_resident ? extra_mib + 6144ull : 2048ull);
-            if (avail_mib == 0 || avail_mib >= need_mib) {
-                o.prefill_auto_max = 16384;
-                o.prefill_chunk = 16384;
-                std::fprintf(stderr, "strata generate: --prefill auto may take chunks up to 16384 "
-                                     "(STRATA_PREFILL_AUTO_16K=0 keeps 8192)\n");
+            int64_t target = (o.max_context > 16384 && !(e32 != nullptr && e32[0] == '0')) ? 32768 : 16384;
+            for (; target >= 16384; target /= 2) {
+                if (target <= o.prefill_auto_max) break;
+                const int64_t extra_slots = std::max<int64_t>(0, lend_slots(target) - lend_slots(8192));
+                const uint64_t extra_mib = ((uint64_t) extra_slots * strata::kernels::cpu::expert_layout().max_blob) >> 20;
+                const uint64_t need_mib = pin_mib + (unbounded_resident ? extra_mib + 6144ull
+                                                                        : (target >= 32768 ? extra_mib + 2048ull : 2048ull));
+                if (avail_mib == 0 || avail_mib >= need_mib) {
+                    o.prefill_auto_max = target;
+                    o.prefill_chunk = target;
+                    std::fprintf(stderr, "strata generate: --prefill auto may take chunks up to %lld "
+                                         "(STRATA_PREFILL_AUTO_32K=0 / STRATA_PREFILL_AUTO_16K=0 caps lower)\n",
+                                 (long long) target);
+                    break;
+                }
             }
         }
     }
@@ -7892,8 +7910,8 @@ int main(int argc, char** argv) {
             if (sm_auto != nullptr && sm_auto[0] == '1' && (auto_ram == nullptr || auto_ram[0] != '0')) {
                 strata::core::detail::HostMemory hm;
                 if (strata::core::detail::host_available_memory(hm)) {
-                    constexpr uint64_t kPhysKeep = 12ull << 30;
-                    constexpr uint64_t kCommitKeep = 10ull << 30;
+                    constexpr uint64_t kPhysKeep = 8ull << 30;
+                    constexpr uint64_t kCommitKeep = 6ull << 30;
                     constexpr uint64_t kMaxAuto = 5ull << 30;
                     const uint64_t by_phys = hm.available > kPhysKeep ? hm.available - kPhysKeep : 0;
                     const uint64_t by_commit = hm.commit == ~uint64_t{0} ? kMaxAuto
@@ -10902,16 +10920,16 @@ int main(int argc, char** argv) {
         };
         std::vector<std::unique_ptr<LendBackup>> lend_backups;
         for (size_t i = 0; i < pf_parts.size(); ++i) lend_backups.push_back(std::make_unique<LendBackup>());
-#if defined(__linux__)
-        // On Linux/WSL2, allocating pinned backup slabs mid-request forces per-slab kernel reclaim / Hyper-V D3DKMT
-        // pinning stalls (~0.7-1.1 s on first long prompt). Pre-warm one contiguous slab up to an 8.5K loan while
-        // memory is freshly reclaimed after startup, keeping >= 3.5 GiB free for OS and decode page cache.
+#if defined(__linux__) || defined(_WIN32)
+        // On Linux/WSL2 and Windows, allocating pinned backup slabs mid-request forces per-slab kernel/WDDM
+        // pinning stalls (~0.4-1.1 s on first long prompt). Pre-warm one contiguous slab while memory is freshly
+        // reclaimed after startup, keeping >= 3.5 GiB physical RAM and >= 3.5 GiB Windows commit free.
         if (srcp == &src && pf_parts.size() == 1 && pf_parts[0].first >= 0) {
             const char* lb_env = std::getenv("STRATA_LEND_BACKUP");
             const char* pw_env = std::getenv("STRATA_LEND_BACKUP_PREWARM");
             if (!(lb_env != nullptr && lb_env[0] == '0') && !(pw_env != nullptr && pw_env[0] == '0') &&
                 lend_backups[0]->is_discrete(pf_parts[0].dev)) {
-                const int64_t pre_chunk = std::min<int64_t>(o.prefill_chunk, 8448);
+                const int64_t pre_chunk = std::min<int64_t>(o.prefill_chunk, 16384);
                 const int64_t pre_slots = part_slots(pf_parts[0], pre_chunk);
                 if (pre_slots > 0 && pre_slots < pf_parts[0].cache->slots()) {
                     const uint64_t want_b = std::min<uint64_t>(
@@ -10919,12 +10937,15 @@ int main(int argc, char** argv) {
                         2816ull << 20);
                     const strata::core::OnDevice on(pf_parts[0].dev);
                     strata::core::detail::HostMemory hm;
-                    if (strata::core::detail::host_available_memory(hm) && hm.available > (3584ull << 20) + (256ull << 20)) {
-                        const uint64_t room = hm.available - (3584ull << 20);
+                    constexpr uint64_t kPreKeep = 3584ull << 20;
+                    if (strata::core::detail::host_available_memory(hm) && hm.available > kPreKeep + (256ull << 20) &&
+                        (hm.commit == ~uint64_t{0} || hm.commit > kPreKeep + (256ull << 20))) {
+                        uint64_t room = hm.available - kPreKeep;
+                        if (hm.commit != ~uint64_t{0}) room = std::min(room, hm.commit - kPreKeep);
                         const size_t sz = (size_t) ((std::min(want_b, room) + (16ull << 20) - 1) & ~((16ull << 20) - 1));
                         if (sz >= (256ull << 20)) {
                             const auto tp = Clock::now();
-                            if (lend_backups[0]->add_slab(sz, 3584ull << 20, 2048ull << 20) && trace)
+                            if (lend_backups[0]->add_slab(sz, kPreKeep, kPreKeep) && trace)
                                 std::fprintf(stderr, "strata trace: pre-warmed lend backup %.2f GiB (%s) in %.1f ms\n",
                                              (double) sz / 1073741824.0,
                                              lend_backups[0]->slabs.back().pinned ? "pinned" : "pageable",

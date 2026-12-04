@@ -167,7 +167,8 @@ __global__ void scan_kernel(Tables tb, int E) {
 }
 
 __global__ void place_kernel(const int32_t* __restrict__ ids, int64_t n, int k, int E, Tables tb,
-                             int32_t* __restrict__ slot, int32_t* __restrict__ src) {
+                             int32_t* __restrict__ slot, int32_t* __restrict__ src,
+                             const float* __restrict__ w_in, float* __restrict__ w_out) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     const int e = ids[i];
@@ -175,6 +176,7 @@ __global__ void place_kernel(const int32_t* __restrict__ ids, int64_t n, int k, 
     const int p = atomicAdd(&tb.fill[e], 1);
     slot[i] = p;
     src[p] = (int32_t) (i / k);
+    if (w_out) w_out[p] = w_in[i];
 }
 
 // ---- the expert products
@@ -708,7 +710,7 @@ void quantize_act(const float* x, int64_t rows, int64_t cols, void* xa, void* st
 }
 
 void group(const int32_t* ids, int64_t n, int k, int n_expert, void* scratch, int32_t* slot, int32_t* src,
-           void* stream) {
+           void* stream, const float* w_in, float* w_out) {
     if (n_expert < 1 || n_expert > 1024) {
         std::fprintf(stderr, "prefill fused experts: %d experts (the grouping takes 1 to 1024)\n", n_expert);
         std::exit(1);
@@ -721,7 +723,7 @@ void group(const int32_t* ids, int64_t n, int k, int n_expert, void* scratch, in
         count_kernel<<<nb, 1024, (size_t) n_expert * 4, s>>>(ids, n, n_expert, tb.cnt);
     }
     scan_kernel<<<1, (unsigned) ((n_expert + 31) / 32 * 32), 0, s>>>(tb, n_expert);
-    if (n > 0) place_kernel<<<blocks(n, 256), 256, 0, s>>>(ids, n, k, n_expert, tb, slot, src);
+    if (n > 0) place_kernel<<<blocks(n, 256), 256, 0, s>>>(ids, n, k, n_expert, tb, slot, src, w_in, w_out);
     ck(cudaGetLastError(), "group");
 }
 

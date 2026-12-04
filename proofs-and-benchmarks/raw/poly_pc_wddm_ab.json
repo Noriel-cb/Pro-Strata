@@ -1,0 +1,587 @@
+{
+  "timestamp": "2026-12-04T00:20:18.251Z",
+  "hardware": "NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe",
+  "os": "Windows 11 x64 (Microsoft Windows [Version 10.0.26300.10075])",
+  "cells": [
+    {
+      "id": "inkling_20GB_q8_32k",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 11
+        },
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 12
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 19969,
+        "vram_free_mib": 456,
+        "expert_slots": 2989,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 905.2,
+            "tg": 21.1,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1357.1,
+            "tg": 45.9,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 19041,
+        "vram_free_mib": 1848,
+        "expert_slots": 2798,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1230.1,
+            "tg": 43.7,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1344.4,
+            "tg": 49.7,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 905.2,
+          "opt_pp": 1230.1,
+          "pp_x": 1.359,
+          "base_tg": 21.1,
+          "opt_tg": 43.7,
+          "exact_match": true
+        },
+        {
+          "name": "long_28k",
+          "tok": 32204,
+          "base_pp": 1357.1,
+          "opt_pp": 1344.4,
+          "pp_x": 0.991,
+          "base_tg": 45.9,
+          "opt_tg": 49.7,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_20GB_q4_32k",
+      "model": "inkling",
+      "kv": "q4_0",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 13
+        },
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 14
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 19917,
+        "vram_free_mib": 214,
+        "expert_slots": 3003,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 754.6,
+            "tg": 27.3,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1466.6,
+            "tg": 46.8,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 19104,
+        "vram_free_mib": 1760,
+        "expert_slots": 2812,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1333.3,
+            "tg": 33.9,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1391.6,
+            "tg": 46.5,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 754.6,
+          "opt_pp": 1333.3,
+          "pp_x": 1.767,
+          "base_tg": 27.3,
+          "opt_tg": 33.9,
+          "exact_match": true
+        },
+        {
+          "name": "long_28k",
+          "tok": 32204,
+          "base_pp": 1466.6,
+          "opt_pp": 1391.6,
+          "pp_x": 0.949,
+          "base_tg": 46.8,
+          "opt_tg": 46.5,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_20GB_q8_64k",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 65536,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 15
+        },
+        {
+          "name": "long_48k",
+          "tok": 48000,
+          "salt": 16
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 20072,
+        "vram_free_mib": 482,
+        "expert_slots": 2985,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1584.7,
+            "tg": 52.4,
+            "reply": ""
+          },
+          {
+            "name": "long_48k",
+            "tok": 56189,
+            "pp": 1366.3,
+            "tg": 40.1,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18859,
+        "vram_free_mib": 2019,
+        "expert_slots": 2795,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1427.6,
+            "tg": 48.1,
+            "reply": ""
+          },
+          {
+            "name": "long_48k",
+            "tok": 56189,
+            "pp": 1217.3,
+            "tg": 37.2,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 1584.7,
+          "opt_pp": 1427.6,
+          "pp_x": 0.901,
+          "base_tg": 52.4,
+          "opt_tg": 48.1,
+          "exact_match": true
+        },
+        {
+          "name": "long_48k",
+          "tok": 56189,
+          "base_pp": 1366.3,
+          "opt_pp": 1217.3,
+          "pp_x": 0.891,
+          "base_tg": 40.1,
+          "opt_tg": 37.2,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_20GB_q8_128k",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 17
+        },
+        {
+          "name": "long_58k",
+          "tok": 58000,
+          "salt": 18
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 20007,
+        "vram_free_mib": 386,
+        "expert_slots": 2985,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1460.3,
+            "tg": 48.2,
+            "reply": ""
+          },
+          {
+            "name": "long_58k",
+            "tok": 67889,
+            "pp": 1254.7,
+            "tg": 34.9,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18736,
+        "vram_free_mib": 1884,
+        "expert_slots": 2795,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1518.7,
+            "tg": 47.5,
+            "reply": ""
+          },
+          {
+            "name": "long_58k",
+            "tok": 67889,
+            "pp": 1314,
+            "tg": 39.1,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 1460.3,
+          "opt_pp": 1518.7,
+          "pp_x": 1.04,
+          "base_tg": 48.2,
+          "opt_tg": 47.5,
+          "exact_match": true
+        },
+        {
+          "name": "long_58k",
+          "tok": 67889,
+          "base_pp": 1254.7,
+          "opt_pp": 1314,
+          "pp_x": 1.047,
+          "base_tg": 34.9,
+          "opt_tg": 39.1,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_gsq_20GB_fp16_128k",
+      "model": "inkling_gsq",
+      "kv": "fp16",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 21
+        }
+      ],
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 18889,
+        "vram_free_mib": 2203,
+        "expert_slots": 3072,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1795.7,
+            "tg": 57.6,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 15577,
+        "vram_free_mib": 6667,
+        "expert_slots": 3072,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1817.7,
+            "tg": 57.7,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_28k",
+          "tok": 32204,
+          "base_pp": 1795.7,
+          "opt_pp": 1817.7,
+          "pp_x": 1.012,
+          "base_tg": 57.6,
+          "opt_tg": 57.7,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "qwen36_20GB_fp16_128k",
+      "model": "qwen36",
+      "kv": "fp16",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 31
+        }
+      ],
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "arch": "qwen35moe",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 18648,
+        "vram_free_mib": 1767,
+        "expert_slots": 10496,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 28323,
+            "pp": 3786.6,
+            "tg": 182.1,
+            "reply": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 16467,
+        "vram_free_mib": 4323,
+        "expert_slots": 10496,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 28323,
+            "pp": 3765.5,
+            "tg": 183,
+            "reply": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_28k",
+          "tok": 28323,
+          "base_pp": 3786.6,
+          "opt_pp": 3765.5,
+          "pp_x": 0.994,
+          "base_tg": 182.1,
+          "opt_tg": 183,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "gemma4_20GB_int8_128k",
+      "model": "gemma4",
+      "kv": "int8",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_58k",
+          "tok": 58000,
+          "salt": 41
+        }
+      ],
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "arch": "gemma4",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 18095,
+        "vram_free_mib": 2295,
+        "expert_slots": 3840,
+        "prompts": [
+          {
+            "name": "long_58k",
+            "tok": 62602,
+            "pp": 2403.3,
+            "tg": 121.5,
+            "reply": "The primary memory bottleneck described is the challenge of keeping \"hot\" experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18073,
+        "vram_free_mib": 3397,
+        "expert_slots": 3840,
+        "prompts": [
+          {
+            "name": "long_58k",
+            "tok": 62602,
+            "pp": 2042.4,
+            "tg": 89.7,
+            "reply": "The primary memory bottleneck described is the challenge of keeping \"hot\" experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_58k",
+          "tok": 62602,
+          "base_pp": 2403.3,
+          "opt_pp": 2042.4,
+          "pp_x": 0.85,
+          "base_tg": 121.5,
+          "opt_tg": 89.7,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_parity_bias0",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "bias": 0,
+      "prompts": [
+        {
+          "name": "par_5k",
+          "tok": 4800,
+          "salt": 91
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 20016,
+        "vram_free_mib": 463,
+        "expert_slots": 2989,
+        "prompts": [
+          {
+            "name": "par_5k",
+            "tok": 5645,
+            "pp": 884.5,
+            "tg": 19.7,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18674,
+        "vram_free_mib": 1641,
+        "expert_slots": 2798,
+        "prompts": [
+          {
+            "name": "par_5k",
+            "tok": 5645,
+            "pp": 1157.3,
+            "tg": 33.9,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "par_5k",
+          "tok": 5645,
+          "base_pp": 884.5,
+          "opt_pp": 1157.3,
+          "pp_x": 1.308,
+          "base_tg": 19.7,
+          "opt_tg": 33.9,
+          "exact_match": true
+        }
+      ]
+    }
+  ]
+}

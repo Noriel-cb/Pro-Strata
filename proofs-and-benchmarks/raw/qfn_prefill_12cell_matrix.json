@@ -1,0 +1,2640 @@
+{
+  "mode": "matrix12",
+  "metadata": {
+    "timestamp": "2026-12-03T21:27:53.355Z",
+    "model": {
+      "name": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS",
+      "architecture": "qwen4exp",
+      "quant": "UD-IQ3_XXS",
+      "gguf": "Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf",
+      "vision_mmproj": "mmproj-QFN-BF16.gguf",
+      "mtp_draft": "mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf"
+    },
+    "engine": {
+      "name": "strata via unbiased-strata (strata-poly)",
+      "git_branch": "opt/prefill-1k",
+      "git_base_commit": "686a8cb",
+      "flags_common": "--cache-bias 1 --mmproj mmproj-QFN-BF16.gguf --draft-model mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --threads 10 --offline"
+    },
+    "hardware": {
+      "gpu": "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+      "gpu_driver": "616.56",
+      "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+      "ram": "31 GB DDR5",
+      "storage": "Samsung 990 PRO NVMe SSD"
+    },
+    "os": "Windows 11 x64 (Microsoft Windows [Version 10.0.26300.10075])"
+  },
+  "cells": [
+    {
+      "id": "fp16_16k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "fp16",
+      "ctx": 16384,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "target_tok": 5000,
+          "salt": 11
+        },
+        {
+          "name": "full_15k",
+          "target_tok": 15200,
+          "salt": 12
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "fp16",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1316,
+          "gpu_util_pct": 40,
+          "mem_util_pct": 51,
+          "clk_gr_mhz": 330,
+          "clk_mem_mhz": 405,
+          "temp_c": 46,
+          "pwr_w": 33.89,
+          "pstate": "P8"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.25,
+        "vram_load_mib": 19346,
+        "peak_vram_mib": 19844,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 6016,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 874,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 7821.8,
+            "pp_tps": 647.9,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 39,
+            "predicted_ms": 1995.3,
+            "tg_tps": 19,
+            "wall_s": 9.88,
+            "gpu": {
+              "avg_clk_mhz": 1717.9,
+              "avg_mclk_mhz": 8467.2,
+              "max_temp_c": 58,
+              "avg_pwr_w": 164.2,
+              "max_vram_mib": 19426
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "full_15k",
+            "vision": false,
+            "target_tok": 15200,
+            "prompt_n": 15254,
+            "prompt_ms": 11063.9,
+            "pp_tps": 1378.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 988.9,
+            "tg_tps": 27.3,
+            "wall_s": 12.08,
+            "gpu": {
+              "avg_clk_mhz": 1822.5,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 62,
+              "avg_pwr_w": 218,
+              "max_vram_mib": 19844
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "fp16",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1355,
+          "gpu_util_pct": 4,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 57,
+          "pwr_w": 117.58,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.74,
+        "vram_load_mib": 17601,
+        "peak_vram_mib": 17772,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5150,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2381,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 5548,
+            "pp_tps": 913.5,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 843.4,
+            "tg_tps": 51,
+            "wall_s": 6.46,
+            "gpu": {
+              "avg_clk_mhz": 1714.6,
+              "avg_mclk_mhz": 8709.7,
+              "max_temp_c": 64,
+              "avg_pwr_w": 173.9,
+              "max_vram_mib": 17707
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_15k",
+            "vision": false,
+            "target_tok": 15200,
+            "prompt_n": 15254,
+            "prompt_ms": 8444.7,
+            "pp_tps": 1806.3,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 747.4,
+            "tg_tps": 57.5,
+            "wall_s": 9.22,
+            "gpu": {
+              "avg_clk_mhz": 1817.5,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 65,
+              "avg_pwr_w": 231.8,
+              "max_vram_mib": 17772
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "vision": false,
+          "prompt_n": 5068,
+          "base_pp_tps": 647.9,
+          "opt_pp_tps": 913.5,
+          "pp_speedup_x": 1.41,
+          "pp_gain_pct": 41,
+          "base_tg_tps": 19,
+          "opt_tg_tps": 51,
+          "tg_speedup_x": 2.684
+        },
+        {
+          "name": "full_15k",
+          "vision": false,
+          "prompt_n": 15254,
+          "base_pp_tps": 1378.7,
+          "opt_pp_tps": 1806.3,
+          "pp_speedup_x": 1.31,
+          "pp_gain_pct": 31,
+          "base_tg_tps": 27.3,
+          "opt_tg_tps": 57.5,
+          "tg_speedup_x": 2.106
+        }
+      ]
+    },
+    {
+      "id": "q8_0_16k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q8_0",
+      "ctx": 16384,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "target_tok": 5000,
+          "salt": 11
+        },
+        {
+          "name": "full_15k",
+          "target_tok": 15200,
+          "salt": 12
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1188,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 59,
+          "pwr_w": 120.37,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.29,
+        "vram_load_mib": 19333,
+        "peak_vram_mib": 19491,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 6141,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 852,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 7296.1,
+            "pp_tps": 694.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 39,
+            "predicted_ms": 1858.2,
+            "tg_tps": 20.5,
+            "wall_s": 9.17,
+            "gpu": {
+              "avg_clk_mhz": 1760.8,
+              "avg_mclk_mhz": 8892.6,
+              "max_temp_c": 62,
+              "avg_pwr_w": 159.6,
+              "max_vram_mib": 19425
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "full_15k",
+            "vision": false,
+            "target_tok": 15200,
+            "prompt_n": 15254,
+            "prompt_ms": 8502.6,
+            "pp_tps": 1794,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1198.5,
+            "tg_tps": 22.5,
+            "wall_s": 9.73,
+            "gpu": {
+              "avg_clk_mhz": 1817.4,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 66,
+              "avg_pwr_w": 222.2,
+              "max_vram_mib": 19491
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1181,
+          "gpu_util_pct": 4,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 61,
+          "pwr_w": 121.78,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 13.24,
+        "vram_load_mib": 17589,
+        "peak_vram_mib": 17747,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5255,
+          "total_experts": null,
+          "pinned_ram_gib": 5,
+          "vram_free_mib": 2386,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 5301.8,
+            "pp_tps": 955.9,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 851.5,
+            "tg_tps": 50.5,
+            "wall_s": 6.19,
+            "gpu": {
+              "avg_clk_mhz": 1810,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 65,
+              "avg_pwr_w": 174.5,
+              "max_vram_mib": 17681
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_15k",
+            "vision": false,
+            "target_tok": 15200,
+            "prompt_n": 15254,
+            "prompt_ms": 7884.1,
+            "pp_tps": 1934.8,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 916.1,
+            "tg_tps": 46.9,
+            "wall_s": 8.88,
+            "gpu": {
+              "avg_clk_mhz": 1816.7,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 67,
+              "avg_pwr_w": 237.6,
+              "max_vram_mib": 17747
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "vision": false,
+          "prompt_n": 5068,
+          "base_pp_tps": 694.6,
+          "opt_pp_tps": 955.9,
+          "pp_speedup_x": 1.376,
+          "pp_gain_pct": 37.6,
+          "base_tg_tps": 20.5,
+          "opt_tg_tps": 50.5,
+          "tg_speedup_x": 2.463
+        },
+        {
+          "name": "full_15k",
+          "vision": false,
+          "prompt_n": 15254,
+          "base_pp_tps": 1794,
+          "opt_pp_tps": 1934.8,
+          "pp_speedup_x": 1.078,
+          "pp_gain_pct": 7.8,
+          "base_tg_tps": 22.5,
+          "opt_tg_tps": 46.9,
+          "tg_speedup_x": 2.084
+        }
+      ]
+    },
+    {
+      "id": "q4_0_16k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q4_0",
+      "ctx": 16384,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "target_tok": 5000,
+          "salt": 11
+        },
+        {
+          "name": "full_15k",
+          "target_tok": 15200,
+          "salt": 12
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q4_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1161,
+          "gpu_util_pct": 4,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 62,
+          "pwr_w": 125.8,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.26,
+        "vram_load_mib": 19310,
+        "peak_vram_mib": 19479,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 6191,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 852,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 7471.1,
+            "pp_tps": 678.3,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 2164.9,
+            "tg_tps": 19.9,
+            "wall_s": 9.65,
+            "gpu": {
+              "avg_clk_mhz": 1755,
+              "avg_mclk_mhz": 8917.6,
+              "max_temp_c": 65,
+              "avg_pwr_w": 176.4,
+              "max_vram_mib": 19413
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_15k",
+            "vision": false,
+            "target_tok": 15200,
+            "prompt_n": 15254,
+            "prompt_ms": 9059.4,
+            "pp_tps": 1683.8,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1050.2,
+            "tg_tps": 25.7,
+            "wall_s": 10.18,
+            "gpu": {
+              "avg_clk_mhz": 1815.8,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 67,
+              "avg_pwr_w": 217.8,
+              "max_vram_mib": 19479
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q4_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1157,
+          "gpu_util_pct": 4,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 62,
+          "pwr_w": 120.79,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.79,
+        "vram_load_mib": 17566,
+        "peak_vram_mib": 17789,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5304,
+          "total_experts": null,
+          "pinned_ram_gib": 5,
+          "vram_free_mib": 2386,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 5450.7,
+            "pp_tps": 929.8,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 853.8,
+            "tg_tps": 50.4,
+            "wall_s": 6.32,
+            "gpu": {
+              "avg_clk_mhz": 1613.8,
+              "avg_mclk_mhz": 7941.7,
+              "max_temp_c": 66,
+              "avg_pwr_w": 177.1,
+              "max_vram_mib": 17692
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_15k",
+            "vision": false,
+            "target_tok": 15200,
+            "prompt_n": 15254,
+            "prompt_ms": 8752.7,
+            "pp_tps": 1742.8,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 710.3,
+            "tg_tps": 60.5,
+            "wall_s": 9.49,
+            "gpu": {
+              "avg_clk_mhz": 1816.6,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 67,
+              "avg_pwr_w": 228.1,
+              "max_vram_mib": 17789
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "vision": false,
+          "prompt_n": 5068,
+          "base_pp_tps": 678.3,
+          "opt_pp_tps": 929.8,
+          "pp_speedup_x": 1.371,
+          "pp_gain_pct": 37.1,
+          "base_tg_tps": 19.9,
+          "opt_tg_tps": 50.4,
+          "tg_speedup_x": 2.533
+        },
+        {
+          "name": "full_15k",
+          "vision": false,
+          "prompt_n": 15254,
+          "base_pp_tps": 1683.8,
+          "opt_pp_tps": 1742.8,
+          "pp_speedup_x": 1.035,
+          "pp_gain_pct": 3.5,
+          "base_tg_tps": 25.7,
+          "opt_tg_tps": 60.5,
+          "tg_speedup_x": 2.354
+        }
+      ]
+    },
+    {
+      "id": "fp16_32k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "fp16",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "target_tok": 5000,
+          "salt": 21
+        },
+        {
+          "name": "full_29k",
+          "target_tok": 29500,
+          "salt": 22
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "fp16",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1190,
+          "gpu_util_pct": 4,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 62,
+          "pwr_w": 122.47,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.72,
+        "vram_load_mib": 19169,
+        "peak_vram_mib": 19651,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5719,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 1022,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 7985.3,
+            "pp_tps": 634.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1612.2,
+            "tg_tps": 16.7,
+            "wall_s": 9.61,
+            "gpu": {
+              "avg_clk_mhz": 1713.9,
+              "avg_mclk_mhz": 8687.7,
+              "max_temp_c": 63,
+              "avg_pwr_w": 142.6,
+              "max_vram_mib": 19260
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 20620,
+            "pp_tps": 1428.4,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1100.5,
+            "tg_tps": 24.5,
+            "wall_s": 21.77,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 67,
+              "avg_pwr_w": 207.9,
+              "max_vram_mib": 19651
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "fp16",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1480,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 62,
+          "pwr_w": 112.25,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.77,
+        "vram_load_mib": 17581,
+        "peak_vram_mib": 17726,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 4880,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2342,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 5800.4,
+            "pp_tps": 873.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 940.3,
+            "tg_tps": 45.7,
+            "wall_s": 6.76,
+            "gpu": {
+              "avg_clk_mhz": 1704.2,
+              "avg_mclk_mhz": 8709.7,
+              "max_temp_c": 66,
+              "avg_pwr_w": 156.7,
+              "max_vram_mib": 17660
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 14703.9,
+            "pp_tps": 2003.1,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 717.7,
+            "tg_tps": 59.9,
+            "wall_s": 15.47,
+            "gpu": {
+              "avg_clk_mhz": 1808.7,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 70,
+              "avg_pwr_w": 244.7,
+              "max_vram_mib": 17726
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "vision": false,
+          "prompt_n": 5068,
+          "base_pp_tps": 634.7,
+          "opt_pp_tps": 873.7,
+          "pp_speedup_x": 1.377,
+          "pp_gain_pct": 37.7,
+          "base_tg_tps": 16.7,
+          "opt_tg_tps": 45.7,
+          "tg_speedup_x": 2.737
+        },
+        {
+          "name": "full_29k",
+          "vision": false,
+          "prompt_n": 29453,
+          "base_pp_tps": 1428.4,
+          "opt_pp_tps": 2003.1,
+          "pp_speedup_x": 1.402,
+          "pp_gain_pct": 40.2,
+          "base_tg_tps": 24.5,
+          "opt_tg_tps": 59.9,
+          "tg_speedup_x": 2.445
+        }
+      ]
+    },
+    {
+      "id": "q8_0_32k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q8_0",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "target_tok": 5000,
+          "salt": 21
+        },
+        {
+          "name": "full_29k",
+          "target_tok": 29500,
+          "salt": 22
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1220,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 63,
+          "pwr_w": 112.22,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.21,
+        "vram_load_mib": 19203,
+        "peak_vram_mib": 19356,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5914,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 1095,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 7323.9,
+            "pp_tps": 692,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 48,
+            "predicted_ms": 2188.2,
+            "tg_tps": 21.5,
+            "wall_s": 9.53,
+            "gpu": {
+              "avg_clk_mhz": 1736.1,
+              "avg_mclk_mhz": 8917.6,
+              "max_temp_c": 65,
+              "avg_pwr_w": 145.9,
+              "max_vram_mib": 19293
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "full_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 16013.2,
+            "pp_tps": 1839.3,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 857.9,
+            "tg_tps": 31.5,
+            "wall_s": 16.91,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 69,
+              "avg_pwr_w": 229.2,
+              "max_vram_mib": 19356
+            },
+            "reply_preview": "The primary memory bottleneck described is the constraint of keeping hot experts resident in device memory on memory-constrained GPUs and sh"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1198,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 63,
+          "pwr_w": 111.5,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.67,
+        "vram_load_mib": 17881,
+        "peak_vram_mib": 18210,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 5263,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2116,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 5474.7,
+            "pp_tps": 925.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 801.8,
+            "tg_tps": 53.6,
+            "wall_s": 6.31,
+            "gpu": {
+              "avg_clk_mhz": 1697.5,
+              "avg_mclk_mhz": 8654.8,
+              "max_temp_c": 65,
+              "avg_pwr_w": 158.5,
+              "max_vram_mib": 18023
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 14391.7,
+            "pp_tps": 2046.5,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 840,
+            "tg_tps": 51.2,
+            "wall_s": 15.29,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 70,
+              "avg_pwr_w": 241,
+              "max_vram_mib": 18210
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "vision": false,
+          "prompt_n": 5068,
+          "base_pp_tps": 692,
+          "opt_pp_tps": 925.7,
+          "pp_speedup_x": 1.338,
+          "pp_gain_pct": 33.8,
+          "base_tg_tps": 21.5,
+          "opt_tg_tps": 53.6,
+          "tg_speedup_x": 2.493
+        },
+        {
+          "name": "full_29k",
+          "vision": false,
+          "prompt_n": 29453,
+          "base_pp_tps": 1839.3,
+          "opt_pp_tps": 2046.5,
+          "pp_speedup_x": 1.113,
+          "pp_gain_pct": 11.3,
+          "base_tg_tps": 31.5,
+          "opt_tg_tps": 51.2,
+          "tg_speedup_x": 1.625
+        }
+      ]
+    },
+    {
+      "id": "q4_0_32k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q4_0",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "target_tok": 5000,
+          "salt": 21
+        },
+        {
+          "name": "full_29k",
+          "target_tok": 29500,
+          "salt": 22
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q4_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1259,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 64,
+          "pwr_w": 112.24,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.75,
+        "vram_load_mib": 19164,
+        "peak_vram_mib": 19296,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5955,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 1050,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 7492.3,
+            "pp_tps": 676.4,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 48,
+            "predicted_ms": 2246.3,
+            "tg_tps": 20.9,
+            "wall_s": 9.75,
+            "gpu": {
+              "avg_clk_mhz": 1762.1,
+              "avg_mclk_mhz": 8917.6,
+              "max_temp_c": 65,
+              "avg_pwr_w": 149.5,
+              "max_vram_mib": 19200
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "full_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 17163.1,
+            "pp_tps": 1716.1,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1055.5,
+            "tg_tps": 25.6,
+            "wall_s": 18.37,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 69,
+              "avg_pwr_w": 221.2,
+              "max_vram_mib": 19296
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q4_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1174,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 63,
+          "pwr_w": 112.13,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.73,
+        "vram_load_mib": 17471,
+        "peak_vram_mib": 17559,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 5129,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2466,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "med_5k",
+            "vision": false,
+            "target_tok": 5000,
+            "prompt_n": 5068,
+            "prompt_ms": 5559.3,
+            "pp_tps": 911.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 920.9,
+            "tg_tps": 46.7,
+            "wall_s": 6.49,
+            "gpu": {
+              "avg_clk_mhz": 1712.3,
+              "avg_mclk_mhz": 8709.7,
+              "max_temp_c": 66,
+              "avg_pwr_w": 156.4,
+              "max_vram_mib": 17507
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "full_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 14685.2,
+            "pp_tps": 2005.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 982.7,
+            "tg_tps": 43.8,
+            "wall_s": 15.71,
+            "gpu": {
+              "avg_clk_mhz": 1814,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 70,
+              "avg_pwr_w": 238.4,
+              "max_vram_mib": 17559
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "vision": false,
+          "prompt_n": 5068,
+          "base_pp_tps": 676.4,
+          "opt_pp_tps": 911.6,
+          "pp_speedup_x": 1.348,
+          "pp_gain_pct": 34.8,
+          "base_tg_tps": 20.9,
+          "opt_tg_tps": 46.7,
+          "tg_speedup_x": 2.234
+        },
+        {
+          "name": "full_29k",
+          "vision": false,
+          "prompt_n": 29453,
+          "base_pp_tps": 1716.1,
+          "opt_pp_tps": 2005.6,
+          "pp_speedup_x": 1.169,
+          "pp_gain_pct": 16.9,
+          "base_tg_tps": 25.6,
+          "opt_tg_tps": 43.8,
+          "tg_speedup_x": 1.711
+        }
+      ]
+    },
+    {
+      "id": "fp16_64k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "fp16",
+      "ctx": 65536,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_29k",
+          "target_tok": 29500,
+          "salt": 31
+        },
+        {
+          "name": "long_58k",
+          "target_tok": 59000,
+          "salt": 32
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "fp16",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1194,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 63,
+          "pwr_w": 112.75,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.25,
+        "vram_load_mib": 19177,
+        "peak_vram_mib": 19462,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5256,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 865,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 21726.2,
+            "pp_tps": 1355.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 48,
+            "predicted_ms": 2264.3,
+            "tg_tps": 20.8,
+            "wall_s": 24.11,
+            "gpu": {
+              "avg_clk_mhz": 1786.6,
+              "avg_mclk_mhz": 9189.7,
+              "max_temp_c": 68,
+              "avg_pwr_w": 197.2,
+              "max_vram_mib": 19462
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "long_58k",
+            "vision": false,
+            "target_tok": 59000,
+            "prompt_n": 58981,
+            "prompt_ms": 41843.5,
+            "pp_tps": 1409.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1390.3,
+            "tg_tps": 19.4,
+            "wall_s": 43.32,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 70,
+              "avg_pwr_w": 212.9,
+              "max_vram_mib": 19452
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "fp16",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1162,
+          "gpu_util_pct": 4,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 64,
+          "pwr_w": 113.46,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.77,
+        "vram_load_mib": 17809,
+        "peak_vram_mib": 17931,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 4450,
+          "total_experts": null,
+          "pinned_ram_gib": 4,
+          "vram_free_mib": 2278,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 15025.1,
+            "pp_tps": 1960.3,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 33,
+            "predicted_ms": 754.4,
+            "tg_tps": 42.4,
+            "wall_s": 15.83,
+            "gpu": {
+              "avg_clk_mhz": 1806.3,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 72,
+              "avg_pwr_w": 241.4,
+              "max_vram_mib": 17845
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "long_58k",
+            "vision": false,
+            "target_tok": 59000,
+            "prompt_n": 58981,
+            "prompt_ms": 28528.1,
+            "pp_tps": 2067.5,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 865.2,
+            "tg_tps": 49.7,
+            "wall_s": 29.49,
+            "gpu": {
+              "avg_clk_mhz": 1800.5,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 75,
+              "avg_pwr_w": 256.8,
+              "max_vram_mib": 17931
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_29k",
+          "vision": false,
+          "prompt_n": 29453,
+          "base_pp_tps": 1355.6,
+          "opt_pp_tps": 1960.3,
+          "pp_speedup_x": 1.446,
+          "pp_gain_pct": 44.6,
+          "base_tg_tps": 20.8,
+          "opt_tg_tps": 42.4,
+          "tg_speedup_x": 2.038
+        },
+        {
+          "name": "long_58k",
+          "vision": false,
+          "prompt_n": 58981,
+          "base_pp_tps": 1409.6,
+          "opt_pp_tps": 2067.5,
+          "pp_speedup_x": 1.467,
+          "pp_gain_pct": 46.7,
+          "base_tg_tps": 19.4,
+          "opt_tg_tps": 49.7,
+          "tg_speedup_x": 2.562
+        }
+      ]
+    },
+    {
+      "id": "q8_0_64k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q8_0",
+      "ctx": 65536,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_29k",
+          "target_tok": 29500,
+          "salt": 31
+        },
+        {
+          "name": "long_58k",
+          "target_tok": 59000,
+          "salt": 32
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q8_0",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1180,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 67,
+          "pwr_w": 116.71,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.68,
+        "vram_load_mib": 19146,
+        "peak_vram_mib": 19441,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5652,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 1119,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 16538.2,
+            "pp_tps": 1780.9,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1554.1,
+            "tg_tps": 17.4,
+            "wall_s": 18.13,
+            "gpu": {
+              "avg_clk_mhz": 1761.3,
+              "avg_mclk_mhz": 9130.3,
+              "max_temp_c": 72,
+              "avg_pwr_w": 226.7,
+              "max_vram_mib": 19205
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "long_58k",
+            "vision": false,
+            "target_tok": 59000,
+            "prompt_n": 58981,
+            "prompt_ms": 32990.4,
+            "pp_tps": 1787.8,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 48,
+            "predicted_ms": 1910.7,
+            "tg_tps": 24.6,
+            "wall_s": 34.99,
+            "gpu": {
+              "avg_clk_mhz": 1800.2,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 74,
+              "avg_pwr_w": 235.3,
+              "max_vram_mib": 19441
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q8_0",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1184,
+          "gpu_util_pct": 4,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 67,
+          "pwr_w": 122.56,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.76,
+        "vram_load_mib": 17656,
+        "peak_vram_mib": 17879,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 4869,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2296,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 15271,
+            "pp_tps": 1928.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 950.1,
+            "tg_tps": 45.3,
+            "wall_s": 16.28,
+            "gpu": {
+              "avg_clk_mhz": 1753.6,
+              "avg_mclk_mhz": 9100.6,
+              "max_temp_c": 72,
+              "avg_pwr_w": 231.2,
+              "max_vram_mib": 17796
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "long_58k",
+            "vision": false,
+            "target_tok": 59000,
+            "prompt_n": 58981,
+            "prompt_ms": 28294,
+            "pp_tps": 2084.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 849.4,
+            "tg_tps": 50.6,
+            "wall_s": 29.23,
+            "gpu": {
+              "avg_clk_mhz": 1796.1,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 75,
+              "avg_pwr_w": 256.9,
+              "max_vram_mib": 17879
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_29k",
+          "vision": false,
+          "prompt_n": 29453,
+          "base_pp_tps": 1780.9,
+          "opt_pp_tps": 1928.7,
+          "pp_speedup_x": 1.083,
+          "pp_gain_pct": 8.3,
+          "base_tg_tps": 17.4,
+          "opt_tg_tps": 45.3,
+          "tg_speedup_x": 2.603
+        },
+        {
+          "name": "long_58k",
+          "vision": false,
+          "prompt_n": 58981,
+          "base_pp_tps": 1787.8,
+          "opt_pp_tps": 2084.6,
+          "pp_speedup_x": 1.166,
+          "pp_gain_pct": 16.6,
+          "base_tg_tps": 24.6,
+          "opt_tg_tps": 50.6,
+          "tg_speedup_x": 2.057
+        }
+      ]
+    },
+    {
+      "id": "q4_0_64k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q4_0",
+      "ctx": 65536,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_29k",
+          "target_tok": 29500,
+          "salt": 31
+        },
+        {
+          "name": "long_58k",
+          "target_tok": 59000,
+          "salt": 32
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q4_0",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1216,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 68,
+          "pwr_w": 124.02,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.72,
+        "vram_load_mib": 19310,
+        "peak_vram_mib": 19662,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5953,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 863,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 18040,
+            "pp_tps": 1632.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 48,
+            "predicted_ms": 2696.3,
+            "tg_tps": 17.4,
+            "wall_s": 20.79,
+            "gpu": {
+              "avg_clk_mhz": 1774,
+              "avg_mclk_mhz": 9159.3,
+              "max_temp_c": 73,
+              "avg_pwr_w": 226.6,
+              "max_vram_mib": 19585
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "long_58k",
+            "vision": false,
+            "target_tok": 59000,
+            "prompt_n": 58981,
+            "prompt_ms": 35000.5,
+            "pp_tps": 1685.1,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 1632.1,
+            "tg_tps": 26.3,
+            "wall_s": 36.73,
+            "gpu": {
+              "avg_clk_mhz": 1802.7,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 73,
+              "avg_pwr_w": 236,
+              "max_vram_mib": 19662
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q4_0",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1166,
+          "gpu_util_pct": 3,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 67,
+          "pwr_w": 122.59,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.76,
+        "vram_load_mib": 17540,
+        "peak_vram_mib": 18591,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 5006,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2401,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29453,
+            "prompt_ms": 18244.8,
+            "pp_tps": 1614.3,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 1269.2,
+            "tg_tps": 33.9,
+            "wall_s": 19.58,
+            "gpu": {
+              "avg_clk_mhz": 1771.5,
+              "avg_mclk_mhz": 9148.6,
+              "max_temp_c": 71,
+              "avg_pwr_w": 220.6,
+              "max_vram_mib": 18473
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "long_58k",
+            "vision": false,
+            "target_tok": 59000,
+            "prompt_n": 58981,
+            "prompt_ms": 35770.9,
+            "pp_tps": 1648.9,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 646.9,
+            "tg_tps": 66.5,
+            "wall_s": 36.51,
+            "gpu": {
+              "avg_clk_mhz": 1788.8,
+              "avg_mclk_mhz": 9247.5,
+              "max_temp_c": 75,
+              "avg_pwr_w": 253.4,
+              "max_vram_mib": 18591
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_29k",
+          "vision": false,
+          "prompt_n": 29453,
+          "base_pp_tps": 1632.6,
+          "opt_pp_tps": 1614.3,
+          "pp_speedup_x": 0.989,
+          "pp_gain_pct": -1.1,
+          "base_tg_tps": 17.4,
+          "opt_tg_tps": 33.9,
+          "tg_speedup_x": 1.948
+        },
+        {
+          "name": "long_58k",
+          "vision": false,
+          "prompt_n": 58981,
+          "base_pp_tps": 1685.1,
+          "opt_pp_tps": 1648.9,
+          "pp_speedup_x": 0.979,
+          "pp_gain_pct": -2.1,
+          "base_tg_tps": 26.3,
+          "opt_tg_tps": 66.5,
+          "tg_speedup_x": 2.529
+        }
+      ]
+    },
+    {
+      "id": "fp16_128k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "fp16",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_29k",
+          "target_tok": 29500,
+          "salt": 41
+        },
+        {
+          "name": "long_60k",
+          "target_tok": 60000,
+          "salt": 42
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "fp16",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1365,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 69,
+          "pwr_w": 135.7,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 10.77,
+        "vram_load_mib": 19274,
+        "peak_vram_mib": 20007,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 4449,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 770,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29450,
+            "prompt_ms": 21074.3,
+            "pp_tps": 1397.4,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1904.7,
+            "tg_tps": 14.2,
+            "wall_s": 23.03,
+            "gpu": {
+              "avg_clk_mhz": 1755.7,
+              "avg_mclk_mhz": 9173.9,
+              "max_temp_c": 71,
+              "avg_pwr_w": 199.5,
+              "max_vram_mib": 19678
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "long_60k",
+            "vision": false,
+            "target_tok": 60000,
+            "prompt_n": 60010,
+            "prompt_ms": 42418.9,
+            "pp_tps": 1414.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1575.1,
+            "tg_tps": 17.1,
+            "wall_s": 44.09,
+            "gpu": {
+              "avg_clk_mhz": 1800,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 72,
+              "avg_pwr_w": 213.4,
+              "max_vram_mib": 20007
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "fp16",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1424,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 113.17,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 10.3,
+        "vram_load_mib": 18026,
+        "peak_vram_mib": 18180,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 3622,
+          "total_experts": null,
+          "pinned_ram_gib": 4,
+          "vram_free_mib": 2393,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29450,
+            "prompt_ms": 14675.8,
+            "pp_tps": 2006.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 750.1,
+            "tg_tps": 36,
+            "wall_s": 15.46,
+            "gpu": {
+              "avg_clk_mhz": 1797,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 72,
+              "avg_pwr_w": 242.3,
+              "max_vram_mib": 18120
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "long_60k",
+            "vision": false,
+            "target_tok": 60000,
+            "prompt_n": 60010,
+            "prompt_ms": 28566.8,
+            "pp_tps": 2100.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 638.3,
+            "tg_tps": 42.3,
+            "wall_s": 29.3,
+            "gpu": {
+              "avg_clk_mhz": 1797.2,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 75,
+              "avg_pwr_w": 259.1,
+              "max_vram_mib": 18180
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_29k",
+          "vision": false,
+          "prompt_n": 29450,
+          "base_pp_tps": 1397.4,
+          "opt_pp_tps": 2006.7,
+          "pp_speedup_x": 1.436,
+          "pp_gain_pct": 43.6,
+          "base_tg_tps": 14.2,
+          "opt_tg_tps": 36,
+          "tg_speedup_x": 2.535
+        },
+        {
+          "name": "long_60k",
+          "vision": false,
+          "prompt_n": 60010,
+          "base_pp_tps": 1414.7,
+          "opt_pp_tps": 2100.7,
+          "pp_speedup_x": 1.485,
+          "pp_gain_pct": 48.5,
+          "base_tg_tps": 17.1,
+          "opt_tg_tps": 42.3,
+          "tg_speedup_x": 2.474
+        }
+      ]
+    },
+    {
+      "id": "q8_0_128k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q8_0",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_29k",
+          "target_tok": 29500,
+          "salt": 41
+        },
+        {
+          "name": "long_60k",
+          "target_tok": 60000,
+          "salt": 42
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q8_0",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1347,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 67,
+          "pwr_w": 116.71,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 10.82,
+        "vram_load_mib": 19508,
+        "peak_vram_mib": 19694,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5271,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 852,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29450,
+            "prompt_ms": 17017.3,
+            "pp_tps": 1730.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 48,
+            "predicted_ms": 2441.4,
+            "tg_tps": 19.3,
+            "wall_s": 19.5,
+            "gpu": {
+              "avg_clk_mhz": 1758.2,
+              "avg_mclk_mhz": 9142.8,
+              "max_temp_c": 72,
+              "avg_pwr_w": 211.6,
+              "max_vram_mib": 19634
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "long_60k",
+            "vision": false,
+            "target_tok": 60000,
+            "prompt_n": 60010,
+            "prompt_ms": 32509.9,
+            "pp_tps": 1845.9,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1050.1,
+            "tg_tps": 25.7,
+            "wall_s": 33.64,
+            "gpu": {
+              "avg_clk_mhz": 1796.1,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 74,
+              "avg_pwr_w": 237.3,
+              "max_vram_mib": 19694
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q8_0",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1348,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 66,
+          "pwr_w": 115.81,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.27,
+        "vram_load_mib": 17799,
+        "peak_vram_mib": 18080,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 4440,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2042,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29450,
+            "prompt_ms": 13953.7,
+            "pp_tps": 2110.5,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 969.6,
+            "tg_tps": 44.4,
+            "wall_s": 14.96,
+            "gpu": {
+              "avg_clk_mhz": 1796.9,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 73,
+              "avg_pwr_w": 239.6,
+              "max_vram_mib": 17895
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "long_60k",
+            "vision": false,
+            "target_tok": 60000,
+            "prompt_n": 60010,
+            "prompt_ms": 30059.4,
+            "pp_tps": 1996.4,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 492.1,
+            "tg_tps": 54.9,
+            "wall_s": 30.63,
+            "gpu": {
+              "avg_clk_mhz": 1794.5,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 75,
+              "avg_pwr_w": 249.2,
+              "max_vram_mib": 18080
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_29k",
+          "vision": false,
+          "prompt_n": 29450,
+          "base_pp_tps": 1730.6,
+          "opt_pp_tps": 2110.5,
+          "pp_speedup_x": 1.22,
+          "pp_gain_pct": 22,
+          "base_tg_tps": 19.3,
+          "opt_tg_tps": 44.4,
+          "tg_speedup_x": 2.301
+        },
+        {
+          "name": "long_60k",
+          "vision": false,
+          "prompt_n": 60010,
+          "base_pp_tps": 1845.9,
+          "opt_pp_tps": 1996.4,
+          "pp_speedup_x": 1.082,
+          "pp_gain_pct": 8.2,
+          "base_tg_tps": 25.7,
+          "opt_tg_tps": 54.9,
+          "tg_speedup_x": 2.136
+        }
+      ]
+    },
+    {
+      "id": "q4_0_128k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q4_0",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_29k",
+          "target_tok": 29500,
+          "salt": 41
+        },
+        {
+          "name": "long_60k",
+          "target_tok": 60000,
+          "salt": 42
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q4_0",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1325,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 68,
+          "pwr_w": 117.55,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.31,
+        "vram_load_mib": 19918,
+        "peak_vram_mib": 20030,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 5687,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 437,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29450,
+            "prompt_ms": 21562,
+            "pp_tps": 1365.8,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 48,
+            "predicted_ms": 2649.5,
+            "tg_tps": 17.7,
+            "wall_s": 24.26,
+            "gpu": {
+              "avg_clk_mhz": 1799.1,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 71,
+              "avg_pwr_w": 205.6,
+              "max_vram_mib": 20030
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          },
+          {
+            "name": "long_60k",
+            "vision": false,
+            "target_tok": 60000,
+            "prompt_n": 60010,
+            "prompt_ms": 37388.8,
+            "pp_tps": 1605,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 28,
+            "predicted_ms": 1062.6,
+            "tg_tps": 25.4,
+            "wall_s": 38.57,
+            "gpu": {
+              "avg_clk_mhz": 1800,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 73,
+              "avg_pwr_w": 226.2,
+              "max_vram_mib": 19924
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memo"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q4_0",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1274,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 66,
+          "pwr_w": 114.92,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.31,
+        "vram_load_mib": 17917,
+        "peak_vram_mib": 18148,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 4888,
+          "total_experts": null,
+          "pinned_ram_gib": 4.5,
+          "vram_free_mib": 2383,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "long_29k",
+            "vision": false,
+            "target_tok": 29500,
+            "prompt_n": 29450,
+            "prompt_ms": 15153.5,
+            "pp_tps": 1943.4,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 923.6,
+            "tg_tps": 46.6,
+            "wall_s": 16.2,
+            "gpu": {
+              "avg_clk_mhz": 1704.4,
+              "avg_mclk_mhz": 8833.1,
+              "max_temp_c": 72,
+              "avg_pwr_w": 230.2,
+              "max_vram_mib": 18034
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "long_60k",
+            "vision": false,
+            "target_tok": 60000,
+            "prompt_n": 60010,
+            "prompt_ms": 28569.6,
+            "pp_tps": 2100.5,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 44,
+            "predicted_ms": 839.7,
+            "tg_tps": 51.2,
+            "wall_s": 29.55,
+            "gpu": {
+              "avg_clk_mhz": 1797.9,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 74,
+              "avg_pwr_w": 254.8,
+              "max_vram_mib": 18148
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_29k",
+          "vision": false,
+          "prompt_n": 29450,
+          "base_pp_tps": 1365.8,
+          "opt_pp_tps": 1943.4,
+          "pp_speedup_x": 1.423,
+          "pp_gain_pct": 42.3,
+          "base_tg_tps": 17.7,
+          "opt_tg_tps": 46.6,
+          "tg_speedup_x": 2.633
+        },
+        {
+          "name": "long_60k",
+          "vision": false,
+          "prompt_n": 60010,
+          "base_pp_tps": 1605,
+          "opt_pp_tps": 2100.5,
+          "pp_speedup_x": 1.309,
+          "pp_gain_pct": 30.9,
+          "base_tg_tps": 25.4,
+          "opt_tg_tps": 51.2,
+          "tg_speedup_x": 2.016
+        }
+      ]
+    },
+    {
+      "id": "vision_q8_32k",
+      "tier": "20GB",
+      "reserve_mib": 0,
+      "kv": "q8_0",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "vis_5k",
+          "target_tok": 4800,
+          "salt": 51,
+          "vision": true
+        },
+        {
+          "name": "vis_15k",
+          "target_tok": 14800,
+          "salt": 52,
+          "vision": true
+        },
+        {
+          "name": "vis_29k",
+          "target_tok": 28800,
+          "salt": 53,
+          "vision": true
+        }
+      ],
+      "baseline": {
+        "label": "BASE",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1270,
+          "gpu_util_pct": 1,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 67,
+          "pwr_w": 116.47,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.82,
+        "vram_load_mib": 19544,
+        "peak_vram_mib": 19715,
+        "startup": {
+          "prefill_cap": 16384,
+          "expert_slots": 6041,
+          "total_experts": null,
+          "pinned_ram_gib": 2,
+          "vram_free_mib": 847,
+          "wddm_warnings": 1,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "vis_5k",
+            "vision": true,
+            "target_tok": 4800,
+            "prompt_n": 5173,
+            "prompt_ms": 7363.7,
+            "pp_tps": 702.5,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 46,
+            "predicted_ms": 2166.9,
+            "tg_tps": 20.8,
+            "wall_s": 17.91,
+            "gpu": {
+              "avg_clk_mhz": 1148.1,
+              "avg_mclk_mhz": 6526.9,
+              "max_temp_c": 65,
+              "avg_pwr_w": 107.3,
+              "max_vram_mib": 19622
+            },
+            "reply_preview": "The primary memory bottleneck described is the need to keep hot experts resident in device memory while overlapping staging with compute and"
+          },
+          {
+            "name": "vis_15k",
+            "vision": true,
+            "target_tok": 14800,
+            "prompt_n": 15156,
+            "prompt_ms": 8593.7,
+            "pp_tps": 1763.6,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 35,
+            "predicted_ms": 1244.7,
+            "tg_tps": 27.3,
+            "wall_s": 9.91,
+            "gpu": {
+              "avg_clk_mhz": 1811.1,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 70,
+              "avg_pwr_w": 220.3,
+              "max_vram_mib": 19699
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "vis_29k",
+            "vision": true,
+            "target_tok": 28800,
+            "prompt_n": 29146,
+            "prompt_ms": 15516.2,
+            "pp_tps": 1878.4,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 35,
+            "predicted_ms": 887.3,
+            "tg_tps": 38.3,
+            "wall_s": 16.45,
+            "gpu": {
+              "avg_clk_mhz": 1801.8,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 71,
+              "avg_pwr_w": 229.9,
+              "max_vram_mib": 19715
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "optimized": {
+        "label": "OPT ",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1268,
+          "gpu_util_pct": 16,
+          "mem_util_pct": 2,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 114.67,
+          "pstate": "P0"
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 12.32,
+        "vram_load_mib": 17463,
+        "peak_vram_mib": 18133,
+        "startup": {
+          "prefill_cap": 32768,
+          "expert_slots": 5012,
+          "total_experts": null,
+          "pinned_ram_gib": 5,
+          "vram_free_mib": 2381,
+          "wddm_warnings": 0,
+          "kv_streaming": true
+        },
+        "prompts": [
+          {
+            "name": "vis_5k",
+            "vision": true,
+            "target_tok": 4800,
+            "prompt_n": 5173,
+            "prompt_ms": 5880.4,
+            "pp_tps": 879.7,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 38,
+            "predicted_ms": 671.7,
+            "tg_tps": 55.1,
+            "wall_s": 14.75,
+            "gpu": {
+              "avg_clk_mhz": 870.5,
+              "avg_mclk_mhz": 4155.7,
+              "max_temp_c": 65,
+              "avg_pwr_w": 88,
+              "max_vram_mib": 17624
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "vis_15k",
+            "vision": true,
+            "target_tok": 14800,
+            "prompt_n": 15156,
+            "prompt_ms": 7822.8,
+            "pp_tps": 1937.4,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 35,
+            "predicted_ms": 588.5,
+            "tg_tps": 57.8,
+            "wall_s": 8.44,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 68,
+              "avg_pwr_w": 232.2,
+              "max_vram_mib": 17799
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          },
+          {
+            "name": "vis_29k",
+            "vision": true,
+            "target_tok": 28800,
+            "prompt_n": 29146,
+            "prompt_ms": 14362.4,
+            "pp_tps": 2029.3,
+            "raw_gpu_pp_tps": null,
+            "predicted_n": 35,
+            "predicted_ms": 430,
+            "tg_tps": 79.1,
+            "wall_s": 14.89,
+            "gpu": {
+              "avg_clk_mhz": 1806.5,
+              "avg_mclk_mhz": 9368,
+              "max_temp_c": 72,
+              "avg_pwr_w": 244.7,
+              "max_vram_mib": 17990
+            },
+            "reply_preview": "The primary memory bottleneck described is the requirement to keep hot experts resident in device memory on memory-constrained GPUs and shar"
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "vis_5k",
+          "vision": true,
+          "prompt_n": 5173,
+          "base_pp_tps": 702.5,
+          "opt_pp_tps": 879.7,
+          "pp_speedup_x": 1.252,
+          "pp_gain_pct": 25.2,
+          "base_tg_tps": 20.8,
+          "opt_tg_tps": 55.1,
+          "tg_speedup_x": 2.649
+        },
+        {
+          "name": "vis_15k",
+          "vision": true,
+          "prompt_n": 15156,
+          "base_pp_tps": 1763.6,
+          "opt_pp_tps": 1937.4,
+          "pp_speedup_x": 1.099,
+          "pp_gain_pct": 9.9,
+          "base_tg_tps": 27.3,
+          "opt_tg_tps": 57.8,
+          "tg_speedup_x": 2.117
+        },
+        {
+          "name": "vis_29k",
+          "vision": true,
+          "prompt_n": 29146,
+          "base_pp_tps": 1878.4,
+          "opt_pp_tps": 2029.3,
+          "pp_speedup_x": 1.08,
+          "pp_gain_pct": 8,
+          "base_tg_tps": 38.3,
+          "opt_tg_tps": 79.1,
+          "tg_speedup_x": 2.065
+        }
+      ]
+    }
+  ]
+}

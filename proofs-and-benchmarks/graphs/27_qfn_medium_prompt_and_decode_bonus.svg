@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="640" viewBox="0 0 1320 640">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 20px; font-weight: 700; fill: #f8fafc; }
+    .ptitle { font-size: 14px; font-weight: 700; fill: #e2e8f0; }
+    .meta { font-size: 11.5px; fill: #94a3b8; }
+    .axis { font-size: 10px; fill: #cbd5e1; }
+    .val { font-size: 9.5px; font-weight: 700; }
+    .gain { font-size: 9.5px; font-weight: 700; fill: #4ade80; }
+  </style>
+  <rect width="1320" height="640" fill="#0f172a" rx="10"/>
+    <rect x="18" y="14" width="66" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.01</text>
+  <text x="96" y="33" class="title">QFN Interactive 5K Prefill Speedup (Cache-Bias Routing) &amp; Decode Throughput Bonus (WDDM + RAM Pool)</text>
+  <text x="48" y="54" class="meta">Model: Qwen3.8-Flash-Next 80B UD-IQ3_XXS (qwen4exp) + mmproj-QFN-BF16.gguf (Vision) + mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf (MTP) | --cache-bias 1</text>
+  <text x="48" y="70" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | OS: Windows 11 x64</text>
+  <text x="58" y="96" class="ptitle">A. Interactive 5,067-Token Prefill (tok/s) — Baseline (gray) vs Optimized (cyan)</text>
+  <line x1="58" y1="544" x2="633" y2="544" stroke="#1e293b" stroke-width="1"/>
+  <text x="50" y="548" text-anchor="end" class="axis">0</text>
+  <line x1="58" y1="465.0909090909091" x2="633" y2="465.0909090909091" stroke="#1e293b" stroke-width="1"/>
+  <text x="50" y="469.0909090909091" text-anchor="end" class="axis">200</text>
+  <line x1="58" y1="386.1818181818182" x2="633" y2="386.1818181818182" stroke="#1e293b" stroke-width="1"/>
+  <text x="50" y="390.1818181818182" text-anchor="end" class="axis">400</text>
+  <line x1="58" y1="307.27272727272725" x2="633" y2="307.27272727272725" stroke="#1e293b" stroke-width="1"/>
+  <text x="50" y="311.27272727272725" text-anchor="end" class="axis">600</text>
+  <line x1="58" y1="228.36363636363637" x2="633" y2="228.36363636363637" stroke="#1e293b" stroke-width="1"/>
+  <text x="50" y="232.36363636363637" text-anchor="end" class="axis">800</text>
+  <line x1="58" y1="149.4545454545455" x2="633" y2="149.4545454545455" stroke="#1e293b" stroke-width="1"/>
+  <text x="50" y="153.4545454545455" text-anchor="end" class="axis">1000</text>
+  <line x1="201.75" y1="110" x2="201.75" y2="544" stroke="#334155" stroke-dasharray="3,4"/>
+  <line x1="345.5" y1="110" x2="345.5" y2="544" stroke="#334155" stroke-dasharray="3,4"/>
+  <line x1="489.25" y1="110" x2="489.25" y2="544" stroke="#334155" stroke-dasharray="3,4"/>
+  <rect x="64.5" y="291.8" width="16.0" height="252.2" rx="2" fill="#475569"/>
+  <rect x="83.5" y="210.4" width="16.0" height="333.6" rx="2" fill="#06b6d4"/>
+  <text x="91.5" y="206.4" text-anchor="middle" class="val" fill="#f8fafc">846</text>
+  <text x="82.0" y="194.4" text-anchor="middle" class="gain">1.32×</text>
+  <text x="82.0" y="560" text-anchor="middle" class="axis" font-weight="700">20GB</text>
+  <text x="82.0" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="112.4" y="275.9" width="16.0" height="268.1" rx="2" fill="#475569"/>
+  <rect x="131.4" y="167.3" width="16.0" height="376.7" rx="2" fill="#06b6d4"/>
+  <text x="139.4" y="163.3" text-anchor="middle" class="val" fill="#f8fafc">955</text>
+  <text x="129.9" y="151.3" text-anchor="middle" class="gain">1.41×</text>
+  <text x="129.9" y="560" text-anchor="middle" class="axis" font-weight="700">20GB</text>
+  <text x="129.9" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="160.3" y="279.1" width="16.0" height="264.9" rx="2" fill="#475569"/>
+  <rect x="179.3" y="158.8" width="16.0" height="385.2" rx="2" fill="#06b6d4"/>
+  <text x="187.3" y="154.8" text-anchor="middle" class="val" fill="#f8fafc">976</text>
+  <text x="177.8" y="142.8" text-anchor="middle" class="gain">1.45×</text>
+  <text x="177.8" y="560" text-anchor="middle" class="axis" font-weight="700">20GB</text>
+  <text x="177.8" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <rect x="208.2" y="311.4" width="16.0" height="232.6" rx="2" fill="#475569"/>
+  <rect x="227.2" y="258.7" width="16.0" height="285.3" rx="2" fill="#06b6d4"/>
+  <text x="235.2" y="254.7" text-anchor="middle" class="val" fill="#f8fafc">723</text>
+  <text x="225.7" y="242.7" text-anchor="middle" class="gain">1.23×</text>
+  <text x="225.7" y="560" text-anchor="middle" class="axis" font-weight="700">16GB</text>
+  <text x="225.7" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="256.1" y="303.5" width="16.0" height="240.5" rx="2" fill="#475569"/>
+  <rect x="275.1" y="194.5" width="16.0" height="349.5" rx="2" fill="#06b6d4"/>
+  <text x="283.1" y="190.5" text-anchor="middle" class="val" fill="#f8fafc">886</text>
+  <text x="273.6" y="178.5" text-anchor="middle" class="gain">1.45×</text>
+  <text x="273.6" y="560" text-anchor="middle" class="axis" font-weight="700">16GB</text>
+  <text x="273.6" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="304.0" y="291.3" width="16.0" height="252.7" rx="2" fill="#475569"/>
+  <rect x="323.0" y="198.6" width="16.0" height="345.4" rx="2" fill="#06b6d4"/>
+  <text x="331.0" y="194.6" text-anchor="middle" class="val" fill="#f8fafc">875</text>
+  <text x="321.5" y="182.6" text-anchor="middle" class="gain">1.37×</text>
+  <text x="321.5" y="560" text-anchor="middle" class="axis" font-weight="700">16GB</text>
+  <text x="321.5" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <rect x="352.0" y="335.1" width="16.0" height="208.9" rx="2" fill="#475569"/>
+  <rect x="371.0" y="259.1" width="16.0" height="284.9" rx="2" fill="#06b6d4"/>
+  <text x="379.0" y="255.1" text-anchor="middle" class="val" fill="#f8fafc">722</text>
+  <text x="369.5" y="243.1" text-anchor="middle" class="gain">1.36×</text>
+  <text x="369.5" y="560" text-anchor="middle" class="axis" font-weight="700">12GB</text>
+  <text x="369.5" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="399.9" y="311.9" width="16.0" height="232.1" rx="2" fill="#475569"/>
+  <rect x="418.9" y="263.1" width="16.0" height="280.9" rx="2" fill="#06b6d4"/>
+  <text x="426.9" y="259.1" text-anchor="middle" class="val" fill="#f8fafc">712</text>
+  <text x="417.4" y="247.1" text-anchor="middle" class="gain">1.21×</text>
+  <text x="417.4" y="560" text-anchor="middle" class="axis" font-weight="700">12GB</text>
+  <text x="417.4" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="447.8" y="326.1" width="16.0" height="217.9" rx="2" fill="#475569"/>
+  <rect x="466.8" y="279.4" width="16.0" height="264.6" rx="2" fill="#06b6d4"/>
+  <text x="474.8" y="275.4" text-anchor="middle" class="val" fill="#f8fafc">671</text>
+  <text x="465.3" y="263.4" text-anchor="middle" class="gain">1.21×</text>
+  <text x="465.3" y="560" text-anchor="middle" class="axis" font-weight="700">12GB</text>
+  <text x="465.3" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <rect x="495.7" y="512.1" width="16.0" height="31.9" rx="2" fill="#475569"/>
+  <rect x="514.7" y="457.9" width="16.0" height="86.1" rx="2" fill="#06b6d4"/>
+  <text x="522.7" y="453.9" text-anchor="middle" class="val" fill="#f8fafc">218</text>
+  <text x="513.2" y="441.9" text-anchor="middle" class="gain">2.70×</text>
+  <text x="513.2" y="560" text-anchor="middle" class="axis" font-weight="700">8GB</text>
+  <text x="513.2" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="543.6" y="488.2" width="16.0" height="55.8" rx="2" fill="#475569"/>
+  <rect x="562.6" y="422.6" width="16.0" height="121.4" rx="2" fill="#06b6d4"/>
+  <text x="570.6" y="418.6" text-anchor="middle" class="val" fill="#f8fafc">308</text>
+  <text x="561.1" y="406.6" text-anchor="middle" class="gain">2.18×</text>
+  <text x="561.1" y="560" text-anchor="middle" class="axis" font-weight="700">8GB</text>
+  <text x="561.1" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="591.5" y="479.3" width="16.0" height="64.7" rx="2" fill="#475569"/>
+  <rect x="610.5" y="417.0" width="16.0" height="127.0" rx="2" fill="#06b6d4"/>
+  <text x="618.5" y="413.0" text-anchor="middle" class="val" fill="#f8fafc">322</text>
+  <text x="609.0" y="401.0" text-anchor="middle" class="gain">1.96×</text>
+  <text x="609.0" y="560" text-anchor="middle" class="axis" font-weight="700">8GB</text>
+  <text x="609.0" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <text x="705" y="96" class="ptitle">B. Decode Throughput After Long Prefill (tok/s, MTP + Cache-Bias 1) — Baseline vs Optimized (emerald)</text>
+  <line x1="705" y1="544" x2="1280" y2="544" stroke="#1e293b" stroke-width="1"/>
+  <text x="697" y="548" text-anchor="end" class="axis">0</text>
+  <line x1="705" y1="435.5" x2="1280" y2="435.5" stroke="#1e293b" stroke-width="1"/>
+  <text x="697" y="439.5" text-anchor="end" class="axis">20</text>
+  <line x1="705" y1="327" x2="1280" y2="327" stroke="#1e293b" stroke-width="1"/>
+  <text x="697" y="331" text-anchor="end" class="axis">40</text>
+  <line x1="705" y1="218.5" x2="1280" y2="218.5" stroke="#1e293b" stroke-width="1"/>
+  <text x="697" y="222.5" text-anchor="end" class="axis">60</text>
+  <line x1="705" y1="110" x2="1280" y2="110" stroke="#1e293b" stroke-width="1"/>
+  <text x="697" y="114" text-anchor="end" class="axis">80</text>
+  <line x1="848.75" y1="110" x2="848.75" y2="544" stroke="#334155" stroke-dasharray="3,4"/>
+  <line x1="992.5" y1="110" x2="992.5" y2="544" stroke="#334155" stroke-dasharray="3,4"/>
+  <line x1="1136.25" y1="110" x2="1136.25" y2="544" stroke="#334155" stroke-dasharray="3,4"/>
+  <rect x="711.5" y="457.7" width="16.0" height="86.3" rx="2" fill="#475569"/>
+  <rect x="730.5" y="323.2" width="16.0" height="220.8" rx="2" fill="#10b981"/>
+  <text x="738.5" y="319.2" text-anchor="middle" class="val" fill="#f8fafc">40.7</text>
+  <text x="729.0" y="307.2" text-anchor="middle" class="gain">2.56×</text>
+  <text x="729.0" y="560" text-anchor="middle" class="axis" font-weight="700">20GB</text>
+  <text x="729.0" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="759.4" y="416.0" width="16.0" height="128.0" rx="2" fill="#475569"/>
+  <rect x="778.4" y="175.6" width="16.0" height="368.4" rx="2" fill="#10b981"/>
+  <text x="786.4" y="171.6" text-anchor="middle" class="val" fill="#f8fafc">67.9</text>
+  <text x="776.9" y="159.6" text-anchor="middle" class="gain">2.88×</text>
+  <text x="776.9" y="560" text-anchor="middle" class="axis" font-weight="700">20GB</text>
+  <text x="776.9" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="807.3" y="408.4" width="16.0" height="135.6" rx="2" fill="#475569"/>
+  <rect x="826.3" y="177.8" width="16.0" height="366.2" rx="2" fill="#10b981"/>
+  <text x="834.3" y="173.8" text-anchor="middle" class="val" fill="#f8fafc">67.5</text>
+  <text x="824.8" y="161.8" text-anchor="middle" class="gain">2.70×</text>
+  <text x="824.8" y="560" text-anchor="middle" class="axis" font-weight="700">20GB</text>
+  <text x="824.8" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <rect x="855.2" y="427.9" width="16.0" height="116.1" rx="2" fill="#475569"/>
+  <rect x="874.2" y="341.6" width="16.0" height="202.4" rx="2" fill="#10b981"/>
+  <text x="882.2" y="337.6" text-anchor="middle" class="val" fill="#f8fafc">37.3</text>
+  <text x="872.7" y="325.6" text-anchor="middle" class="gain">1.74×</text>
+  <text x="872.7" y="560" text-anchor="middle" class="axis" font-weight="700">16GB</text>
+  <text x="872.7" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="903.1" y="450.1" width="16.0" height="93.9" rx="2" fill="#475569"/>
+  <rect x="922.1" y="212.0" width="16.0" height="332.0" rx="2" fill="#10b981"/>
+  <text x="930.1" y="208.0" text-anchor="middle" class="val" fill="#f8fafc">61.2</text>
+  <text x="920.6" y="196.0" text-anchor="middle" class="gain">3.54×</text>
+  <text x="920.6" y="560" text-anchor="middle" class="axis" font-weight="700">16GB</text>
+  <text x="920.6" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="951.0" y="437.7" width="16.0" height="106.3" rx="2" fill="#475569"/>
+  <rect x="970.0" y="215.2" width="16.0" height="328.8" rx="2" fill="#10b981"/>
+  <text x="978.0" y="211.2" text-anchor="middle" class="val" fill="#f8fafc">60.6</text>
+  <text x="968.5" y="199.2" text-anchor="middle" class="gain">3.09×</text>
+  <text x="968.5" y="560" text-anchor="middle" class="axis" font-weight="700">16GB</text>
+  <text x="968.5" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <rect x="999.0" y="472.4" width="16.0" height="71.6" rx="2" fill="#475569"/>
+  <rect x="1018.0" y="400.8" width="16.0" height="143.2" rx="2" fill="#10b981"/>
+  <text x="1026.0" y="396.8" text-anchor="middle" class="val" fill="#f8fafc">26.4</text>
+  <text x="1016.5" y="384.8" text-anchor="middle" class="gain">2.00×</text>
+  <text x="1016.5" y="560" text-anchor="middle" class="axis" font-weight="700">12GB</text>
+  <text x="1016.5" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="1046.9" y="445.8" width="16.0" height="98.2" rx="2" fill="#475569"/>
+  <rect x="1065.9" y="377.5" width="16.0" height="166.5" rx="2" fill="#10b981"/>
+  <text x="1073.9" y="373.5" text-anchor="middle" class="val" fill="#f8fafc">30.7</text>
+  <text x="1064.4" y="361.5" text-anchor="middle" class="gain">1.70×</text>
+  <text x="1064.4" y="560" text-anchor="middle" class="axis" font-weight="700">12GB</text>
+  <text x="1064.4" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="1094.8" y="477.8" width="16.0" height="66.2" rx="2" fill="#475569"/>
+  <rect x="1113.8" y="379.6" width="16.0" height="164.4" rx="2" fill="#10b981"/>
+  <text x="1121.8" y="375.6" text-anchor="middle" class="val" fill="#f8fafc">30.3</text>
+  <text x="1112.3" y="363.6" text-anchor="middle" class="gain">2.48×</text>
+  <text x="1112.3" y="560" text-anchor="middle" class="axis" font-weight="700">12GB</text>
+  <text x="1112.3" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <rect x="1142.7" y="490.8" width="16.0" height="53.2" rx="2" fill="#475569"/>
+  <rect x="1161.7" y="467.5" width="16.0" height="76.5" rx="2" fill="#10b981"/>
+  <text x="1169.7" y="463.5" text-anchor="middle" class="val" fill="#f8fafc">14.1</text>
+  <text x="1160.2" y="451.5" text-anchor="middle" class="gain">1.44×</text>
+  <text x="1160.2" y="560" text-anchor="middle" class="axis" font-weight="700">8GB</text>
+  <text x="1160.2" y="573" text-anchor="middle" class="axis">fp16</text>
+  <rect x="1190.6" y="502.8" width="16.0" height="41.2" rx="2" fill="#475569"/>
+  <rect x="1209.6" y="464.8" width="16.0" height="79.2" rx="2" fill="#10b981"/>
+  <text x="1217.6" y="460.8" text-anchor="middle" class="val" fill="#f8fafc">14.6</text>
+  <text x="1208.1" y="448.8" text-anchor="middle" class="gain">1.92×</text>
+  <text x="1208.1" y="560" text-anchor="middle" class="axis" font-weight="700">8GB</text>
+  <text x="1208.1" y="573" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="1238.5" y="493.5" width="16.0" height="50.5" rx="2" fill="#475569"/>
+  <rect x="1257.5" y="461.5" width="16.0" height="82.5" rx="2" fill="#10b981"/>
+  <text x="1265.5" y="457.5" text-anchor="middle" class="val" fill="#f8fafc">15.2</text>
+  <text x="1256.0" y="445.5" text-anchor="middle" class="gain">1.63×</text>
+  <text x="1256.0" y="560" text-anchor="middle" class="axis" font-weight="700">8GB</text>
+  <text x="1256.0" y="573" text-anchor="middle" class="axis">q4_0</text>
+  <text x="48" y="618" class="meta">Panel A: Prefill cache-bias routing + 8K disk crossover cuts cold SSD reads >50%, boosting 5K interactive prefill 1.21×–2.70×. Panel B: WDDM VidMm reserve + Windows LendBackup pre-warm + auto RAM pool lift decode 1.44×–3.54×.</text>
+</svg>

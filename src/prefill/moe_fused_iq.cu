@@ -481,7 +481,7 @@ template <int WT, bool GU, int WW>
 __global__ void __launch_bounds__(kernel_threads(WW), kernel_min_blocks(WW))
 native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_t* __restrict__ act,
               const int32_t* __restrict__ src, uint8_t* __restrict__ out, float* __restrict__ dm,
-              int tile_filter = 0) {
+              int tile_filter = 0, const float* __restrict__ row_w = nullptr) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 750
     constexpr int TH = kernel_threads(WW);
     constexpr int TR = tile_rows(WW), WR = weight_rows(WW);
@@ -731,6 +731,42 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
             if (s + 1 < NS) {
                 put(raw, (s + 1) & 1);
                 if (dec && s + 2 < NS) load_unit<WT>(unit(s + 2), sub(s + 2), raw);
+            }
+        }
+        if constexpr (!GU) {
+            static_assert(TH >= TR && 2 * WT_BYTES >= TR * (int) (sizeof(int) + sizeof(float)),
+                          "direct_bo smem staging requires TH >= TR and 2*WT_BYTES >= TR*(int+float)");
+            if (row_w != nullptr) {
+                // Direct weighted scatter-accumulate into token buffer `dm` [T][2560]: reuse dead `wt` SMEM to stage
+                // the tile's destination token indices and routing weights once per tile. All 8 lanes with the same
+                // `tig` write consecutive columns `g = 0..7` of the same token (one 32B sector per atomicAdd).
+                __syncthreads();
+                int* stok = (int*) smem;
+                float* sw = (float*) (stok + TR);
+                if (tid < nrows) {
+                    stok[tid] = src[row0 + tid];
+                    sw[tid] = row_w[row0 + tid];
+                }
+                __syncthreads();
+                if (!on0) continue;
+#pragma unroll
+                for (int n = 0; n < 2; ++n) {
+                    if (n == 1 && !on1) break;
+#pragma unroll
+                    for (int c = 0; c < 2; ++c) {
+                        const int r = nb0 + 8 * n + 2 * tig + c;
+                        if (r < nrows) {
+                            float* dst = dm + (size_t) stok[r] * 2560 + rbase + 64 * wf + g;
+                            const float wr = sw[r];
+#pragma unroll
+                            for (int i = 0; i < 4; ++i) {
+                                atomicAdd(dst + 16 * i,     acc[i][n][c]     * wr);
+                                atomicAdd(dst + 16 * i + 8, acc[i][n][2 + c] * wr);
+                            }
+                        }
+                    }
+                }
+                continue;
             }
         }
         if (!on0) continue;
@@ -1433,12 +1469,13 @@ int host_astages() { return ASTAGES; }   // (#2145 defines it for CUDA above; HI
 #endif
 template <int T, bool GU>
 void launch(int ww, unsigned grid, const Batch& b, const NativeGeom& g, const Tables& tb, const void* act,
-            const int32_t* src, void* out, float* dm, cudaStream_t s, int tile_filter = 0) {
+            const int32_t* src, void* out, float* dm, cudaStream_t s, int tile_filter = 0,
+            const float* row_w = nullptr) {
     const uint8_t* a = (const uint8_t*) act;
     uint8_t* o = (uint8_t*) out;
-    if (ww == 4) native_kernel<T, GU, 4><<<grid, kernel_threads(4), smem_bytes(T, 4, host_astages()), s>>>(b, g, tb, a, src, o, dm, tile_filter);
-    else if (ww == 2) native_kernel<T, GU, 2><<<grid, kernel_threads(2), smem_bytes(T, 2, host_astages()), s>>>(b, g, tb, a, src, o, dm, tile_filter);
-    else native_kernel<T, GU, 1><<<grid, kernel_threads(1), smem_bytes(T, 1, host_astages()), s>>>(b, g, tb, a, src, o, dm, tile_filter);
+    if (ww == 4) native_kernel<T, GU, 4><<<grid, kernel_threads(4), smem_bytes(T, 4, host_astages()), s>>>(b, g, tb, a, src, o, dm, tile_filter, row_w);
+    else if (ww == 2) native_kernel<T, GU, 2><<<grid, kernel_threads(2), smem_bytes(T, 2, host_astages()), s>>>(b, g, tb, a, src, o, dm, tile_filter, row_w);
+    else native_kernel<T, GU, 1><<<grid, kernel_threads(1), smem_bytes(T, 1, host_astages()), s>>>(b, g, tb, a, src, o, dm, tile_filter, row_w);
 }
 
 // The work item's shape for a layer of `n` routed rows over `n_expert` experts:
@@ -1507,7 +1544,7 @@ void quantize_act_native(const float* x, int64_t rows, int64_t cols, void* xa, v
 }
 
 void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n, const void* scratch, const void* xa,
-                    const int32_t* src, void* ha, float* dm, void* stream) {
+                    const int32_t* src, void* ha, float* dm, void* stream, const float* row_w) {
     if (b.e1 <= b.e0 || n <= 0) return;
     const DevInfo& d = dev_info();
     if (!d.ok || !gu_covered(g.gu_type) || !d_covered_on(g.d_type, d)) {
@@ -1517,6 +1554,7 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
     const cudaStream_t s = (cudaStream_t) stream;
     const Tables tb = tables(const_cast<void*>(scratch), n_expert);
 #if defined(__HIPCC__)
+    (void) row_w;
     {
         const int64_t tiles = (n + kTileRows - 1) / kTileRows + (b.e1 - b.e0);
         // W (X1): LDS alias of the H tile + waves_per_eu(8) (192 VGPRs) + 4 blocks per WGP, only for the types whose
@@ -1613,8 +1651,8 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
     };
     auto run_d = [&](int ww, int occ, int tf) {
         const unsigned grid = (unsigned) std::min<int64_t>(tiles * (2560 / weight_rows(ww)), (int64_t) d.sms * std::max(occ, 1));
-        if (g.d_type == T_Q2_0) launch<T_Q2_0, false>(ww, grid, b, g, tb, ha, src, nullptr, dm, s, tf);
-        else launch<T_IQ4_NL, false>(ww, grid, b, g, tb, ha, src, nullptr, dm, s, tf);
+        if (g.d_type == T_Q2_0) launch<T_Q2_0, false>(ww, grid, b, g, tb, ha, src, nullptr, dm, s, tf, row_w);
+        else launch<T_IQ4_NL, false>(ww, grid, b, g, tb, ha, src, nullptr, dm, s, tf, row_w);
     };
     if (ww_gu < 0) {
         run_gu(4, d.occ, 1);

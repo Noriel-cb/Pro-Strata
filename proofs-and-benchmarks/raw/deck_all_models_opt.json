@@ -1,0 +1,439 @@
+{
+  "metadata": {
+    "timestamp": "2026-12-04T00:24:51Z",
+    "hardware": "Steam Deck OLED / Van Gogh APU (AMD Custom APU 0405, Radeon RDNA2 gfx1033, 16 GB LPDDR5 shared memory, NVMe SSD)",
+    "os": "Linux 7.2.7-valve2-2-neptune-72-g31504582a073 (SteamOS)"
+  },
+  "results": [
+    {
+      "id": "qfn_q8_base",
+      "arm": "baseline",
+      "engine": "strata",
+      "label": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)",
+      "kv": "q8_0",
+      "load_s": 15.13,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 39337.6,
+          "pp_tps": 22.7,
+          "predicted_n": 42,
+          "tg_tps": 1.4,
+          "wall_s": 69.33,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 81981.9,
+          "pp_tps": 34.2,
+          "predicted_n": 42,
+          "tg_tps": 1.9,
+          "wall_s": 103.44,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+        "unbiased-strata: --draft-model <MODELS>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in <HOME>/.cache/pro-strata/mtp/mtp-Qwen3",
+        "strata mtp: draft layer loaded, 799 MiB of VRAM (experts 675, dense 109), files read in 0.85 s (923 MiB/s)",
+        "strata generate: expert cache auto: 2.38 GiB free, 1200 MiB reserved (+4 MiB for the draft head) -> 484 slots",
+        "strata generate: expert cache 623 slots, 1.20 GiB of VRAM; policy is",
+        "0.14.673.420 I engine info: prefill_cap=2048",
+        "strata serve: decode expert cache hit rate: 42.5% (9387 hits / 22080 lookups)",
+        "strata serve: decode expert cache hit rate: 54.7% (11543 hits / 21120 lookups)"
+      ],
+      "error": ""
+    },
+    {
+      "id": "qfn_q8_opt",
+      "arm": "opt",
+      "engine": "strata",
+      "label": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)",
+      "kv": "q8_0",
+      "load_s": 13.61,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 36353.2,
+          "pp_tps": 24.5,
+          "predicted_n": 42,
+          "tg_tps": 1.9,
+          "wall_s": 58.54,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 72025.0,
+          "pp_tps": 39.0,
+          "predicted_n": 42,
+          "tg_tps": 2.4,
+          "wall_s": 89.14,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+        "unbiased-strata: --draft-model <MODELS>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in <HOME>/.cache/pro-strata/mtp/mtp-Qwen3",
+        "strata mtp: draft layer loaded, 799 MiB of VRAM (experts 675, dense 109), files read in 0.88 s (891 MiB/s)",
+        "strata generate: expert cache auto: 2.38 GiB free, 1200 MiB reserved (+4 MiB for the draft head) -> 484 slots",
+        "strata generate: expert cache 623 slots, 1.20 GiB of VRAM; policy is",
+        "0.12.353.815 I engine info: prefill_cap=2048",
+        "strata serve: decode expert cache hit rate: 42.5% (9387 hits / 22080 lookups)",
+        "strata serve: decode expert cache hit rate: 54.7% (11543 hits / 21120 lookups)"
+      ],
+      "error": ""
+    },
+    {
+      "id": "qfn_q4_base",
+      "arm": "baseline",
+      "engine": "strata",
+      "label": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)",
+      "kv": "q4_0",
+      "load_s": 12.15,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 36368.0,
+          "pp_tps": 24.5,
+          "predicted_n": 42,
+          "tg_tps": 1.8,
+          "wall_s": 59.59,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 74766.9,
+          "pp_tps": 37.5,
+          "predicted_n": 42,
+          "tg_tps": 2.7,
+          "wall_s": 89.7,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+        "unbiased-strata: --draft-model <MODELS>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in <HOME>/.cache/pro-strata/mtp/mtp-Qwen3",
+        "strata mtp: draft layer loaded, 796 MiB of VRAM (experts 675, dense 109), files read in 0.97 s (806 MiB/s)",
+        "strata generate: expert cache auto: 2.43 GiB free, 1200 MiB reserved (+4 MiB for the draft head) -> 503 slots",
+        "strata generate: expert cache 648 slots, 1.25 GiB of VRAM; policy is",
+        "0.10.671.643 I engine info: prefill_cap=2048",
+        "strata serve: decode expert cache hit rate: 43.2% (10163 hits / 23520 lookups)",
+        "strata serve: decode expert cache hit rate: 57.2% (12083 hits / 21120 lookups)"
+      ],
+      "error": ""
+    },
+    {
+      "id": "qfn_q4_opt",
+      "arm": "opt",
+      "engine": "strata",
+      "label": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)",
+      "kv": "q4_0",
+      "load_s": 10.61,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 37042.4,
+          "pp_tps": 24.1,
+          "predicted_n": 42,
+          "tg_tps": 1.9,
+          "wall_s": 59.18,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 74179.8,
+          "pp_tps": 37.8,
+          "predicted_n": 42,
+          "tg_tps": 2.8,
+          "wall_s": 88.72,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+        "unbiased-strata: --draft-model <MODELS>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in <HOME>/.cache/pro-strata/mtp/mtp-Qwen3",
+        "strata mtp: draft layer loaded, 796 MiB of VRAM (experts 675, dense 109), files read in 0.92 s (849 MiB/s)",
+        "strata generate: expert cache auto: 2.43 GiB free, 1200 MiB reserved (+4 MiB for the draft head) -> 503 slots",
+        "strata generate: expert cache 648 slots, 1.25 GiB of VRAM; policy is",
+        "0.09.788.741 I engine info: prefill_cap=2048",
+        "strata serve: decode expert cache hit rate: 43.2% (10163 hits / 23520 lookups)",
+        "strata serve: decode expert cache hit rate: 57.2% (12083 hits / 21120 lookups)"
+      ],
+      "error": ""
+    },
+    {
+      "id": "qfn_fp16_base",
+      "arm": "baseline",
+      "engine": "strata",
+      "label": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)",
+      "kv": "fp16",
+      "load_s": 10.59,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 36751.3,
+          "pp_tps": 24.2,
+          "predicted_n": 45,
+          "tg_tps": 1.7,
+          "wall_s": 62.58,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 74646.8,
+          "pp_tps": 37.6,
+          "predicted_n": 42,
+          "tg_tps": 2.5,
+          "wall_s": 91.06,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+        "unbiased-strata: --draft-model <MODELS>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in <HOME>/.cache/pro-strata/mtp/mtp-Qwen3",
+        "strata mtp: draft layer loaded, 807 MiB of VRAM (experts 675, dense 109), files read in 0.87 s (900 MiB/s)",
+        "strata generate: expert cache auto: 2.28 GiB free, 1200 MiB reserved (+4 MiB for the draft head) -> 444 slots",
+        "strata generate: expert cache 571 slots, 1.10 GiB of VRAM; policy is",
+        "0.10.402.529 I engine info: prefill_cap=2048",
+        "strata serve: decode expert cache hit rate: 42.5% (10611 hits / 24960 lookups)",
+        "strata serve: decode expert cache hit rate: 52.9% (11421 hits / 21600 lookups)"
+      ],
+      "error": ""
+    },
+    {
+      "id": "qfn_fp16_opt",
+      "arm": "opt",
+      "engine": "strata",
+      "label": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS (MTP+Vision)",
+      "kv": "fp16",
+      "load_s": 10.59,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 36646.6,
+          "pp_tps": 24.3,
+          "predicted_n": 45,
+          "tg_tps": 1.8,
+          "wall_s": 60.61,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 76225.9,
+          "pp_tps": 36.8,
+          "predicted_n": 42,
+          "tg_tps": 2.6,
+          "wall_s": 92.02,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "unbiased-strata: --cache-bias 1 is strata's STRATA_ROUTE_PRIOR=1: an expert already in VRAM is favoured when a token picks its experts; the answers move",
+        "unbiased-strata: --draft-model <MODELS>/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf: strata's MTP draft layer, from the files strata-mtp made in <HOME>/.cache/pro-strata/mtp/mtp-Qwen3",
+        "strata mtp: draft layer loaded, 807 MiB of VRAM (experts 675, dense 109), files read in 0.87 s (897 MiB/s)",
+        "strata generate: expert cache auto: 2.28 GiB free, 1200 MiB reserved (+4 MiB for the draft head) -> 444 slots",
+        "strata generate: expert cache 571 slots, 1.10 GiB of VRAM; policy is",
+        "0.09.460.673 I engine info: prefill_cap=2048",
+        "strata serve: decode expert cache hit rate: 42.5% (10611 hits / 24960 lookups)",
+        "strata serve: decode expert cache hit rate: 52.9% (11421 hits / 21600 lookups)"
+      ],
+      "error": ""
+    },
+    {
+      "id": "q36_q8_opt",
+      "arm": "opt",
+      "engine": "strata-poly",
+      "label": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "load_s": 16.65,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 10071.6,
+          "pp_tps": 88.5,
+          "predicted_n": 64,
+          "tg_tps": 14.1,
+          "wall_s": 14.54,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 17889.3,
+          "pp_tps": 156.9,
+          "predicted_n": 64,
+          "tg_tps": 18.9,
+          "wall_s": 21.24,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "strata-poly: q8_0 KV cache: 544 bytes a row",
+        "strata-poly: loaded in 15.1 s; 3070 of 10496 routed experts in VRAM (3.3 GiB), 4 CPU threads",
+        "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+        "WATCH: 08:42:36 gtt=6458M vram=265M available=5541M swap=1523M ac=1 bat=84%"
+      ],
+      "error": ""
+    },
+    {
+      "id": "q36_q4_opt",
+      "arm": "opt",
+      "engine": "strata-poly",
+      "label": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q4_0",
+      "load_s": 10.6,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 891,
+          "prompt_ms": 9583.4,
+          "pp_tps": 93.0,
+          "predicted_n": 49,
+          "tg_tps": 12.9,
+          "wall_s": 13.32,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2806,
+          "prompt_ms": 18133.1,
+          "pp_tps": 154.7,
+          "predicted_n": 56,
+          "tg_tps": 19.3,
+          "wall_s": 20.99,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "strata-poly: q4_0 KV cache: 288 bytes a row (rotated)",
+        "strata-poly: loaded in 8.1 s; 3090 of 10496 routed experts in VRAM (3.3 GiB), 4 CPU threads",
+        "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+        "WATCH: 08:43:20 gtt=6418M vram=265M available=5571M swap=1538M ac=1 bat=84%"
+      ],
+      "error": ""
+    },
+    {
+      "id": "gemma4_int8_opt",
+      "arm": "opt",
+      "engine": "strata-poly",
+      "label": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL (MTP)",
+      "kv": "int8",
+      "load_s": 16.63,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 940,
+          "prompt_ms": 8337.5,
+          "pp_tps": 112.7,
+          "predicted_n": 54,
+          "tg_tps": 10.3,
+          "wall_s": 13.52,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2965,
+          "prompt_ms": 18130.3,
+          "pp_tps": 163.5,
+          "predicted_n": 50,
+          "tg_tps": 13.2,
+          "wall_s": 21.87,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "strata-poly: loaded in 14.0 s; 1054 of 3840 routed experts in VRAM (3.3 GiB), 4 CPU threads",
+        "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+        "WATCH: 08:44:07 gtt=6383M vram=265M available=5725M swap=1578M ac=1 bat=84%"
+      ],
+      "error": ""
+    },
+    {
+      "id": "ink_q3_q8_opt",
+      "arm": "opt",
+      "engine": "strata-poly",
+      "label": "Inkling-2-Mini UD-Q3_K_XL (DSpark+Vision)",
+      "kv": "q8_0",
+      "load_s": 13.61,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 1034,
+          "prompt_ms": 20264.2,
+          "pp_tps": 51.0,
+          "predicted_n": 64,
+          "tg_tps": 5.7,
+          "wall_s": 31.38,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 3263,
+          "prompt_ms": 42992.5,
+          "pp_tps": 75.9,
+          "predicted_n": 64,
+          "tg_tps": 7.4,
+          "wall_s": 51.54,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "strata-poly: Inkling 2's attention caches (KV cache): keys q8_0, values q8_0, 2176 bytes a token a layer (fp16: 4096)",
+        "strata-poly: loaded in 10.6 s; 637 of 3072 routed experts in VRAM (2.4 GiB), 4 CPU threads",
+        "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+        "WATCH: 08:45:54 gtt=6601M vram=268M available=4070M swap=1523M ac=1 bat=84%"
+      ],
+      "error": ""
+    },
+    {
+      "id": "ink_gsq_q8_opt",
+      "arm": "opt",
+      "engine": "strata-poly",
+      "label": "Inkling-2-Mini GSQ-RCO-Q2_K_XL (DSpark+Vision)",
+      "kv": "q8_0",
+      "load_s": 13.61,
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 1034,
+          "prompt_ms": 41678.1,
+          "pp_tps": 24.8,
+          "predicted_n": 64,
+          "tg_tps": 5.1,
+          "wall_s": 53.96,
+          "http": 200
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 3263,
+          "prompt_ms": 69046.6,
+          "pp_tps": 47.3,
+          "predicted_n": 64,
+          "tg_tps": 6.1,
+          "wall_s": 79.33,
+          "http": 200
+        }
+      ],
+      "notes": [
+        "strata-poly: Inkling 2's attention caches (KV cache): keys q8_0, values q8_0, 2176 bytes a token a layer (fp16: 4096)",
+        "strata-poly: loaded in 10.0 s; 1165 of 3072 routed experts in VRAM (2.8 GiB), 4 CPU threads",
+        "strata-poly: cache bias 1.00: a token that comes a few at a time routes with 1.00 added to the score of each expert in VRAM; the weights stay the router's own",
+        "WATCH: 08:48:15 gtt=6522M vram=267M available=4422M swap=2246M ac=1 bat=84%"
+      ],
+      "error": ""
+    }
+  ]
+}

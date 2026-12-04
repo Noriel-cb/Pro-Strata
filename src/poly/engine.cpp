@@ -590,6 +590,23 @@ constexpr int kSharedReserveMib = 2048;
 // the system's memory keeps kSharedReserveMib.
 int default_reserve_mib(size_t total_b, bool ram_tight) {
     if (shares_memory()) return kSharedReserveMib;
+#if defined(_WIN32) && !defined(STRATA_USE_HIP)
+    // Under Windows WDDM CUDA on >= 15 GiB cards, VidMm silently demotes CUDA allocations to shared host RAM
+    // (~1.7x-10x slowdown) when total VRAM exceeds ~88-90% of dedicated capacity. Keep 12.5% clamped [2048, 2560] MiB
+    // (2048 on 16 GB, 2560 on 20+ GB); STRATA_WDDM_CUDA_RESERVE_MIB or --vram-reserve-mib N overrides.
+    if (total_b >= (15ULL << 30)) {
+        static const int env_res = [] {
+            const char* v = std::getenv("STRATA_WDDM_CUDA_RESERVE_MIB");
+            if (!v || !*v) return -1;
+            char* end = nullptr;
+            const long parsed = std::strtol(v, &end, 10);
+            return (end != v && parsed >= 0) ? (int) std::min<long>(parsed, 1L << 20) : -1;
+        }();
+        const int max_res = (int) (total_b >> 21);   // never reserve more than half of dedicated VRAM
+        return env_res >= 0 ? std::min(env_res, max_res)
+                            : std::min(2560, std::max(2048, (int) ((total_b >> 20) / 8)));
+    }
+#endif
     if (ram_tight) return (int) std::clamp<size_t>(total_b >> 24, 512, 1024);
     return (int) std::clamp<size_t>(total_b >> 25, 256, 768);
 }
@@ -2380,8 +2397,15 @@ bool Engine::mind_card_vram() {
         return true;
     }
     if (minds_++ == 0) return false;   // nothing is recorded before the first request
-    const int64_t keep = opt_.vram_reserve_mib >= 0 || ram_tight_ || shares_memory() ? reserve_mib_
-                                                                                     : std::max(reserve_mib_ / 2, 128);
+    const bool wddm_guard =
+#if defined(_WIN32) && !defined(STRATA_USE_HIP)
+        total_b >= (15ULL << 30);
+#else
+        false;
+#endif
+    const int64_t keep = opt_.vram_reserve_mib >= 0 || ram_tight_ || shares_memory() || wddm_guard
+                             ? reserve_mib_
+                             : std::max(reserve_mib_ / 2, 128);
     if (free < keep / 2) {
         shrink_cache(size_t(keep - free) << 20);
         held_is_budget();

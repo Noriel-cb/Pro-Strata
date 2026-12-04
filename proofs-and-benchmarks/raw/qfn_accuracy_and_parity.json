@@ -1,0 +1,605 @@
+{
+  "metadata": {
+    "timestamp": "2026-12-03T21:27:53.355Z",
+    "model": {
+      "name": "Qwen3.8-Flash-Next 80B UD-IQ3_XXS",
+      "architecture": "qwen4exp",
+      "quant": "UD-IQ3_XXS",
+      "gguf": "Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf",
+      "vision_mmproj": "mmproj-QFN-BF16.gguf",
+      "mtp_draft": "mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf"
+    },
+    "engine": {
+      "name": "strata via unbiased-strata (strata-poly)",
+      "git_branch": "opt/prefill-1k",
+      "git_base_commit": "686a8cb",
+      "flags_common": "--cache-bias 1 --mmproj mmproj-QFN-BF16.gguf --draft-model mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf --threads 10 --offline"
+    },
+    "hardware": {
+      "gpu": "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+      "gpu_driver": "616.56",
+      "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+      "ram": "31 GB DDR5",
+      "storage": "Samsung 990 PRO NVMe SSD"
+    },
+    "os": "Windows 11 x64 (Microsoft Windows [Version 10.0.26300.10075])"
+  },
+  "cuda_kernel_unit_tests": [
+    {
+      "name": "qsa_prompt_attn_parity.exe 32768 2048 15",
+      "failures": 0,
+      "highlights": [
+        "fp16 ctx 32768, 2048 queries: vs FP64 3.6e-06, 64.324 -> 11.686 ms (5.50x vs ref / 3.44x vs v1), checksum 0ce0861d1b3d45d6",
+        "q4_0 ctx 32768, 2048 queries: vs FP64 5.5e-06, 74.447 -> 13.150 ms (5.66x vs ref / 1.22x vs v2), checksum dab46128e5fd7383",
+        "int8 IMMA ctx 32768, 2048 queries: vs FP64 2.24e-06, 83.702 -> 8.111 ms (7.67x vs ref), checksum f0832633bcc84ebc"
+      ]
+    },
+    {
+      "name": "gr_upmix_parity.exe",
+      "failures": 0,
+      "highlights": [
+        "T=1..32768 bitwise/FP64 parity across gr_upmix, write_norm_inj, moe_combine_write_norm, shared_kernels, gdn_qsa_kernels"
+      ]
+    },
+    {
+      "name": "prefill_fused_iq_test.exe",
+      "failures": 0,
+      "highlights": [
+        "IQ2_XXS/IQ2_XS/IQ2_S/IQ3_XXS/IQ3_S/IQ4_XS/IQ4_NL/Q2_0 fused vs MMQ & FP32 reference"
+      ]
+    },
+    {
+      "name": "native_grouped_parity.exe",
+      "failures": 0,
+      "highlights": [
+        "All 84-call format combinations bitwise equal to v1"
+      ]
+    },
+    {
+      "name": "gdn_rec_parity.exe",
+      "failures": 0,
+      "highlights": [
+        "T=1..4099 same bits (output, state, FP16 output)"
+      ]
+    },
+    {
+      "name": "route_test.exe",
+      "failures": 0,
+      "highlights": [
+        "283 checks, 0 failed"
+      ]
+    }
+  ],
+  "e2e_accuracy_12item_suite": {
+    "description": "12-item greedy (temp=0, seed=1) suite: 3 needle-in-a-haystack (6K 10%, 6K 50%, 14K 90%), 8 reasoning/math/code/factual QA with 2.2K-token distractor prefix, and 1 real 640x480 solid red PNG vision test via --mmproj mmproj-QFN-BF16.gguf + --draft-model mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf (q8_0 32K)",
+    "runs": [
+      {
+        "label": "base_bias0",
+        "bias": "0",
+        "env": "",
+        "passed": 12,
+        "total": 12,
+        "results": [
+          {
+            "id": "needle_6k_10pct",
+            "pass": true,
+            "prompt_n": 5810,
+            "prompt_ms": 8678.933,
+            "pp_tps": 669.4371301172621,
+            "reply": "739184"
+          },
+          {
+            "id": "needle_6k_50pct",
+            "pass": true,
+            "prompt_n": 5812,
+            "prompt_ms": 7341.61,
+            "pp_tps": 791.6519673477616,
+            "reply": "Dr. Elena Rostova from Bergen."
+          },
+          {
+            "id": "needle_14k_90pct",
+            "pass": true,
+            "prompt_n": 10841,
+            "prompt_ms": 7840.927,
+            "pp_tps": 1382.6171318773916,
+            "reply": "472"
+          },
+          {
+            "id": "math_mul",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6828.053,
+            "pp_tps": 320.44273821541805,
+            "reply": "1591"
+          },
+          {
+            "id": "math_word",
+            "pass": true,
+            "prompt_n": 2215,
+            "prompt_ms": 6868.756,
+            "pp_tps": 322.4746955635052,
+            "reply": "6"
+          },
+          {
+            "id": "python_eval",
+            "pass": true,
+            "prompt_n": 2206,
+            "prompt_ms": 6941.941,
+            "pp_tps": 317.7785578990083,
+            "reply": "[16, 36, 64]"
+          },
+          {
+            "id": "logic_syllogism",
+            "pass": true,
+            "prompt_n": 2209,
+            "prompt_ms": 6865.917,
+            "pp_tps": 321.7341543744266,
+            "reply": "No"
+          },
+          {
+            "id": "cs_bsearch",
+            "pass": true,
+            "prompt_n": 2196,
+            "prompt_ms": 6612.902,
+            "pp_tps": 332.07811033643026,
+            "reply": "O(log n)"
+          },
+          {
+            "id": "chem_gold",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6589.849,
+            "pp_tps": 332.025817283522,
+            "reply": "79"
+          },
+          {
+            "id": "geo_aus",
+            "pass": true,
+            "prompt_n": 2187,
+            "prompt_ms": 6592.161,
+            "pp_tps": 331.7576740009839,
+            "reply": "Canberra"
+          },
+          {
+            "id": "cpp_bug",
+            "pass": true,
+            "prompt_n": 2218,
+            "prompt_ms": 6674.94,
+            "pp_tps": 332.2876310498671,
+            "reply": "The bug is an **out-of-bounds** write caused by the loop condition using **`<=`**.\n\nThe array `a` has 5 elements, with valid indices `0` through `4`. The loop condition `i"
+          },
+          {
+            "id": "vision_red_png",
+            "pass": true,
+            "prompt_n": 2493,
+            "prompt_ms": 6838.168,
+            "pp_tps": 364.57132963097723,
+            "reply": "Red"
+          }
+        ]
+      },
+      {
+        "label": "opt_bias0",
+        "bias": "0",
+        "env": "",
+        "passed": 11,
+        "total": 12,
+        "results": [
+          {
+            "id": "needle_6k_10pct",
+            "pass": true,
+            "prompt_n": 5810,
+            "prompt_ms": 7699.761,
+            "pp_tps": 754.5688755793849,
+            "reply": "739184"
+          },
+          {
+            "id": "needle_6k_50pct",
+            "pass": true,
+            "prompt_n": 5812,
+            "prompt_ms": 7106.899,
+            "pp_tps": 817.7969041068404,
+            "reply": "Dr. Elena Rostova from Bergen."
+          },
+          {
+            "id": "needle_14k_90pct",
+            "pass": true,
+            "prompt_n": 10841,
+            "prompt_ms": 7616.28,
+            "pp_tps": 1423.3982994322687,
+            "reply": "472"
+          },
+          {
+            "id": "math_mul",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6621.056,
+            "pp_tps": 330.46088116457554,
+            "reply": "1591"
+          },
+          {
+            "id": "math_word",
+            "pass": false,
+            "prompt_n": 2215,
+            "prompt_ms": 6534.244,
+            "pp_tps": 338.9833621150358,
+            "reply": "7"
+          },
+          {
+            "id": "python_eval",
+            "pass": true,
+            "prompt_n": 2206,
+            "prompt_ms": 6772.763,
+            "pp_tps": 325.716402596695,
+            "reply": "[16, 36, 64]"
+          },
+          {
+            "id": "logic_syllogism",
+            "pass": true,
+            "prompt_n": 2209,
+            "prompt_ms": 6595.416,
+            "pp_tps": 334.92959352374436,
+            "reply": "No"
+          },
+          {
+            "id": "cs_bsearch",
+            "pass": true,
+            "prompt_n": 2196,
+            "prompt_ms": 6531.882,
+            "pp_tps": 336.1971327712289,
+            "reply": "O(log n)"
+          },
+          {
+            "id": "chem_gold",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6536.773,
+            "pp_tps": 334.7217350212406,
+            "reply": "79"
+          },
+          {
+            "id": "geo_aus",
+            "pass": true,
+            "prompt_n": 2187,
+            "prompt_ms": 6574.576,
+            "pp_tps": 332.645025321785,
+            "reply": "Canberra"
+          },
+          {
+            "id": "cpp_bug",
+            "pass": true,
+            "prompt_n": 2218,
+            "prompt_ms": 6628.726,
+            "pp_tps": 334.6042663401685,
+            "reply": "The bug is an **out-of-bounds** write caused by the loop condition using **`<=`**.\n\nThe array `a` has 5 elements, with valid indices `0` through `4`. The loop condition `i"
+          },
+          {
+            "id": "vision_red_png",
+            "pass": true,
+            "prompt_n": 2493,
+            "prompt_ms": 6697.544,
+            "pp_tps": 372.2259980673512,
+            "reply": "Red"
+          }
+        ]
+      },
+      {
+        "label": "opt_bias0_nodirect",
+        "bias": "0",
+        "env": "STRATA_PF_DIRECT_BO=0",
+        "passed": 11,
+        "total": 12,
+        "results": [
+          {
+            "id": "needle_6k_10pct",
+            "pass": true,
+            "prompt_n": 5810,
+            "prompt_ms": 7852.47,
+            "pp_tps": 739.894580940774,
+            "reply": "739184"
+          },
+          {
+            "id": "needle_6k_50pct",
+            "pass": true,
+            "prompt_n": 5812,
+            "prompt_ms": 7403.069,
+            "pp_tps": 785.0798094682084,
+            "reply": "Dr. Elena Rostova from Bergen."
+          },
+          {
+            "id": "needle_14k_90pct",
+            "pass": true,
+            "prompt_n": 10841,
+            "prompt_ms": 8147.02,
+            "pp_tps": 1330.6706010295788,
+            "reply": "472"
+          },
+          {
+            "id": "math_mul",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6815.791,
+            "pp_tps": 321.01923313082807,
+            "reply": "1591"
+          },
+          {
+            "id": "math_word",
+            "pass": false,
+            "prompt_n": 2215,
+            "prompt_ms": 6703.791,
+            "pp_tps": 330.41006200819805,
+            "reply": "7"
+          },
+          {
+            "id": "python_eval",
+            "pass": true,
+            "prompt_n": 2206,
+            "prompt_ms": 6767.269,
+            "pp_tps": 325.98083510497366,
+            "reply": "[16, 36, 64]"
+          },
+          {
+            "id": "logic_syllogism",
+            "pass": true,
+            "prompt_n": 2209,
+            "prompt_ms": 6774.531,
+            "pp_tps": 326.0742330354677,
+            "reply": "No"
+          },
+          {
+            "id": "cs_bsearch",
+            "pass": true,
+            "prompt_n": 2196,
+            "prompt_ms": 6796.438,
+            "pp_tps": 323.1104293160623,
+            "reply": "O(log n)"
+          },
+          {
+            "id": "chem_gold",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6834.985,
+            "pp_tps": 320.11774714940856,
+            "reply": "79"
+          },
+          {
+            "id": "geo_aus",
+            "pass": true,
+            "prompt_n": 2187,
+            "prompt_ms": 6707.922,
+            "pp_tps": 326.03241361482736,
+            "reply": "Canberra"
+          },
+          {
+            "id": "cpp_bug",
+            "pass": true,
+            "prompt_n": 2218,
+            "prompt_ms": 6630.861,
+            "pp_tps": 334.49653069186644,
+            "reply": "The bug is an **out-of-bounds** write.\n\nThe array `a` has a size of 5, meaning valid indices are `0` through `4`. The loop condition `i <= 5` causes the loop"
+          },
+          {
+            "id": "vision_red_png",
+            "pass": true,
+            "prompt_n": 2493,
+            "prompt_ms": 6782.249,
+            "pp_tps": 367.5771856798534,
+            "reply": "Red"
+          }
+        ]
+      },
+      {
+        "label": "opt_bias1_exactpf",
+        "bias": "1",
+        "env": "",
+        "passed": 11,
+        "total": 12,
+        "results": [
+          {
+            "id": "needle_6k_10pct",
+            "pass": true,
+            "prompt_n": 5810,
+            "prompt_ms": 8491.982,
+            "pp_tps": 684.1747898193848,
+            "reply": "739184"
+          },
+          {
+            "id": "needle_6k_50pct",
+            "pass": true,
+            "prompt_n": 5812,
+            "prompt_ms": 7616.124,
+            "pp_tps": 763.1178273883147,
+            "reply": "Dr. Elena Rostova from Bergen."
+          },
+          {
+            "id": "needle_14k_90pct",
+            "pass": true,
+            "prompt_n": 10841,
+            "prompt_ms": 10304.381,
+            "pp_tps": 1052.0767817106141,
+            "reply": "472"
+          },
+          {
+            "id": "math_mul",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6596.697,
+            "pp_tps": 331.6811428507327,
+            "reply": "1591"
+          },
+          {
+            "id": "math_word",
+            "pass": false,
+            "prompt_n": 2215,
+            "prompt_ms": 6616.466,
+            "pp_tps": 334.77085803811275,
+            "reply": "7"
+          },
+          {
+            "id": "python_eval",
+            "pass": true,
+            "prompt_n": 2206,
+            "prompt_ms": 6564.008,
+            "pp_tps": 336.0751540826885,
+            "reply": "[16, 36, 64]"
+          },
+          {
+            "id": "logic_syllogism",
+            "pass": true,
+            "prompt_n": 2209,
+            "prompt_ms": 6722.068,
+            "pp_tps": 328.61910947642895,
+            "reply": "No"
+          },
+          {
+            "id": "cs_bsearch",
+            "pass": true,
+            "prompt_n": 2196,
+            "prompt_ms": 6802.871,
+            "pp_tps": 322.80488634871955,
+            "reply": "O(log n)"
+          },
+          {
+            "id": "chem_gold",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 6739.46,
+            "pp_tps": 324.6550910607081,
+            "reply": "79"
+          },
+          {
+            "id": "geo_aus",
+            "pass": true,
+            "prompt_n": 2187,
+            "prompt_ms": 6669.448,
+            "pp_tps": 327.9131946152065,
+            "reply": "Canberra"
+          },
+          {
+            "id": "cpp_bug",
+            "pass": true,
+            "prompt_n": 2218,
+            "prompt_ms": 6929.271,
+            "pp_tps": 320.09139200934703,
+            "reply": "The bug is an **out-of-bounds** array access.\n\nThe array `a` is declared with a size of 5, meaning valid indices are `0` through `4`. The loop condition `i <= 5`"
+          },
+          {
+            "id": "vision_red_png",
+            "pass": true,
+            "prompt_n": 2493,
+            "prompt_ms": 6763.625,
+            "pp_tps": 368.58932894712524,
+            "reply": "Red"
+          }
+        ]
+      },
+      {
+        "label": "opt_bias1_pfprior1",
+        "bias": "1",
+        "env": "STRATA_PF_ROUTE_PRIOR=auto,STRATA_PREFILL_STREAM_MIN_AUTO=0,STRATA_PREFILL_STREAM_MIN=16384",
+        "passed": 11,
+        "total": 12,
+        "results": [
+          {
+            "id": "needle_6k_10pct",
+            "pass": true,
+            "prompt_n": 5810,
+            "prompt_ms": 8031.805,
+            "pp_tps": 723.3741357017507,
+            "reply": "739184"
+          },
+          {
+            "id": "needle_6k_50pct",
+            "pass": true,
+            "prompt_n": 5812,
+            "prompt_ms": 6973.592,
+            "pp_tps": 833.4298880691615,
+            "reply": "Dr. Elena Rostova from Bergen."
+          },
+          {
+            "id": "needle_14k_90pct",
+            "pass": true,
+            "prompt_n": 10841,
+            "prompt_ms": 8923.166,
+            "pp_tps": 1214.9275268441718,
+            "reply": "472"
+          },
+          {
+            "id": "math_mul",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 4080.592,
+            "pp_tps": 536.1967087128534,
+            "reply": "1591"
+          },
+          {
+            "id": "math_word",
+            "pass": false,
+            "prompt_n": 2215,
+            "prompt_ms": 4112.291,
+            "pp_tps": 538.6291972041862,
+            "reply": "7"
+          },
+          {
+            "id": "python_eval",
+            "pass": true,
+            "prompt_n": 2206,
+            "prompt_ms": 4063.131,
+            "pp_tps": 542.9310548933814,
+            "reply": "[16, 36, 64]"
+          },
+          {
+            "id": "logic_syllogism",
+            "pass": true,
+            "prompt_n": 2209,
+            "prompt_ms": 4030.019,
+            "pp_tps": 548.1363735505962,
+            "reply": "No"
+          },
+          {
+            "id": "cs_bsearch",
+            "pass": true,
+            "prompt_n": 2196,
+            "prompt_ms": 3986.79,
+            "pp_tps": 550.8190800117387,
+            "reply": "O(log n)"
+          },
+          {
+            "id": "chem_gold",
+            "pass": true,
+            "prompt_n": 2188,
+            "prompt_ms": 4041.973,
+            "pp_tps": 541.3197960500974,
+            "reply": "79"
+          },
+          {
+            "id": "geo_aus",
+            "pass": true,
+            "prompt_n": 2187,
+            "prompt_ms": 3971.561,
+            "pp_tps": 550.6650911316734,
+            "reply": "Canberra"
+          },
+          {
+            "id": "cpp_bug",
+            "pass": true,
+            "prompt_n": 2218,
+            "prompt_ms": 4212.45,
+            "pp_tps": 526.5344395779179,
+            "reply": "The bug is an **out-of-bounds** array access.\n\nThe array `a` is declared with a size of 5, meaning valid indices are `0` through `4`. The loop condition `i <= 5`"
+          },
+          {
+            "id": "vision_red_png",
+            "pass": true,
+            "prompt_n": 2493,
+            "prompt_ms": 4509.094,
+            "pp_tps": 552.8826855239656,
+            "reply": "Red"
+          }
+        ]
+      }
+    ],
+    "exact_match_opt_bias1_pfprior_vs_exactpf": "12/12",
+    "exact_match_opt_bias0_vs_base_bias0": "11/12"
+  }
+}

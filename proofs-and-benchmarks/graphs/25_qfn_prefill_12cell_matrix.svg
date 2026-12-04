@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="680" viewBox="0 0 1320 680">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 20px; font-weight: 700; fill: #f8fafc; }
+    .meta { font-size: 11.5px; fill: #94a3b8; }
+    .axis { font-size: 11px; fill: #cbd5e1; }
+    .val { font-size: 10.5px; font-weight: 700; }
+    .gain { font-size: 10px; font-weight: 700; }
+    .sub { font-size: 10px; fill: #94a3b8; }
+  </style>
+  <rect width="1320" height="680" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="66" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.01</text>
+  <text x="96" y="33" class="title">QFN Prefill Optimization — Full 12-Cell KV × Context Matrix + Vision (Interleaved A/B, 20 GB RTX 3080)</text>
+  <text x="78" y="56" class="meta">Model: Qwen3.8-Flash-Next 80B UD-IQ3_XXS (qwen4exp) + mmproj-QFN-BF16.gguf (Vision) + mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf (MTP) | --cache-bias 1</text>
+  <text x="78" y="72" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | OS: Windows 11 x64</text>
+  <rect x="78" y="85" width="12" height="12" rx="2" fill="#475569"/>
+  <text x="95" y="95" class="axis">Baseline (v0.1.0)</text>
+  <rect x="224.2" y="85" width="12" height="12" rx="2" fill="#3b82f6"/>
+  <text x="241.2" y="95" class="axis">v0.1.01 fp16 KV</text>
+  <rect x="357.2" y="85" width="12" height="12" rx="2" fill="#8b5cf6"/>
+  <text x="374.2" y="95" class="axis">v0.1.01 q8_0 KV</text>
+  <rect x="490.2" y="85" width="12" height="12" rx="2" fill="#f59e0b"/>
+  <text x="507.2" y="95" class="axis">v0.1.01 q4_0 KV</text>
+  <rect x="623.2" y="85" width="12" height="12" rx="2" fill="#10b981"/>
+  <text x="640.2" y="95" class="axis">v0.1.01 Vision (640×480 PNG + 29K)</text>
+  <line x1="78" y1="552" x2="1284" y2="552" stroke="#1e293b"/>
+  <text x="68" y="556" text-anchor="end" class="axis">0</text>
+  <line x1="78" y1="497.5" x2="1284" y2="497.5" stroke="#1e293b"/>
+  <text x="68" y="501.5" text-anchor="end" class="axis">300</text>
+  <line x1="78" y1="443" x2="1284" y2="443" stroke="#1e293b"/>
+  <text x="68" y="447" text-anchor="end" class="axis">600</text>
+  <line x1="78" y1="388.5" x2="1284" y2="388.5" stroke="#1e293b"/>
+  <text x="68" y="392.5" text-anchor="end" class="axis">900</text>
+  <line x1="78" y1="334" x2="1284" y2="334" stroke="#1e293b"/>
+  <text x="68" y="338" text-anchor="end" class="axis">1200</text>
+  <line x1="78" y1="279.5" x2="1284" y2="279.5" stroke="#1e293b"/>
+  <text x="68" y="283.5" text-anchor="end" class="axis">1500</text>
+  <line x1="78" y1="225" x2="1284" y2="225" stroke="#1e293b"/>
+  <text x="68" y="229" text-anchor="end" class="axis">1800</text>
+  <line x1="78" y1="170.5" x2="1284" y2="170.5" stroke="#1e293b"/>
+  <text x="68" y="174.5" text-anchor="end" class="axis">2100</text>
+  <line x1="78" y1="116" x2="1284" y2="116" stroke="#1e293b"/>
+  <text x="68" y="120" text-anchor="end" class="axis">2400</text>
+  <text x="20" y="334" transform="rotate(-90 20 334)" text-anchor="middle" class="axis" font-weight="600">End-to-End Prefill Throughput (tok/s)</text>
+  <line x1="78" y1="279.5" x2="1284" y2="279.5" stroke="#ef4444" stroke-width="2" stroke-dasharray="7,5"/>
+  <rect x="1096" y="257.5" width="184" height="18" rx="4" fill="#7f1d1d"/>
+  <text x="1188" y="270.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fecaca">1,500 tok/s Target (13/13 PASS)</text>
+  <line x1="356.3076923076923" y1="116" x2="356.3076923076923" y2="552" stroke="#334155" stroke-dasharray="3,4"/>
+  <line x1="634.6153846153846" y1="116" x2="634.6153846153846" y2="552" stroke="#334155" stroke-dasharray="3,4"/>
+  <line x1="912.9230769230769" y1="116" x2="912.9230769230769" y2="552" stroke="#334155" stroke-dasharray="3,4"/>
+  <line x1="1191.2307692307693" y1="116" x2="1191.2307692307693" y2="552" stroke="#334155" stroke-dasharray="3,4"/>
+  <rect x="94.4" y="301.5" width="28.0" height="250.5" rx="3" fill="#475569"/>
+  <rect x="126.4" y="223.9" width="28.0" height="328.1" rx="3" fill="#3b82f6"/>
+  <text x="108.4" y="296.5" text-anchor="middle" class="val" fill="#94a3b8">1379</text>
+  <text x="140.4" y="218.9" text-anchor="middle" class="val" fill="#f8fafc">1806</text>
+  <text x="140.4" y="204.9" text-anchor="middle" class="gain" fill="#4ade80">+31%</text>
+  <text x="124.4" y="572" text-anchor="middle" class="axis" font-weight="600">fp16</text>
+  <text x="124.4" y="587" text-anchor="middle" class="axis">16K</text>
+  <text x="124.4" y="602" text-anchor="middle" class="sub">15k tok</text>
+  <rect x="187.2" y="226.1" width="28.0" height="325.9" rx="3" fill="#475569"/>
+  <rect x="219.2" y="200.5" width="28.0" height="351.5" rx="3" fill="#8b5cf6"/>
+  <text x="201.2" y="221.1" text-anchor="middle" class="val" fill="#94a3b8">1794</text>
+  <text x="233.2" y="195.5" text-anchor="middle" class="val" fill="#f8fafc">1935</text>
+  <text x="233.2" y="181.5" text-anchor="middle" class="gain" fill="#4ade80">+8%</text>
+  <text x="217.2" y="572" text-anchor="middle" class="axis" font-weight="600">q8_0</text>
+  <text x="217.2" y="587" text-anchor="middle" class="axis">16K</text>
+  <text x="217.2" y="602" text-anchor="middle" class="sub">15k tok</text>
+  <rect x="279.9" y="246.1" width="28.0" height="305.9" rx="3" fill="#475569"/>
+  <rect x="311.9" y="235.4" width="28.0" height="316.6" rx="3" fill="#f59e0b"/>
+  <text x="293.9" y="241.1" text-anchor="middle" class="val" fill="#94a3b8">1684</text>
+  <text x="325.9" y="230.4" text-anchor="middle" class="val" fill="#f8fafc">1743</text>
+  <text x="325.9" y="216.4" text-anchor="middle" class="gain" fill="#4ade80">+4%</text>
+  <text x="309.9" y="572" text-anchor="middle" class="axis" font-weight="600">q4_0</text>
+  <text x="309.9" y="587" text-anchor="middle" class="axis">16K</text>
+  <text x="309.9" y="602" text-anchor="middle" class="sub">15k tok</text>
+  <rect x="372.7" y="292.5" width="28.0" height="259.5" rx="3" fill="#475569"/>
+  <rect x="404.7" y="188.1" width="28.0" height="363.9" rx="3" fill="#3b82f6"/>
+  <text x="386.7" y="287.5" text-anchor="middle" class="val" fill="#94a3b8">1428</text>
+  <text x="418.7" y="183.1" text-anchor="middle" class="val" fill="#f8fafc">2003</text>
+  <text x="418.7" y="169.1" text-anchor="middle" class="gain" fill="#4ade80">+40%</text>
+  <text x="402.7" y="572" text-anchor="middle" class="axis" font-weight="600">fp16</text>
+  <text x="402.7" y="587" text-anchor="middle" class="axis">32K</text>
+  <text x="402.7" y="602" text-anchor="middle" class="sub">29k tok</text>
+  <rect x="465.5" y="217.9" width="28.0" height="334.1" rx="3" fill="#475569"/>
+  <rect x="497.5" y="180.2" width="28.0" height="371.8" rx="3" fill="#8b5cf6"/>
+  <text x="479.5" y="212.9" text-anchor="middle" class="val" fill="#94a3b8">1839</text>
+  <text x="511.5" y="175.2" text-anchor="middle" class="val" fill="#f8fafc">2047</text>
+  <text x="511.5" y="161.2" text-anchor="middle" class="gain" fill="#4ade80">+11%</text>
+  <text x="495.5" y="572" text-anchor="middle" class="axis" font-weight="600">q8_0</text>
+  <text x="495.5" y="587" text-anchor="middle" class="axis">32K</text>
+  <text x="495.5" y="602" text-anchor="middle" class="sub">29k tok</text>
+  <rect x="558.2" y="240.2" width="28.0" height="311.8" rx="3" fill="#475569"/>
+  <rect x="590.2" y="187.6" width="28.0" height="364.4" rx="3" fill="#f59e0b"/>
+  <text x="572.2" y="235.2" text-anchor="middle" class="val" fill="#94a3b8">1716</text>
+  <text x="604.2" y="182.6" text-anchor="middle" class="val" fill="#f8fafc">2006</text>
+  <text x="604.2" y="168.6" text-anchor="middle" class="gain" fill="#4ade80">+17%</text>
+  <text x="588.2" y="572" text-anchor="middle" class="axis" font-weight="600">q4_0</text>
+  <text x="588.2" y="587" text-anchor="middle" class="axis">32K</text>
+  <text x="588.2" y="602" text-anchor="middle" class="sub">29k tok</text>
+  <rect x="651.0" y="295.9" width="28.0" height="256.1" rx="3" fill="#475569"/>
+  <rect x="683.0" y="176.4" width="28.0" height="375.6" rx="3" fill="#3b82f6"/>
+  <text x="665.0" y="290.9" text-anchor="middle" class="val" fill="#94a3b8">1410</text>
+  <text x="697.0" y="171.4" text-anchor="middle" class="val" fill="#f8fafc">2068</text>
+  <text x="697.0" y="157.4" text-anchor="middle" class="gain" fill="#4ade80">+47%</text>
+  <text x="681.0" y="572" text-anchor="middle" class="axis" font-weight="600">fp16</text>
+  <text x="681.0" y="587" text-anchor="middle" class="axis">64K</text>
+  <text x="681.0" y="602" text-anchor="middle" class="sub">59k tok</text>
+  <rect x="743.8" y="227.2" width="28.0" height="324.8" rx="3" fill="#475569"/>
+  <rect x="775.8" y="173.3" width="28.0" height="378.7" rx="3" fill="#8b5cf6"/>
+  <text x="757.8" y="222.2" text-anchor="middle" class="val" fill="#94a3b8">1788</text>
+  <text x="789.8" y="168.3" text-anchor="middle" class="val" fill="#f8fafc">2085</text>
+  <text x="789.8" y="154.3" text-anchor="middle" class="gain" fill="#4ade80">+17%</text>
+  <text x="773.8" y="572" text-anchor="middle" class="axis" font-weight="600">q8_0</text>
+  <text x="773.8" y="587" text-anchor="middle" class="axis">64K</text>
+  <text x="773.8" y="602" text-anchor="middle" class="sub">59k tok</text>
+  <rect x="836.5" y="245.9" width="28.0" height="306.1" rx="3" fill="#475569"/>
+  <rect x="868.5" y="252.4" width="28.0" height="299.6" rx="3" fill="#f59e0b"/>
+  <text x="850.5" y="240.9" text-anchor="middle" class="val" fill="#94a3b8">1685</text>
+  <text x="882.5" y="247.4" text-anchor="middle" class="val" fill="#f8fafc">1649</text>
+  <text x="882.5" y="233.4" text-anchor="middle" class="gain" fill="#fbbf24">-2%</text>
+  <text x="866.5" y="572" text-anchor="middle" class="axis" font-weight="600">q4_0</text>
+  <text x="866.5" y="587" text-anchor="middle" class="axis">64K</text>
+  <text x="866.5" y="602" text-anchor="middle" class="sub">59k tok</text>
+  <rect x="929.3" y="295.0" width="28.0" height="257.0" rx="3" fill="#475569"/>
+  <rect x="961.3" y="170.4" width="28.0" height="381.6" rx="3" fill="#3b82f6"/>
+  <text x="943.3" y="290.0" text-anchor="middle" class="val" fill="#94a3b8">1415</text>
+  <text x="975.3" y="165.4" text-anchor="middle" class="val" fill="#f8fafc">2101</text>
+  <text x="975.3" y="151.4" text-anchor="middle" class="gain" fill="#4ade80">+49%</text>
+  <text x="959.3" y="572" text-anchor="middle" class="axis" font-weight="600">fp16</text>
+  <text x="959.3" y="587" text-anchor="middle" class="axis">128K</text>
+  <text x="959.3" y="602" text-anchor="middle" class="sub">60k tok</text>
+  <rect x="1022.1" y="216.7" width="28.0" height="335.3" rx="3" fill="#475569"/>
+  <rect x="1054.1" y="189.3" width="28.0" height="362.7" rx="3" fill="#8b5cf6"/>
+  <text x="1036.1" y="211.7" text-anchor="middle" class="val" fill="#94a3b8">1846</text>
+  <text x="1068.1" y="184.3" text-anchor="middle" class="val" fill="#f8fafc">1996</text>
+  <text x="1068.1" y="170.3" text-anchor="middle" class="gain" fill="#4ade80">+8%</text>
+  <text x="1052.1" y="572" text-anchor="middle" class="axis" font-weight="600">q8_0</text>
+  <text x="1052.1" y="587" text-anchor="middle" class="axis">128K</text>
+  <text x="1052.1" y="602" text-anchor="middle" class="sub">60k tok</text>
+  <rect x="1114.8" y="260.4" width="28.0" height="291.6" rx="3" fill="#475569"/>
+  <rect x="1146.8" y="170.4" width="28.0" height="381.6" rx="3" fill="#f59e0b"/>
+  <text x="1128.8" y="255.4" text-anchor="middle" class="val" fill="#94a3b8">1605</text>
+  <text x="1160.8" y="165.4" text-anchor="middle" class="val" fill="#f8fafc">2101</text>
+  <text x="1160.8" y="151.4" text-anchor="middle" class="gain" fill="#4ade80">+31%</text>
+  <text x="1144.8" y="572" text-anchor="middle" class="axis" font-weight="600">q4_0</text>
+  <text x="1144.8" y="587" text-anchor="middle" class="axis">128K</text>
+  <text x="1144.8" y="602" text-anchor="middle" class="sub">60k tok</text>
+  <rect x="1207.6" y="210.8" width="28.0" height="341.2" rx="3" fill="#475569"/>
+  <rect x="1239.6" y="183.3" width="28.0" height="368.7" rx="3" fill="#10b981"/>
+  <text x="1221.6" y="205.8" text-anchor="middle" class="val" fill="#94a3b8">1878</text>
+  <text x="1253.6" y="178.3" text-anchor="middle" class="val" fill="#f8fafc">2029</text>
+  <text x="1253.6" y="164.3" text-anchor="middle" class="gain" fill="#4ade80">+8%</text>
+  <text x="1237.6" y="572" text-anchor="middle" class="axis" font-weight="600">Vision</text>
+  <text x="1237.6" y="587" text-anchor="middle" class="axis">q8 32K</text>
+  <text x="1237.6" y="602" text-anchor="middle" class="sub">29k tok</text>
+  <text x="78" y="658" class="meta">All 13 cells run interleaved Baseline vs v0.1.01 back-to-back with cold unique prompts (zero KV prefix reuse). v0.1.01 hits 1,649–2,111 tok/s E2E across all 12 KV×Context cells + Vision.</text>
+</svg>

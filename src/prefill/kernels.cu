@@ -3106,6 +3106,24 @@ void gather_rows16(const uint16_t* x16, const int32_t* src, uint16_t* dst16, int
     check("gather_rows16");
 }
 namespace {
+__global__ void moe_init_bo_shared_vec_kernel(const float4* __restrict__ shared4, const float* __restrict__ sg,
+                                              float4* __restrict__ bo4, int64_t T) {
+    constexpr int N4 = N / 4;
+    const int64_t idx = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t total = T * N4;
+    if (idx >= total) return;
+    const int64_t t = idx / N4;
+    const float s = sigm(sg[t]);
+    const float4 v = shared4[idx];
+    bo4[idx] = make_float4(v.x * s, v.y * s, v.z * s, v.w * s);
+}
+__global__ void moe_init_bo_shared_kernel(const float* __restrict__ shared, const float* __restrict__ sg,
+                                          float* __restrict__ bo, int64_t T) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * N) return;
+    const int64_t t = i / N;
+    bo[i] = shared[i] * sigm(sg[t]);
+}
 __global__ void moe_combine_peer_kernel(const float* __restrict__ Dm, const int32_t* __restrict__ slot,
                                         const float* __restrict__ w, const float* __restrict__ shared,
                                         const float* __restrict__ sg, const float* __restrict__ peer, int64_t rows_local,
@@ -3208,6 +3226,16 @@ void peer_scatter_add(float* sum, const float* rows, const float* wk, const int3
     if (n <= 0) return;
     peer_scatter_add_kernel<<<blocks_for(n * N), 256, 0, (cudaStream_t) stream>>>(sum, rows, wk, pair, n);
     check("peer_scatter_add");
+}
+void moe_init_bo_shared(const float* shared, const float* sg, float* bo, int64_t T, void* stream) {
+    if (T <= 0) return;
+    if (((reinterpret_cast<uintptr_t>(shared) | reinterpret_cast<uintptr_t>(bo)) & 15) == 0) {
+        moe_init_bo_shared_vec_kernel<<<blocks_for(T * (N / 4)), 256, 0, (cudaStream_t) stream>>>(
+            reinterpret_cast<const float4*>(shared), sg, reinterpret_cast<float4*>(bo), T);
+    } else {
+        moe_init_bo_shared_kernel<<<blocks_for(T * N), 256, 0, (cudaStream_t) stream>>>(shared, sg, bo, T);
+    }
+    check("moe_init_bo_shared");
 }
 void moe_combine(const float* Dm, const int32_t* slot, const float* w, const float* shared, const float* sg, float* bo,
                  int64_t T, void* stream, const float* row_sd) {

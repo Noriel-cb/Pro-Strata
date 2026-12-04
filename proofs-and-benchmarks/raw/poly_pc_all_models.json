@@ -1,0 +1,3108 @@
+{
+  "metadata": {
+    "timestamp": "2026-12-03T23:44:07.291Z",
+    "engine": "strata-poly via unbiased-strata",
+    "hardware": {
+      "gpu": "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+      "gpu_driver": "616.56",
+      "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+      "ram": "31 GB DDR5",
+      "storage": "Samsung 990 PRO NVMe SSD"
+    },
+    "os": "Windows 11 x64 (Microsoft Windows [Version 10.0.26300.10075])"
+  },
+  "survey_cells": [
+    {
+      "id": "qwen36_20GB_fp16_32k",
+      "tier": "20GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "fp16",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "fp16",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1990,
+          "gpu_util_pct": 23,
+          "clk_gr_mhz": 285,
+          "clk_mem_mhz": 810,
+          "temp_c": 48,
+          "pwr_w": 34.66
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 21.82,
+        "vram_load_mib": 17078,
+        "peak_vram_mib": 17119,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4965,
+            "prompt_ms": 1547.9,
+            "pp_tps": 3207.7,
+            "predicted_n": 32,
+            "tg_tps": 169.6,
+            "wall_s": 1.75,
+            "gpu": {
+              "avg_clk_mhz": 1790,
+              "max_temp_c": 61,
+              "avg_pwr_w": 166.1,
+              "max_vram_mib": 17108
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 28321,
+            "prompt_ms": 9485.8,
+            "pp_tps": 2985.6,
+            "predicted_n": 32,
+            "tg_tps": 169,
+            "wall_s": 9.72,
+            "gpu": {
+              "avg_clk_mhz": 1818.8,
+              "max_temp_c": 63,
+              "avg_pwr_w": 256.9,
+              "max_vram_mib": 17119
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_20GB_q8_0_32k",
+      "tier": "20GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1781,
+          "gpu_util_pct": 10,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 57,
+          "pwr_w": 120.62
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 6.13,
+        "vram_load_mib": 16434,
+        "peak_vram_mib": 16563,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4965,
+            "prompt_ms": 1337.5,
+            "pp_tps": 3712.2,
+            "predicted_n": 32,
+            "tg_tps": 178.4,
+            "wall_s": 1.53,
+            "gpu": {
+              "avg_clk_mhz": 1780,
+              "max_temp_c": 61,
+              "avg_pwr_w": 189.4,
+              "max_vram_mib": 16498
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 28321,
+            "prompt_ms": 7840.8,
+            "pp_tps": 3612,
+            "predicted_n": 32,
+            "tg_tps": 192,
+            "wall_s": 8.06,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 65,
+              "avg_pwr_w": 254.9,
+              "max_vram_mib": 16563
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_20GB_q4_0_32k",
+      "tier": "20GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q4_0",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q4_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1748,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 59,
+          "pwr_w": 107.36
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 6.12,
+        "vram_load_mib": 16226,
+        "peak_vram_mib": 16391,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4965,
+            "prompt_ms": 1314.3,
+            "pp_tps": 3777.7,
+            "predicted_n": 32,
+            "tg_tps": 172.2,
+            "wall_s": 1.51,
+            "gpu": {
+              "avg_clk_mhz": 1780,
+              "max_temp_c": 64,
+              "avg_pwr_w": 173.7,
+              "max_vram_mib": 16355
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 28321,
+            "prompt_ms": 7969.8,
+            "pp_tps": 3553.6,
+            "predicted_n": 32,
+            "tg_tps": 113.4,
+            "wall_s": 8.29,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 66,
+              "avg_pwr_w": 255.9,
+              "max_vram_mib": 16391
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_20GB_q8_0_16k",
+      "tier": "20GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "ctx": 16384,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1814,
+          "gpu_util_pct": 15,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 60,
+          "pwr_w": 110.82
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 6.68,
+        "vram_load_mib": 16600,
+        "peak_vram_mib": 16600,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4964,
+            "prompt_ms": 1310.9,
+            "pp_tps": 3786.8,
+            "predicted_n": 32,
+            "tg_tps": 162.6,
+            "wall_s": 1.51,
+            "gpu": {
+              "avg_clk_mhz": 1780,
+              "max_temp_c": 65,
+              "avg_pwr_w": 180.5,
+              "max_vram_mib": 16473
+            },
+            "err": null
+          },
+          {
+            "name": "full_14k",
+            "prompt_n": 14636,
+            "prompt_ms": 4071.7,
+            "pp_tps": 3594.5,
+            "predicted_n": 32,
+            "tg_tps": 161.2,
+            "wall_s": 4.29,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 67,
+              "avg_pwr_w": 248.2,
+              "max_vram_mib": 16544
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_20GB_q8_0_64k",
+      "tier": "20GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "ctx": 65536,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q8_0",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1677,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 61,
+          "pwr_w": 108.33
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 6.7,
+        "vram_load_mib": 16803,
+        "peak_vram_mib": 16875,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4963,
+            "prompt_ms": 1313.3,
+            "pp_tps": 3779.1,
+            "predicted_n": 32,
+            "tg_tps": 184.2,
+            "wall_s": 1.49,
+            "gpu": {
+              "avg_clk_mhz": 1780,
+              "max_temp_c": 66,
+              "avg_pwr_w": 186.3,
+              "max_vram_mib": 16875
+            },
+            "err": null
+          },
+          {
+            "name": "long_48k",
+            "prompt_n": 49414,
+            "prompt_ms": 15576.5,
+            "pp_tps": 3172.3,
+            "predicted_n": 32,
+            "tg_tps": 197.3,
+            "wall_s": 15.8,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 72,
+              "avg_pwr_w": 279.1,
+              "max_vram_mib": 16814
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_20GB_q8_0_128k",
+      "tier": "20GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q8_0",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1805,
+          "gpu_util_pct": 13,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 151.47
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 7.17,
+        "vram_load_mib": 17500,
+        "peak_vram_mib": 18028,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4964,
+            "prompt_ms": 1460.8,
+            "pp_tps": 3398.1,
+            "predicted_n": 32,
+            "tg_tps": 179.9,
+            "wall_s": 1.65,
+            "gpu": {
+              "avg_clk_mhz": 1710,
+              "max_temp_c": 68,
+              "avg_pwr_w": 167.6,
+              "max_vram_mib": 17528
+            },
+            "err": null
+          },
+          {
+            "name": "long_58k",
+            "prompt_n": 59700,
+            "prompt_ms": 19608.2,
+            "pp_tps": 3044.6,
+            "predicted_n": 28,
+            "tg_tps": 170.9,
+            "wall_s": 19.89,
+            "gpu": {
+              "avg_clk_mhz": 1807.5,
+              "max_temp_c": 73,
+              "avg_pwr_w": 280.5,
+              "max_vram_mib": 18028
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_20GB_fp16_128k",
+      "tier": "20GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "fp16",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "fp16",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1882,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 66,
+          "pwr_w": 120.21
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 6.11,
+        "vram_load_mib": 18729,
+        "peak_vram_mib": 18822,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "prompt_n": 28319,
+            "prompt_ms": 7325.1,
+            "pp_tps": 3866,
+            "predicted_n": 32,
+            "tg_tps": 182.6,
+            "wall_s": 7.53,
+            "gpu": {
+              "avg_clk_mhz": 1797,
+              "max_temp_c": 73,
+              "avg_pwr_w": 276.6,
+              "max_vram_mib": 18822
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_16GB_q8_0_32k",
+      "tier": "16GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 5120,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 5120,
+        "idle_before": {
+          "vram_mib": 1711,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 115.44
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 6.11,
+        "vram_load_mib": 16017,
+        "peak_vram_mib": 16273,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4966,
+            "prompt_ms": 1272.8,
+            "pp_tps": 3901.6,
+            "predicted_n": 32,
+            "tg_tps": 144.5,
+            "wall_s": 1.5,
+            "gpu": {
+              "avg_clk_mhz": 1780,
+              "max_temp_c": 70,
+              "avg_pwr_w": 195.9,
+              "max_vram_mib": 16273
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 28319,
+            "prompt_ms": 7407.8,
+            "pp_tps": 3822.8,
+            "predicted_n": 32,
+            "tg_tps": 160.2,
+            "wall_s": 7.64,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 72,
+              "avg_pwr_w": 272.7,
+              "max_vram_mib": 16211
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_12GB_q8_0_32k",
+      "tier": "12GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 8896,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 8896,
+        "idle_before": {
+          "vram_mib": 1857,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 119.96
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.1,
+        "vram_load_mib": 12501,
+        "peak_vram_mib": 12961,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4966,
+            "prompt_ms": 2356.6,
+            "pp_tps": 2107.3,
+            "predicted_n": 32,
+            "tg_tps": 78.2,
+            "wall_s": 2.76,
+            "gpu": {
+              "avg_clk_mhz": 1794,
+              "max_temp_c": 69,
+              "avg_pwr_w": 177.5,
+              "max_vram_mib": 12609
+            },
+            "err": null
+          },
+          {
+            "name": "long_15k",
+            "prompt_n": 14945,
+            "prompt_ms": 7050.6,
+            "pp_tps": 2119.7,
+            "predicted_n": 32,
+            "tg_tps": 119.4,
+            "wall_s": 7.34,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 70,
+              "avg_pwr_w": 197.7,
+              "max_vram_mib": 12961
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_8GB_q8_0_16k",
+      "tier": "8GB",
+      "model_key": "qwen36",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "kv": "q8_0",
+      "ctx": 16384,
+      "reserve_mib": 12588,
+      "run": {
+        "label": "BASE",
+        "model_key": "qwen36",
+        "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+        "arch": "qwen35moe",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 12588,
+        "idle_before": {
+          "vram_mib": 2069,
+          "gpu_util_pct": 16,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 64,
+          "pwr_w": 120.79
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 3.11,
+        "vram_load_mib": 9105,
+        "peak_vram_mib": 9633,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 4966,
+            "prompt_ms": 2244.7,
+            "pp_tps": 2212.3,
+            "predicted_n": 32,
+            "tg_tps": 91.4,
+            "wall_s": 2.6,
+            "gpu": {
+              "avg_clk_mhz": 1794,
+              "max_temp_c": 68,
+              "avg_pwr_w": 171.3,
+              "max_vram_mib": 9478
+            },
+            "err": null
+          },
+          {
+            "name": "long_14k",
+            "prompt_n": 14636,
+            "prompt_ms": 5714.4,
+            "pp_tps": 2561.2,
+            "predicted_n": 32,
+            "tg_tps": 103.6,
+            "wall_s": 6.04,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 69,
+              "avg_pwr_w": 220.3,
+              "max_vram_mib": 9633
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_20GB_fp16_32k",
+      "tier": "20GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "fp16",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "fp16",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1646,
+          "gpu_util_pct": 19,
+          "clk_gr_mhz": 210,
+          "clk_mem_mhz": 405,
+          "temp_c": 48,
+          "pwr_w": 32.5
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 14.82,
+        "vram_load_mib": 17480,
+        "peak_vram_mib": 17660,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5206,
+            "prompt_ms": 1418.9,
+            "pp_tps": 3669.1,
+            "predicted_n": 35,
+            "tg_tps": 142,
+            "wall_s": 1.67,
+            "gpu": {
+              "avg_clk_mhz": 1785,
+              "max_temp_c": 60,
+              "avg_pwr_w": 147.6,
+              "max_vram_mib": 17510
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 29697,
+            "prompt_ms": 10431.4,
+            "pp_tps": 2846.9,
+            "predicted_n": 44,
+            "tg_tps": 122.2,
+            "wall_s": 10.85,
+            "gpu": {
+              "avg_clk_mhz": 1817,
+              "max_temp_c": 63,
+              "avg_pwr_w": 236.1,
+              "max_vram_mib": 17660
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_20GB_int8_32k",
+      "tier": "20GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "int8",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "int8",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1646,
+          "gpu_util_pct": 18,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 58,
+          "pwr_w": 123.39
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 8.17,
+        "vram_load_mib": 16992,
+        "peak_vram_mib": 17116,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5206,
+            "prompt_ms": 1521,
+            "pp_tps": 3422.8,
+            "predicted_n": 35,
+            "tg_tps": 121.1,
+            "wall_s": 1.82,
+            "gpu": {
+              "avg_clk_mhz": 1415,
+              "max_temp_c": 64,
+              "avg_pwr_w": 148.3,
+              "max_vram_mib": 17012
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 29697,
+            "prompt_ms": 9640.1,
+            "pp_tps": 3080.6,
+            "predicted_n": 48,
+            "tg_tps": 142.9,
+            "wall_s": 10.02,
+            "gpu": {
+              "avg_clk_mhz": 1816.5,
+              "max_temp_c": 65,
+              "avg_pwr_w": 248.9,
+              "max_vram_mib": 17116
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_20GB_int8_16k",
+      "tier": "20GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "int8",
+      "ctx": 16384,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "int8",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1706,
+          "gpu_util_pct": 4,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 61,
+          "pwr_w": 150.51
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 7.67,
+        "vram_load_mib": 16835,
+        "peak_vram_mib": 16922,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5205,
+            "prompt_ms": 1457,
+            "pp_tps": 3572.3,
+            "predicted_n": 35,
+            "tg_tps": 132.8,
+            "wall_s": 1.73,
+            "gpu": {
+              "avg_clk_mhz": 1390,
+              "max_temp_c": 64,
+              "avg_pwr_w": 158.7,
+              "max_vram_mib": 16865
+            },
+            "err": null
+          },
+          {
+            "name": "full_14k",
+            "prompt_n": 15347,
+            "prompt_ms": 4081.8,
+            "pp_tps": 3759.9,
+            "predicted_n": 35,
+            "tg_tps": 156.4,
+            "wall_s": 4.33,
+            "gpu": {
+              "avg_clk_mhz": 1816.7,
+              "max_temp_c": 66,
+              "avg_pwr_w": 250.9,
+              "max_vram_mib": 16922
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_20GB_int8_64k",
+      "tier": "20GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "int8",
+      "ctx": 65536,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "int8",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1633,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1830,
+          "clk_mem_mhz": 9618,
+          "temp_c": 61,
+          "pwr_w": 123.53
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 8.16,
+        "vram_load_mib": 17310,
+        "peak_vram_mib": 17456,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5204,
+            "prompt_ms": 1570.7,
+            "pp_tps": 3313.1,
+            "predicted_n": 35,
+            "tg_tps": 141.7,
+            "wall_s": 1.82,
+            "gpu": {
+              "avg_clk_mhz": 1395,
+              "max_temp_c": 65,
+              "avg_pwr_w": 128.8,
+              "max_vram_mib": 17340
+            },
+            "err": null
+          },
+          {
+            "name": "long_48k",
+            "prompt_n": 51815,
+            "prompt_ms": 19015.5,
+            "pp_tps": 2724.9,
+            "predicted_n": 35,
+            "tg_tps": 106.3,
+            "wall_s": 19.43,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 69,
+              "avg_pwr_w": 253,
+              "max_vram_mib": 17456
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_20GB_int8_128k",
+      "tier": "20GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "int8",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "int8",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1624,
+          "gpu_util_pct": 12,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 63,
+          "pwr_w": 113.7
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 8.13,
+        "vram_load_mib": 18053,
+        "peak_vram_mib": 18270,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5205,
+            "prompt_ms": 1805.5,
+            "pp_tps": 2882.9,
+            "predicted_n": 40,
+            "tg_tps": 121.5,
+            "wall_s": 2.14,
+            "gpu": {
+              "avg_clk_mhz": 1695,
+              "max_temp_c": 68,
+              "avg_pwr_w": 173.3,
+              "max_vram_mib": 18077
+            },
+            "err": null
+          },
+          {
+            "name": "long_58k",
+            "prompt_n": 62601,
+            "prompt_ms": 28059.2,
+            "pp_tps": 2231,
+            "predicted_n": 40,
+            "tg_tps": 151.8,
+            "wall_s": 28.4,
+            "gpu": {
+              "avg_clk_mhz": 1809.6,
+              "max_temp_c": 73,
+              "avg_pwr_w": 266.3,
+              "max_vram_mib": 18270
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_20GB_fp16_128k",
+      "tier": "20GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "fp16",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "fp16",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1638,
+          "gpu_util_pct": 13,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 66,
+          "pwr_w": 116.39
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 7.67,
+        "vram_load_mib": 16939,
+        "peak_vram_mib": 17737,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "prompt_n": 29695,
+            "prompt_ms": 11206.7,
+            "pp_tps": 2649.8,
+            "predicted_n": 35,
+            "tg_tps": 131,
+            "wall_s": 11.51,
+            "gpu": {
+              "avg_clk_mhz": 1765.4,
+              "max_temp_c": 70,
+              "avg_pwr_w": 222,
+              "max_vram_mib": 17737
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_16GB_int8_32k",
+      "tier": "16GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "int8",
+      "ctx": 32768,
+      "reserve_mib": 5120,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "int8",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 5120,
+        "idle_before": {
+          "vram_mib": 1634,
+          "gpu_util_pct": 6,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 117.52
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 7.18,
+        "vram_load_mib": 15999,
+        "peak_vram_mib": 16233,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5207,
+            "prompt_ms": 1815.3,
+            "pp_tps": 2868.3,
+            "predicted_n": 39,
+            "tg_tps": 104.6,
+            "wall_s": 2.19,
+            "gpu": {
+              "avg_clk_mhz": 1575,
+              "max_temp_c": 68,
+              "avg_pwr_w": 163.5,
+              "max_vram_mib": 16053
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 29695,
+            "prompt_ms": 11436.2,
+            "pp_tps": 2596.6,
+            "predicted_n": 35,
+            "tg_tps": 95.3,
+            "wall_s": 11.84,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 70,
+              "avg_pwr_w": 231.4,
+              "max_vram_mib": 16233
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_12GB_int8_32k",
+      "tier": "12GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "int8",
+      "ctx": 32768,
+      "reserve_mib": 8896,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "int8",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 8896,
+        "idle_before": {
+          "vram_mib": 1725,
+          "gpu_util_pct": 16,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 132.61
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.69,
+        "vram_load_mib": 12233,
+        "peak_vram_mib": 12751,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5207,
+            "prompt_ms": 2522.3,
+            "pp_tps": 2064.4,
+            "predicted_n": 40,
+            "tg_tps": 81,
+            "wall_s": 3.02,
+            "gpu": {
+              "avg_clk_mhz": 1797.5,
+              "max_temp_c": 68,
+              "avg_pwr_w": 175.9,
+              "max_vram_mib": 12467
+            },
+            "err": null
+          },
+          {
+            "name": "long_15k",
+            "prompt_n": 15671,
+            "prompt_ms": 8325.2,
+            "pp_tps": 1882.4,
+            "predicted_n": 32,
+            "tg_tps": 121.5,
+            "wall_s": 8.61,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 69,
+              "avg_pwr_w": 189.6,
+              "max_vram_mib": 12751
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_8GB_int8_16k",
+      "tier": "8GB",
+      "model_key": "gemma4",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "kv": "int8",
+      "ctx": 16384,
+      "reserve_mib": 12588,
+      "run": {
+        "label": "BASE",
+        "model_key": "gemma4",
+        "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+        "arch": "gemma4",
+        "kv": "int8",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 12588,
+        "idle_before": {
+          "vram_mib": 1760,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 63,
+          "pwr_w": 112.48
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 3.61,
+        "vram_load_mib": 8627,
+        "peak_vram_mib": 8993,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5207,
+            "prompt_ms": 2022.6,
+            "pp_tps": 2574.4,
+            "predicted_n": 40,
+            "tg_tps": 89.1,
+            "wall_s": 2.47,
+            "gpu": {
+              "avg_clk_mhz": 1794,
+              "max_temp_c": 67,
+              "avg_pwr_w": 178.2,
+              "max_vram_mib": 8929
+            },
+            "err": null
+          },
+          {
+            "name": "long_14k",
+            "prompt_n": 15347,
+            "prompt_ms": 5068.6,
+            "pp_tps": 3027.8,
+            "predicted_n": 48,
+            "tg_tps": 89.5,
+            "wall_s": 5.62,
+            "gpu": {
+              "avg_clk_mhz": 1816.4,
+              "max_temp_c": 69,
+              "avg_pwr_w": 229.8,
+              "max_vram_mib": 8993
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_20GB_fp16_32k",
+      "tier": "20GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "fp16",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "fp16",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 2053,
+          "gpu_util_pct": 5,
+          "clk_gr_mhz": 315,
+          "clk_mem_mhz": 810,
+          "temp_c": 57,
+          "pwr_w": 57.96
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 17.82,
+        "vram_load_mib": 20033,
+        "peak_vram_mib": 20082,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 4423.1,
+            "pp_tps": 1276.2,
+            "predicted_n": 48,
+            "tg_tps": 47.9,
+            "wall_s": 5.43,
+            "gpu": {
+              "avg_clk_mhz": 1730.5,
+              "max_temp_c": 66,
+              "avg_pwr_w": 202.6,
+              "max_vram_mib": 20001
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 25082.1,
+            "pp_tps": 1283.9,
+            "predicted_n": 48,
+            "tg_tps": 49.8,
+            "wall_s": 26.18,
+            "gpu": {
+              "avg_clk_mhz": 1815.9,
+              "max_temp_c": 71,
+              "avg_pwr_w": 243.7,
+              "max_vram_mib": 19386
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_20GB_q8_0_32k",
+      "tier": "20GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1408,
+          "gpu_util_pct": 11,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 143.58
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 14.24,
+        "vram_load_mib": 19598,
+        "peak_vram_mib": 20010,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 39540.4,
+            "pp_tps": 142.8,
+            "predicted_n": 48,
+            "tg_tps": 7.6,
+            "wall_s": 45.77,
+            "gpu": {
+              "avg_clk_mhz": 1801.3,
+              "max_temp_c": 65,
+              "avg_pwr_w": 136.1,
+              "max_vram_mib": 20010
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 22343.5,
+            "pp_tps": 1441.3,
+            "predicted_n": 48,
+            "tg_tps": 54.3,
+            "wall_s": 23.34,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 72,
+              "avg_pwr_w": 238.3,
+              "max_vram_mib": 19908
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_20GB_q4_0_32k",
+      "tier": "20GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q4_0",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q4_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1367,
+          "gpu_util_pct": 0,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 64,
+          "pwr_w": 120.88
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 13.71,
+        "vram_load_mib": 19777,
+        "peak_vram_mib": 20029,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 20697.3,
+            "pp_tps": 272.7,
+            "predicted_n": 48,
+            "tg_tps": 19,
+            "wall_s": 23.19,
+            "gpu": {
+              "avg_clk_mhz": 1749.5,
+              "max_temp_c": 65,
+              "avg_pwr_w": 136.5,
+              "max_vram_mib": 20029
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 21311.1,
+            "pp_tps": 1511.1,
+            "predicted_n": 48,
+            "tg_tps": 47.5,
+            "wall_s": 22.46,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 71,
+              "avg_pwr_w": 247.9,
+              "max_vram_mib": 19264
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_20GB_q8_0_16k",
+      "tier": "20GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q8_0",
+      "ctx": 16384,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1385,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 142.14
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 13.19,
+        "vram_load_mib": 19596,
+        "peak_vram_mib": 19896,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 3728.8,
+            "pp_tps": 1513.9,
+            "predicted_n": 48,
+            "tg_tps": 55,
+            "wall_s": 4.61,
+            "gpu": {
+              "avg_clk_mhz": 1636.7,
+              "max_temp_c": 67,
+              "avg_pwr_w": 190.7,
+              "max_vram_mib": 19896
+            },
+            "err": null
+          },
+          {
+            "name": "full_14k",
+            "prompt_n": null,
+            "prompt_ms": null,
+            "pp_tps": null,
+            "predicted_n": null,
+            "tg_tps": null,
+            "wall_s": 0.07,
+            "gpu": {
+              "avg_clk_mhz": null,
+              "max_temp_c": null,
+              "avg_pwr_w": null,
+              "max_vram_mib": null
+            },
+            "err": "the request exceeds the available context size: 16643 prompt tokens, context 16384 (8 kept back)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_20GB_q8_0_64k",
+      "tier": "20GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q8_0",
+      "ctx": 65536,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1200,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 61,
+          "pwr_w": 109.35
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 13.19,
+        "vram_load_mib": 20031,
+        "peak_vram_mib": 20120,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 27745,
+            "pp_tps": 203.5,
+            "predicted_n": 48,
+            "tg_tps": 33.6,
+            "wall_s": 29.18,
+            "gpu": {
+              "avg_clk_mhz": 1820.5,
+              "max_temp_c": 65,
+              "avg_pwr_w": 152.5,
+              "max_vram_mib": 20067
+            },
+            "err": null
+          },
+          {
+            "name": "long_48k",
+            "prompt_n": 56189,
+            "prompt_ms": 46729.8,
+            "pp_tps": 1202.4,
+            "predicted_n": 48,
+            "tg_tps": 25.5,
+            "wall_s": 48.79,
+            "gpu": {
+              "avg_clk_mhz": 1809.1,
+              "max_temp_c": 70,
+              "avg_pwr_w": 224.6,
+              "max_vram_mib": 20120
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_20GB_q8_0_128k",
+      "tier": "20GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q8_0",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 2181,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 119.04
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 13.21,
+        "vram_load_mib": 19751,
+        "peak_vram_mib": 20088,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 3665.7,
+            "pp_tps": 1539.9,
+            "predicted_n": 48,
+            "tg_tps": 48.8,
+            "wall_s": 4.66,
+            "gpu": {
+              "avg_clk_mhz": 1485,
+              "max_temp_c": 68,
+              "avg_pwr_w": 181.7,
+              "max_vram_mib": 20063
+            },
+            "err": null
+          },
+          {
+            "name": "long_58k",
+            "prompt_n": 67889,
+            "prompt_ms": 63510.3,
+            "pp_tps": 1068.9,
+            "predicted_n": 48,
+            "tg_tps": 31.7,
+            "wall_s": 65.29,
+            "gpu": {
+              "avg_clk_mhz": 1803.2,
+              "max_temp_c": 71,
+              "avg_pwr_w": 222.1,
+              "max_vram_mib": 20088
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_20GB_fp16_128k",
+      "tier": "20GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "fp16",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "fp16",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1414,
+          "gpu_util_pct": 13,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 134.06
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 18.26,
+        "vram_load_mib": 19499,
+        "peak_vram_mib": 20067,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 29312.5,
+            "pp_tps": 1098.6,
+            "predicted_n": 48,
+            "tg_tps": 36.8,
+            "wall_s": 30.73,
+            "gpu": {
+              "avg_clk_mhz": 1794.3,
+              "max_temp_c": 69,
+              "avg_pwr_w": 207.5,
+              "max_vram_mib": 20067
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_16GB_q8_0_32k",
+      "tier": "16GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 5120,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 5120,
+        "idle_before": {
+          "vram_mib": 1350,
+          "gpu_util_pct": 12,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 64,
+          "pwr_w": 119.45
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 9.14,
+        "vram_load_mib": 15650,
+        "peak_vram_mib": 16479,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 5313.8,
+            "pp_tps": 1062.3,
+            "predicted_n": 48,
+            "tg_tps": 40.3,
+            "wall_s": 6.51,
+            "gpu": {
+              "avg_clk_mhz": 1666.2,
+              "max_temp_c": 67,
+              "avg_pwr_w": 170.8,
+              "max_vram_mib": 16478
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 29758.7,
+            "pp_tps": 1082.2,
+            "predicted_n": 48,
+            "tg_tps": 41.3,
+            "wall_s": 31.04,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 69,
+              "avg_pwr_w": 207.1,
+              "max_vram_mib": 16479
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_12GB_q8_0_32k",
+      "tier": "12GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 8896,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 8896,
+        "idle_before": {
+          "vram_mib": 1634,
+          "gpu_util_pct": 9,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 64,
+          "pwr_w": 132.53
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 6.16,
+        "vram_load_mib": 12184,
+        "peak_vram_mib": 13510,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 6778.5,
+            "pp_tps": 832.8,
+            "predicted_n": 48,
+            "tg_tps": 29.8,
+            "wall_s": 8.39,
+            "gpu": {
+              "avg_clk_mhz": 1808.4,
+              "max_temp_c": 67,
+              "avg_pwr_w": 172.5,
+              "max_vram_mib": 13071
+            },
+            "err": null
+          },
+          {
+            "name": "long_15k",
+            "prompt_n": 16994,
+            "prompt_ms": 20022.2,
+            "pp_tps": 848.8,
+            "predicted_n": 48,
+            "tg_tps": 47.8,
+            "wall_s": 21.09,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 68,
+              "avg_pwr_w": 186.7,
+              "max_vram_mib": 13510
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_8GB_q8_0_16k",
+      "tier": "8GB",
+      "model_key": "inkling",
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "kv": "q8_0",
+      "ctx": 16384,
+      "reserve_mib": 12588,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling",
+        "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 12588,
+        "idle_before": {
+          "vram_mib": 1819,
+          "gpu_util_pct": 16,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 64,
+          "pwr_w": 117.56
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.15,
+        "vram_load_mib": 8718,
+        "peak_vram_mib": 9646,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 9304.3,
+            "pp_tps": 606.7,
+            "predicted_n": 48,
+            "tg_tps": 23.9,
+            "wall_s": 11.3,
+            "gpu": {
+              "avg_clk_mhz": 1810.2,
+              "max_temp_c": 67,
+              "avg_pwr_w": 164.8,
+              "max_vram_mib": 9646
+            },
+            "err": null
+          },
+          {
+            "name": "long_14k",
+            "prompt_n": null,
+            "prompt_ms": null,
+            "pp_tps": null,
+            "predicted_n": null,
+            "tg_tps": null,
+            "wall_s": 0.08,
+            "gpu": {
+              "avg_clk_mhz": null,
+              "max_temp_c": null,
+              "avg_pwr_w": null,
+              "max_vram_mib": null
+            },
+            "err": "the request exceeds the available context size: 16643 prompt tokens, context 16384 (8 kept back)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_20GB_fp16_32k",
+      "tier": "20GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "fp16",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "fp16",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1676,
+          "gpu_util_pct": 10,
+          "clk_gr_mhz": 285,
+          "clk_mem_mhz": 810,
+          "temp_c": 56,
+          "pwr_w": 68.73
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 11.25,
+        "vram_load_mib": 15476,
+        "peak_vram_mib": 15646,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 3268.8,
+            "pp_tps": 1726.9,
+            "predicted_n": 48,
+            "tg_tps": 71,
+            "wall_s": 3.96,
+            "gpu": {
+              "avg_clk_mhz": 1633.1,
+              "max_temp_c": 64,
+              "avg_pwr_w": 193.8,
+              "max_vram_mib": 15646
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 17750.7,
+            "pp_tps": 1814.2,
+            "predicted_n": 48,
+            "tg_tps": 68.1,
+            "wall_s": 18.6,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 69,
+              "avg_pwr_w": 251.7,
+              "max_vram_mib": 15646
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_20GB_q8_0_32k",
+      "tier": "20GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1675,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 63,
+          "pwr_w": 111.78
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.65,
+        "vram_load_mib": 14796,
+        "peak_vram_mib": 15042,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 2905.6,
+            "pp_tps": 1942.8,
+            "predicted_n": 48,
+            "tg_tps": 49.1,
+            "wall_s": 3.91,
+            "gpu": {
+              "avg_clk_mhz": 1800,
+              "max_temp_c": 68,
+              "avg_pwr_w": 219.1,
+              "max_vram_mib": 15042
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 17389.2,
+            "pp_tps": 1852,
+            "predicted_n": 48,
+            "tg_tps": 58.1,
+            "wall_s": 18.35,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 71,
+              "avg_pwr_w": 255.8,
+              "max_vram_mib": 15042
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_20GB_q4_0_32k",
+      "tier": "20GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q4_0",
+      "ctx": 32768,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q4_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1708,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 65,
+          "pwr_w": 138.54
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.67,
+        "vram_load_mib": 14469,
+        "peak_vram_mib": 14844,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 2744.9,
+            "pp_tps": 2056.5,
+            "predicted_n": 48,
+            "tg_tps": 61.4,
+            "wall_s": 3.54,
+            "gpu": {
+              "avg_clk_mhz": 1800,
+              "max_temp_c": 70,
+              "avg_pwr_w": 230.5,
+              "max_vram_mib": 14649
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 17512.7,
+            "pp_tps": 1838.9,
+            "predicted_n": 48,
+            "tg_tps": 58,
+            "wall_s": 18.47,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 73,
+              "avg_pwr_w": 259,
+              "max_vram_mib": 14844
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_20GB_q8_0_16k",
+      "tier": "20GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q8_0",
+      "ctx": 16384,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1783,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 66,
+          "pwr_w": 115.54
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.64,
+        "vram_load_mib": 14467,
+        "peak_vram_mib": 14704,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 2741.3,
+            "pp_tps": 2059.2,
+            "predicted_n": 48,
+            "tg_tps": 66.7,
+            "wall_s": 3.51,
+            "gpu": {
+              "avg_clk_mhz": 1800,
+              "max_temp_c": 71,
+              "avg_pwr_w": 229.5,
+              "max_vram_mib": 14629
+            },
+            "err": null
+          },
+          {
+            "name": "full_14k",
+            "prompt_n": 14654,
+            "prompt_ms": 7529.8,
+            "pp_tps": 1946.1,
+            "predicted_n": 48,
+            "tg_tps": 70.9,
+            "wall_s": 8.25,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 72,
+              "avg_pwr_w": 255.8,
+              "max_vram_mib": 14704
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_20GB_q8_0_64k",
+      "tier": "20GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q8_0",
+      "ctx": 65536,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 65536,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1702,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 66,
+          "pwr_w": 134.16
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.65,
+        "vram_load_mib": 15525,
+        "peak_vram_mib": 15727,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 2770.5,
+            "pp_tps": 2037.6,
+            "predicted_n": 48,
+            "tg_tps": 74.7,
+            "wall_s": 3.48,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 71,
+              "avg_pwr_w": 232.7,
+              "max_vram_mib": 15667
+            },
+            "err": null
+          },
+          {
+            "name": "long_48k",
+            "prompt_n": 56189,
+            "prompt_ms": 33392.7,
+            "pp_tps": 1682.7,
+            "predicted_n": 48,
+            "tg_tps": 50.7,
+            "wall_s": 34.53,
+            "gpu": {
+              "avg_clk_mhz": 1807.1,
+              "max_temp_c": 74,
+              "avg_pwr_w": 261.4,
+              "max_vram_mib": 15727
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_20GB_q8_0_128k",
+      "tier": "20GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q8_0",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 1628,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 68,
+          "pwr_w": 149.26
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.68,
+        "vram_load_mib": 16843,
+        "peak_vram_mib": 17815,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 3138.6,
+            "pp_tps": 1798.6,
+            "predicted_n": 48,
+            "tg_tps": 58.6,
+            "wall_s": 3.96,
+            "gpu": {
+              "avg_clk_mhz": 1801.9,
+              "max_temp_c": 72,
+              "avg_pwr_w": 224,
+              "max_vram_mib": 17013
+            },
+            "err": null
+          },
+          {
+            "name": "long_58k",
+            "prompt_n": 67889,
+            "prompt_ms": 47901.9,
+            "pp_tps": 1417.3,
+            "predicted_n": 48,
+            "tg_tps": 41.3,
+            "wall_s": 49.3,
+            "gpu": {
+              "avg_clk_mhz": 1801.5,
+              "max_temp_c": 74,
+              "avg_pwr_w": 250.9,
+              "max_vram_mib": 17815
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_20GB_fp16_128k",
+      "tier": "20GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "fp16",
+      "ctx": 131072,
+      "reserve_mib": 0,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "fp16",
+        "ctx": 131072,
+        "bias": 1,
+        "reserve_mib": 0,
+        "idle_before": {
+          "vram_mib": 2096,
+          "gpu_util_pct": 8,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 68,
+          "pwr_w": 137.01
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.67,
+        "vram_load_mib": 19482,
+        "peak_vram_mib": 19668,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 19920.6,
+            "pp_tps": 1616.6,
+            "predicted_n": 48,
+            "tg_tps": 51.6,
+            "wall_s": 20.97,
+            "gpu": {
+              "avg_clk_mhz": 1804.8,
+              "max_temp_c": 74,
+              "avg_pwr_w": 246.5,
+              "max_vram_mib": 19668
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_16GB_q8_0_32k",
+      "tier": "16GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 5120,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 5120,
+        "idle_before": {
+          "vram_mib": 2081,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 68,
+          "pwr_w": 154.3
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.6,
+        "vram_load_mib": 15131,
+        "peak_vram_mib": 15397,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 2757.7,
+            "pp_tps": 2047,
+            "predicted_n": 48,
+            "tg_tps": 71.2,
+            "wall_s": 3.44,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 72,
+              "avg_pwr_w": 234,
+              "max_vram_mib": 15257
+            },
+            "err": null
+          },
+          {
+            "name": "long_28k",
+            "prompt_n": 32204,
+            "prompt_ms": 18140.4,
+            "pp_tps": 1775.3,
+            "predicted_n": 48,
+            "tg_tps": 44.2,
+            "wall_s": 19.35,
+            "gpu": {
+              "avg_clk_mhz": 1801.2,
+              "max_temp_c": 74,
+              "avg_pwr_w": 258.8,
+              "max_vram_mib": 15397
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_12GB_q8_0_32k",
+      "tier": "12GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "reserve_mib": 8896,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 32768,
+        "bias": 1,
+        "reserve_mib": 8896,
+        "idle_before": {
+          "vram_mib": 2190,
+          "gpu_util_pct": 5,
+          "clk_gr_mhz": 1800,
+          "clk_mem_mhz": 9618,
+          "temp_c": 68,
+          "pwr_w": 121.27
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 5.12,
+        "vram_load_mib": 12586,
+        "peak_vram_mib": 12997,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 3541.9,
+            "pp_tps": 1593.8,
+            "predicted_n": 48,
+            "tg_tps": 51.8,
+            "wall_s": 4.48,
+            "gpu": {
+              "avg_clk_mhz": 1803.3,
+              "max_temp_c": 72,
+              "avg_pwr_w": 205.5,
+              "max_vram_mib": 12969
+            },
+            "err": null
+          },
+          {
+            "name": "long_15k",
+            "prompt_n": 16994,
+            "prompt_ms": 10311.5,
+            "pp_tps": 1648.1,
+            "predicted_n": 48,
+            "tg_tps": 43.8,
+            "wall_s": 11.46,
+            "gpu": {
+              "avg_clk_mhz": 1803.4,
+              "max_temp_c": 73,
+              "avg_pwr_w": 234.2,
+              "max_vram_mib": 12997
+            },
+            "err": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "inkling_gsq_8GB_q8_0_16k",
+      "tier": "8GB",
+      "model_key": "inkling_gsq",
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "kv": "q8_0",
+      "ctx": 16384,
+      "reserve_mib": 12588,
+      "run": {
+        "label": "BASE",
+        "model_key": "inkling_gsq",
+        "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+        "arch": "inkling2",
+        "kv": "q8_0",
+        "ctx": 16384,
+        "bias": 1,
+        "reserve_mib": 12588,
+        "idle_before": {
+          "vram_mib": 1884,
+          "gpu_util_pct": 1,
+          "clk_gr_mhz": 1815,
+          "clk_mem_mhz": 9618,
+          "temp_c": 67,
+          "pwr_w": 116.12
+        },
+        "ok": true,
+        "error": null,
+        "load_s": 3.09,
+        "vram_load_mib": 8785,
+        "peak_vram_mib": 9448,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "prompt_n": 5645,
+            "prompt_ms": 4488.3,
+            "pp_tps": 1257.7,
+            "predicted_n": 48,
+            "tg_tps": 43,
+            "wall_s": 5.61,
+            "gpu": {
+              "avg_clk_mhz": 1805.5,
+              "max_temp_c": 70,
+              "avg_pwr_w": 190.5,
+              "max_vram_mib": 9099
+            },
+            "err": null
+          },
+          {
+            "name": "long_14k",
+            "prompt_n": 14654,
+            "prompt_ms": 11831.7,
+            "pp_tps": 1238.5,
+            "predicted_n": 48,
+            "tg_tps": 56,
+            "wall_s": 12.74,
+            "gpu": {
+              "avg_clk_mhz": 1815,
+              "max_temp_c": 71,
+              "avg_pwr_w": 205.9,
+              "max_vram_mib": 9448
+            },
+            "err": null
+          }
+        ]
+      }
+    }
+  ],
+  "wddm_ab_cells": [
+    {
+      "id": "inkling_20GB_q8_32k",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 11
+        },
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 12
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 19969,
+        "vram_free_mib": 456,
+        "expert_slots": 2989,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 905.2,
+            "tg": 21.1,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1357.1,
+            "tg": 45.9,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 19041,
+        "vram_free_mib": 1848,
+        "expert_slots": 2798,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1230.1,
+            "tg": 43.7,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1344.4,
+            "tg": 49.7,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 905.2,
+          "opt_pp": 1230.1,
+          "pp_x": 1.359,
+          "base_tg": 21.1,
+          "opt_tg": 43.7,
+          "exact_match": true
+        },
+        {
+          "name": "long_28k",
+          "tok": 32204,
+          "base_pp": 1357.1,
+          "opt_pp": 1344.4,
+          "pp_x": 0.991,
+          "base_tg": 45.9,
+          "opt_tg": 49.7,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_20GB_q4_32k",
+      "model": "inkling",
+      "kv": "q4_0",
+      "ctx": 32768,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 13
+        },
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 14
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 19917,
+        "vram_free_mib": 214,
+        "expert_slots": 3003,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 754.6,
+            "tg": 27.3,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1466.6,
+            "tg": 46.8,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 19104,
+        "vram_free_mib": 1760,
+        "expert_slots": 2812,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1333.3,
+            "tg": 33.9,
+            "reply": ""
+          },
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1391.6,
+            "tg": 46.5,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 754.6,
+          "opt_pp": 1333.3,
+          "pp_x": 1.767,
+          "base_tg": 27.3,
+          "opt_tg": 33.9,
+          "exact_match": true
+        },
+        {
+          "name": "long_28k",
+          "tok": 32204,
+          "base_pp": 1466.6,
+          "opt_pp": 1391.6,
+          "pp_x": 0.949,
+          "base_tg": 46.8,
+          "opt_tg": 46.5,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_20GB_q8_64k",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 65536,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 15
+        },
+        {
+          "name": "long_48k",
+          "tok": 48000,
+          "salt": 16
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 20072,
+        "vram_free_mib": 482,
+        "expert_slots": 2985,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1584.7,
+            "tg": 52.4,
+            "reply": ""
+          },
+          {
+            "name": "long_48k",
+            "tok": 56189,
+            "pp": 1366.3,
+            "tg": 40.1,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18859,
+        "vram_free_mib": 2019,
+        "expert_slots": 2795,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1427.6,
+            "tg": 48.1,
+            "reply": ""
+          },
+          {
+            "name": "long_48k",
+            "tok": 56189,
+            "pp": 1217.3,
+            "tg": 37.2,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 1584.7,
+          "opt_pp": 1427.6,
+          "pp_x": 0.901,
+          "base_tg": 52.4,
+          "opt_tg": 48.1,
+          "exact_match": true
+        },
+        {
+          "name": "long_48k",
+          "tok": 56189,
+          "base_pp": 1366.3,
+          "opt_pp": 1217.3,
+          "pp_x": 0.891,
+          "base_tg": 40.1,
+          "opt_tg": 37.2,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_20GB_q8_128k",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "med_5k",
+          "tok": 4800,
+          "salt": 17
+        },
+        {
+          "name": "long_58k",
+          "tok": 58000,
+          "salt": 18
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 20007,
+        "vram_free_mib": 386,
+        "expert_slots": 2985,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1460.3,
+            "tg": 48.2,
+            "reply": ""
+          },
+          {
+            "name": "long_58k",
+            "tok": 67889,
+            "pp": 1254.7,
+            "tg": 34.9,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18736,
+        "vram_free_mib": 1884,
+        "expert_slots": 2795,
+        "prompts": [
+          {
+            "name": "med_5k",
+            "tok": 5645,
+            "pp": 1518.7,
+            "tg": 47.5,
+            "reply": ""
+          },
+          {
+            "name": "long_58k",
+            "tok": 67889,
+            "pp": 1314,
+            "tg": 39.1,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "med_5k",
+          "tok": 5645,
+          "base_pp": 1460.3,
+          "opt_pp": 1518.7,
+          "pp_x": 1.04,
+          "base_tg": 48.2,
+          "opt_tg": 47.5,
+          "exact_match": true
+        },
+        {
+          "name": "long_58k",
+          "tok": 67889,
+          "base_pp": 1254.7,
+          "opt_pp": 1314,
+          "pp_x": 1.047,
+          "base_tg": 34.9,
+          "opt_tg": 39.1,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_gsq_20GB_fp16_128k",
+      "model": "inkling_gsq",
+      "kv": "fp16",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 21
+        }
+      ],
+      "model_name": "Inkling-2-Mini GSQ-RCO-IQ3_S",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 18889,
+        "vram_free_mib": 2203,
+        "expert_slots": 3072,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1795.7,
+            "tg": 57.6,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 15577,
+        "vram_free_mib": 6667,
+        "expert_slots": 3072,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 32204,
+            "pp": 1817.7,
+            "tg": 57.7,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_28k",
+          "tok": 32204,
+          "base_pp": 1795.7,
+          "opt_pp": 1817.7,
+          "pp_x": 1.012,
+          "base_tg": 57.6,
+          "opt_tg": 57.7,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "qwen36_20GB_fp16_128k",
+      "model": "qwen36",
+      "kv": "fp16",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_28k",
+          "tok": 27500,
+          "salt": 31
+        }
+      ],
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "arch": "qwen35moe",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 18648,
+        "vram_free_mib": 1767,
+        "expert_slots": 10496,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 28323,
+            "pp": 3786.6,
+            "tg": 182.1,
+            "reply": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 16467,
+        "vram_free_mib": 4323,
+        "expert_slots": 10496,
+        "prompts": [
+          {
+            "name": "long_28k",
+            "tok": 28323,
+            "pp": 3765.5,
+            "tg": 183,
+            "reply": "The primary memory bottleneck described is the need to keep hot experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_28k",
+          "tok": 28323,
+          "base_pp": 3786.6,
+          "opt_pp": 3765.5,
+          "pp_x": 0.994,
+          "base_tg": 182.1,
+          "opt_tg": 183,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "gemma4_20GB_int8_128k",
+      "model": "gemma4",
+      "kv": "int8",
+      "ctx": 131072,
+      "bias": 1,
+      "prompts": [
+        {
+          "name": "long_58k",
+          "tok": 58000,
+          "salt": 41
+        }
+      ],
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "arch": "gemma4",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 18095,
+        "vram_free_mib": 2295,
+        "expert_slots": 3840,
+        "prompts": [
+          {
+            "name": "long_58k",
+            "tok": 62602,
+            "pp": 2403.3,
+            "tg": 121.5,
+            "reply": "The primary memory bottleneck described is the challenge of keeping \"hot\" experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18073,
+        "vram_free_mib": 3397,
+        "expert_slots": 3840,
+        "prompts": [
+          {
+            "name": "long_58k",
+            "tok": 62602,
+            "pp": 2042.4,
+            "tg": 89.7,
+            "reply": "The primary memory bottleneck described is the challenge of keeping \"hot\" experts resident in device memory on memory-constrained GPUs and shared-memory APUs to maintain inference throughput."
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "long_58k",
+          "tok": 62602,
+          "base_pp": 2403.3,
+          "opt_pp": 2042.4,
+          "pp_x": 0.85,
+          "base_tg": 121.5,
+          "opt_tg": 89.7,
+          "exact_match": true
+        }
+      ]
+    },
+    {
+      "id": "inkling_parity_bias0",
+      "model": "inkling",
+      "kv": "q8_0",
+      "ctx": 32768,
+      "bias": 0,
+      "prompts": [
+        {
+          "name": "par_5k",
+          "tok": 4800,
+          "salt": 91
+        }
+      ],
+      "model_name": "Inkling-2-Mini UD-Q4_K_XL",
+      "arch": "inkling2",
+      "base": {
+        "ok": true,
+        "peak_vram_mib": 20016,
+        "vram_free_mib": 463,
+        "expert_slots": 2989,
+        "prompts": [
+          {
+            "name": "par_5k",
+            "tok": 5645,
+            "pp": 884.5,
+            "tg": 19.7,
+            "reply": ""
+          }
+        ]
+      },
+      "opt": {
+        "ok": true,
+        "peak_vram_mib": 18674,
+        "vram_free_mib": 1641,
+        "expert_slots": 2798,
+        "prompts": [
+          {
+            "name": "par_5k",
+            "tok": 5645,
+            "pp": 1157.3,
+            "tg": 33.9,
+            "reply": ""
+          }
+        ]
+      },
+      "comparison": [
+        {
+          "name": "par_5k",
+          "tok": 5645,
+          "base_pp": 884.5,
+          "opt_pp": 1157.3,
+          "pp_x": 1.308,
+          "base_tg": 19.7,
+          "opt_tg": 33.9,
+          "exact_match": true
+        }
+      ]
+    }
+  ]
+}

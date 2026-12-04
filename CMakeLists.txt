@@ -14,7 +14,8 @@ project(strata VERSION 0.1.0 LANGUAGES CXX)
 if(STRATA_ENABLE_SYCL)
   message(FATAL_ERROR "STRATA_ENABLE_SYCL: the Intel Arc (SYCL) port is not in Pro-Strata (it is in upstream PolyStrata)")
 endif()
-add_compile_definitions(STRATA_VERSION="${PROJECT_VERSION}")
+set(STRATA_VERSION_STRING "0.1.01")
+add_compile_definitions(STRATA_VERSION="${STRATA_VERSION_STRING}")
 # issue #31: release builds keep a PDB beside the exe (not shipped in it), so a minidump from a stalled engine can
 # be read back to the exact source line
 if(MSVC AND CMAKE_BUILD_TYPE STREQUAL "Release")
