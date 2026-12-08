@@ -55,8 +55,8 @@ bool fdec_mixed(const float* q, Kvq8 kq8, const uint16_t* vals, int64_t pos, int
                 void* stream);
 
 /// Direct-from-cache tensor-core MMA prompt attention (zero FP16 dequant twin, zero score scratch): supports
-/// dim=512 (Group=8 full causal) and dim=256 (Group=2 SWA causal ring) on Ampere or later.
-bool fattn_direct_fits(int dim, int n_head, int kv_heads);
+/// full causal (dim=512 G=8, dim=256 G=8/16) and SWA causal ring (dim=256 G=2) on Ampere or later.
+bool fattn_direct_fits(int dim, int n_head, int kv_heads, bool swa = false);
 
 /// Direct prompt attention over int8 (kq8/vq8), int8k (kq8 + vals), or fp16 (keys + vals) caches.
 /// window > 0 enables sliding-window attention over a ring of `ring` rows.

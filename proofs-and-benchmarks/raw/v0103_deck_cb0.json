@@ -1,0 +1,192 @@
+{
+  "benchmark": "Pro-Strata v0.1.03 exact v0.1.02-basis Steam Deck benchmark (cache-bias=0)",
+  "timestamp": "2026-12-07T20:41:22Z",
+  "ac_online": 1,
+  "sha256": {
+    "strata": "177FC916DAC96E06D607F781A705244BE0B0987FF0BC319CAEEF36D9E5E0743F",
+    "strata_poly": "BC2705AACF94D3C7AFE6FDF30B6CBB4B236D518F93B2B82DA66CB166F02E8540",
+    "unbiased_strata": "03F6EFC0C0A6A4DCC53FA6A2E060CEF0D3C7764B90226B57223B1C4F1F42B937"
+  },
+  "results": [
+    {
+      "id": "qwen4_iq3",
+      "label": "Qwen4-35B-A3B UD-IQ3_XXS",
+      "engine": "strata",
+      "kv": "q8_0",
+      "bias": 0,
+      "ac_online": 1,
+      "ok": true,
+      "load_s": 16.19,
+      "peak_gtt_mib": 7219.1,
+      "v0102_ref": {
+        "pp1": 99.6,
+        "tg1": 13.6,
+        "pp2": 158.5,
+        "tg2": 13.6
+      },
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 927,
+          "pp_tps": 79.1,
+          "predicted_n": 64,
+          "tg_tps": 6.8,
+          "wall_s": 21.02
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2847,
+          "pp_tps": 171.4,
+          "predicted_n": 64,
+          "tg_tps": 9.8,
+          "wall_s": 23.07
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "qwen4_iq4",
+      "label": "Qwen4-35B-A3B UD-IQ4_XS",
+      "engine": "strata",
+      "kv": "q8_0",
+      "bias": 0,
+      "ac_online": 1,
+      "ok": true,
+      "load_s": 18.18,
+      "peak_gtt_mib": 7217.9,
+      "v0102_ref": {
+        "pp1": 91.6,
+        "tg1": 12.9,
+        "pp2": 153.0,
+        "tg2": 11.2
+      },
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 927,
+          "pp_tps": 70.5,
+          "predicted_n": 64,
+          "tg_tps": 4.2,
+          "wall_s": 28.05
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2847,
+          "pp_tps": 153.1,
+          "predicted_n": 64,
+          "tg_tps": 6.7,
+          "wall_s": 27.98
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "qwen36_iq3",
+      "label": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "engine": "strata-poly",
+      "kv": "q8_0",
+      "bias": 0,
+      "ac_online": 1,
+      "ok": true,
+      "load_s": 19.21,
+      "peak_gtt_mib": 6485.9,
+      "v0102_ref": {
+        "pp1": 88.5,
+        "tg1": 14.1,
+        "pp2": 156.9,
+        "tg2": 18.9
+      },
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 917,
+          "pp_tps": 89.2,
+          "predicted_n": 64,
+          "tg_tps": 7.6,
+          "wall_s": 18.58
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2837,
+          "pp_tps": 153.7,
+          "predicted_n": 64,
+          "tg_tps": 11.4,
+          "wall_s": 23.99
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "gemma4_26b",
+      "label": "Gemma-4-26B-A4B QAT-UD-Q4_K_XL",
+      "engine": "strata-poly",
+      "kv": "int8",
+      "bias": 0,
+      "ac_online": 1,
+      "ok": true,
+      "load_s": 18.18,
+      "peak_gtt_mib": 6386.1,
+      "v0102_ref": {
+        "pp1": 112.7,
+        "tg1": 10.3,
+        "pp2": 163.5,
+        "tg2": 13.2
+      },
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 963,
+          "pp_tps": 107.6,
+          "predicted_n": 64,
+          "tg_tps": 5.4,
+          "wall_s": 20.71
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 2993,
+          "pp_tps": 174.0,
+          "predicted_n": 64,
+          "tg_tps": 11.8,
+          "wall_s": 22.56
+        }
+      ],
+      "error": ""
+    },
+    {
+      "id": "ink2_gsq_q2",
+      "label": "Inkling-2-Mini GSQ-RCO Q2_K_XL",
+      "engine": "strata-poly",
+      "kv": "q8_0",
+      "bias": 0,
+      "ac_online": 1,
+      "ok": true,
+      "load_s": 17.95,
+      "peak_gtt_mib": 6564.5,
+      "v0102_ref": {
+        "pp1": 24.8,
+        "tg1": 5.1,
+        "pp2": 47.3,
+        "tg2": 6.1
+      },
+      "runs": [
+        {
+          "chars": 4500,
+          "prompt_n": 1055,
+          "pp_tps": 44.5,
+          "predicted_n": 64,
+          "tg_tps": 3.7,
+          "wall_s": 40.87
+        },
+        {
+          "chars": 14500,
+          "prompt_n": 3286,
+          "pp_tps": 68.2,
+          "predicted_n": 64,
+          "tg_tps": 4.2,
+          "wall_s": 63.28
+        }
+      ],
+      "error": ""
+    }
+  ]
+}

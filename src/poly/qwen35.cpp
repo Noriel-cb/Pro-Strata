@@ -248,12 +248,14 @@ void Qwen35::assign_scratch() {
     // read 8,210 tokens/s instead of 5,837; the answers part from the old path's at near-ties.  A card it does not fit
     // keeps the old path without a word, unless STRATA_FATTN=1 asked for it.
     const char* fa = std::getenv("STRATA_FATTN");
-    if (rows_ >= kStageRows && !(fa && std::atoi(fa) == 0) && !fattn_) {   // assign_scratch() runs twice: say it once
+    if (rows_ >= kStageRows && !(fa && std::atoi(fa) == 0) && !fattn_ && !fattn_direct_) {   // assign_scratch() runs twice: say it once
         fattn_ = fattn_fits(head_dim_, n_head_, n_kv_, rows_, (size_t) chunk_ * n_head_ * opt_.max_context);
-        if (fattn_ || (fa && std::atoi(fa) == 1))
+        fattn_direct_ = fattn_direct_fits(head_dim_, n_head_, n_kv_, false);
+        if (fattn_ || fattn_direct_ || (fa && std::atoi(fa) == 1))
             std::fprintf(stderr, "strata-poly: STRATA_FATTN: prompt attention %s\n",
-                         fattn_ ? "through llama.cpp's flash-attention kernel (STRATA_FATTN=0 turns it off)"
-                                : "unchanged (no kernel for it on this card, or --prompt-batch too large for the scratch)");
+                         (fattn_ || fattn_direct_)
+                             ? "through llama.cpp's flash-attention kernel (STRATA_FATTN=0 turns it off)"
+                             : "unchanged (no kernel for it on this card, or --prompt-batch too large for the scratch)");
     }
     // A few tokens' attention through fdec_q8() / fdec_f16(), in score_ (fattn.hpp), wherever it fits: on unless
     // STRATA_FDEC=0, from 4,096 positions of context, below which its kernel was the slower one (docs/DETAILS.md);
@@ -553,10 +555,14 @@ void Qwen35::attn(Block& B, int64_t pos, int n) {
         uint16_t* kw = q8 ? (uint16_t*) q8w_ : nullptr;
         uint16_t* vw = q8 ? kw + work_halves_ : nullptr;
         const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
-        if (!(fattn_ && (q8 ? fattn_q8(q_, kq, vq, pos, n, att_, head_dim_, n_head_, n_kv_, scale, score_, score_floats,
-                                       st_)
-                            : fattn_f16(q_, B.keys, B.vals, pos, n, att_, head_dim_, n_head_, n_kv_, scale, score_,
-                                        score_floats, st_))))
+        const bool did_fattn =
+            (fattn_ &&
+             (q8 ? fattn_q8(q_, kq, vq, pos, n, att_, head_dim_, n_head_, n_kv_, scale, score_, score_floats, st_)
+                 : fattn_f16(q_, B.keys, B.vals, pos, n, att_, head_dim_, n_head_, n_kv_, scale, score_, score_floats,
+                             st_))) ||
+            (fattn_direct_ &&
+             fattn_direct(q_, kq, vq, kc, vc, pos, n, att_, head_dim_, n_head_, n_kv_, scale, 0, 0, st_));
+        if (!did_fattn)
             attend_batch(blas_, q_, kc, vc, pos, n, score_, score_floats, awork_, att_, head_dim_, n_head_, n_kv_, scale,
                          st_, 0, 0, false, kq, vq, kw, vw, q8 ? work_halves_ : 0);
     } else if (!(fdec_ && pos >= fdec_from_ &&   // fdec_q8() declines a q4_0 side, which then takes attend()
@@ -770,7 +776,8 @@ bool Qwen35::route_card(int, int n, int32_t* ids, float* w) {
 // The shared expert, times the sigmoid of its own gate.  It runs on the GPU while the host routes.
 void Qwen35::moe_shared(const Layer& L, int il, int n) {
     lin_pair(L.sh_gate, L.sh_up, xn_, g_, u_, n, xq_);
-    if (n < kStageRows && !std::isfinite(clamp_shexp_[(size_t) il]) && L.sh_down.type != kTypeF32 &&
+    const int q8_max = mmq_ ? mmq_min_n() : kStageRows;
+    if (n < q8_max && !std::isfinite(clamp_shexp_[(size_t) il]) && L.sh_down.type != kTypeF32 &&
         L.sh_down.type != kTypeBF16 && (n_ff_shexp_ % 32) == 0) {
         kernels::native_swiglu_quantize_q8_1(g_, u_, q8_, n_ff_shexp_, n, st_);
         lin(L.sh_down, h_, fo_, n, q8_);

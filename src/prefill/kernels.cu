@@ -525,19 +525,33 @@ __global__ void gr_mix_kernel(const float* __restrict__ xn, const float* __restr
 template <int NN>
 __global__ void gr_write_kernel(float* __restrict__ R, const float* __restrict__ bo, const float* __restrict__ inj,
                                 int64_t inj_ld, int64_t T) {
-    constexpr int DD = NN * HC;
-    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= T * DD) return;
-    const int64_t t = i / DD, c = (i % DD) / NN, d = i % NN;
-    R[i] = fmaf(bo[t * NN + d], 2.0f * sigm(inj[t * inj_ld + c] / (float) HC), R[i]);
+    constexpr int NN4 = NN / 4;
+    const int64_t t = (int64_t) blockIdx.x;
+    const int d4 = (int) blockIdx.y * blockDim.x + (int) threadIdx.x;
+    if (t >= T || d4 >= NN4) return;
+    const float4 bv = reinterpret_cast<const float4*>(bo + t * NN)[d4];
+    float4* R4 = reinterpret_cast<float4*>(R + t * (int64_t) (NN * HC));
+#pragma unroll
+    for (int c = 0; c < HC; ++c) {
+        const float g = 2.0f * sigm(inj[t * inj_ld + c] / (float) HC);
+        float4 rv = R4[c * NN4 + d4];
+        rv.x = fmaf(bv.x, g, rv.x);
+        rv.y = fmaf(bv.y, g, rv.y);
+        rv.z = fmaf(bv.z, g, rv.z);
+        rv.w = fmaf(bv.w, g, rv.w);
+        R4[c * NN4 + d4] = rv;
+    }
 }
 template <int NN>
 __global__ void gr_broadcast_kernel(const float* __restrict__ e, float* __restrict__ R, int64_t T) {
-    constexpr int DD = NN * HC;
-    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= T * DD) return;
-    const int64_t t = i / DD, d = i % NN;
-    R[i] = e[t * NN + d];
+    constexpr int NN4 = NN / 4;
+    const int64_t t = (int64_t) blockIdx.x;
+    const int d4 = (int) blockIdx.y * blockDim.x + (int) threadIdx.x;
+    if (t >= T || d4 >= NN4) return;
+    const float4 ev = reinterpret_cast<const float4*>(e + t * NN)[d4];
+    float4* R4 = reinterpret_cast<float4*>(R + t * (int64_t) (NN * HC));
+#pragma unroll
+    for (int c = 0; c < HC; ++c) R4[c * NN4 + d4] = ev;
 }
 
 // ---------------------------------------------------------------- GDN
@@ -2274,10 +2288,8 @@ __global__ void rope_kernel(float* __restrict__ x, int64_t heads, int64_t dim, i
                             float theta_scale, float freq_scale, float corr_low, float corr_high,
                             float ext_factor, float mscale, const int32_t* __restrict__ mtab,
                             strata::kernels::RopeTab rt) {
-    const int64_t row = blockIdx.x;             // t * heads + h
+    const int64_t t = blockIdx.x;               // one warp per token, sharing (c, s) across all heads
     const int pair = threadIdx.x;               // 0..31
-    const int64_t t = row / heads, h = row % heads;
-    float* p = x + t * ld + h * dim;
     float c, s;
     if (!(TAB && strata::kernels::rope_tab_cs(rt, strata::kernels::mrope_pos(mtab, (int) (pos0 + t), pair), pair, c,
                                               s))) {
@@ -2286,9 +2298,13 @@ __global__ void rope_kernel(float* __restrict__ x, int64_t heads, int64_t dim, i
         strata::kernels::rope_scaled_angle(theta_extrap, freq_scale, corr_low, corr_high, ext_factor, mscale,
                                            pair, c, s);
     }
-    const float a = p[pair], b = p[pair + 32];
-    p[pair] = a * c - b * s;
-    p[pair + 32] = a * s + b * c;
+    float* base = x + t * ld;
+    for (int64_t h = 0; h < heads; ++h) {
+        float* p = base + h * dim;
+        const float a = p[pair], b = p[pair + 32];
+        p[pair] = a * c - b * s;
+        p[pair + 32] = a * s + b * c;
+    }
 }
 // Vectorized QSA helpers (zero SMEM/sync warp RMSNorm for cols=128/256, float4 split_q and gate_attn).
 template <int COLS>
@@ -2879,17 +2895,19 @@ void gr_mix(const float* xn, const float* gated, float* mixed, uint16_t* mixed16
     check("gr_mix");
 }
 void gr_write(float* R, const float* bo, const float* inj, int64_t inj_ld, int64_t T, void* stream) {
+    if (T <= 0) return;
     if (g_geom.n_embd == 2048)
-        gr_write_kernel<2048><<<blocks_for(T * 2048 * HC), 256, 0, (cudaStream_t) stream>>>(R, bo, inj, inj_ld, T);
+        gr_write_kernel<2048><<<dim3((unsigned) T, 2048 / 4 / 256), 256, 0, (cudaStream_t) stream>>>(R, bo, inj, inj_ld, T);
     else
-        gr_write_kernel<2560><<<blocks_for(T * 2560 * HC), 256, 0, (cudaStream_t) stream>>>(R, bo, inj, inj_ld, T);
+        gr_write_kernel<2560><<<dim3((unsigned) T, (2560 / 4 + 255) / 256), 256, 0, (cudaStream_t) stream>>>(R, bo, inj, inj_ld, T);
     check("gr_write");
 }
 void gr_broadcast(const float* e, float* R, int64_t T, void* stream) {
+    if (T <= 0) return;
     if (g_geom.n_embd == 2048)
-        gr_broadcast_kernel<2048><<<blocks_for(T * 2048 * HC), 256, 0, (cudaStream_t) stream>>>(e, R, T);
+        gr_broadcast_kernel<2048><<<dim3((unsigned) T, 2048 / 4 / 256), 256, 0, (cudaStream_t) stream>>>(e, R, T);
     else
-        gr_broadcast_kernel<2560><<<blocks_for(T * 2560 * HC), 256, 0, (cudaStream_t) stream>>>(e, R, T);
+        gr_broadcast_kernel<2560><<<dim3((unsigned) T, (2560 / 4 + 255) / 256), 256, 0, (cudaStream_t) stream>>>(e, R, T);
     check("gr_broadcast");
 }
 void gdn_gates(const float* ab, const float* dt, const float* ssm_a, float* gate, float* beta, int64_t T, void* stream) {
@@ -3292,15 +3310,16 @@ void rope(float* x, int64_t T, int64_t heads, int64_t dim, int64_t ld, int64_t p
         std::fprintf(stderr, "prefill rope: invalid rope scaling: %s\n", why);
         std::exit(1);
     }
+    if (T <= 0) return;
     const float theta_scale = powf((float) scaling.freq_base, -2.0f / 64.0f);
     const strata::kernels::RopeKernelArgs k = scaling.kernel_args(64);   // none: the identity constants
     const strata::kernels::RopeTab rt = strata::kernels::rope_table_for(scaling);
     if (rt.cos != nullptr)
-        rope_kernel<true><<<(unsigned) (T * heads), 32, 0, (cudaStream_t) stream>>>(
+        rope_kernel<true><<<(unsigned) T, 32, 0, (cudaStream_t) stream>>>(
             x, heads, dim, ld, pos0, theta_scale, k.freq_scale, k.corr_low, k.corr_high, k.ext_factor, k.attn_factor,
             strata::kernels::mrope_table(), rt);
     else
-        rope_kernel<false><<<(unsigned) (T * heads), 32, 0, (cudaStream_t) stream>>>(
+        rope_kernel<false><<<(unsigned) T, 32, 0, (cudaStream_t) stream>>>(
             x, heads, dim, ld, pos0, theta_scale, k.freq_scale, k.corr_low, k.corr_high, k.ext_factor, k.attn_factor,
             strata::kernels::mrope_table(), rt);
     check("rope");

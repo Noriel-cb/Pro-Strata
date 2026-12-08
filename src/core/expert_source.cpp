@@ -22,12 +22,14 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <fstream>
 #include <filesystem>
+#include <functional>
 #include <sstream>
 #include <limits>
 #include <map>
@@ -1553,6 +1555,90 @@ bool FileExpertSource::advise_pairs(const std::pair<int32_t, int32_t>* pairs, in
     return true;
 }
 
+namespace {
+// Persistent worker pool for FileExpertSource::fill_many: avoids spawning/joining OS threads on every layer miss.
+class FetchPool {
+public:
+    ~FetchPool() {
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            stop_ = true;
+            ++gen_;
+        }
+        cv_.notify_all();
+        for (auto& t : threads_)
+            if (t.joinable()) t.join();
+    }
+    void run(size_t nt, const std::function<void()>& fn) {
+        if (nt <= 1) { fn(); return; }
+        std::unique_lock<std::mutex> lk(run_mu_);
+        const size_t want_workers = nt - 1;
+        {
+            std::lock_guard<std::mutex> qlk(mu_);
+            while (threads_.size() < want_workers) {
+                const size_t id = threads_.size();
+                threads_.emplace_back([this, id] { loop(id); });
+            }
+            fn_ = &fn;
+            active_ = want_workers;
+            remaining_.store(want_workers, std::memory_order_release);
+            ++gen_;
+        }
+        cv_.notify_all();
+        struct WaitGuard {
+            FetchPool* self;
+            ~WaitGuard() {
+                std::unique_lock<std::mutex> dlk(self->done_mu_);
+                self->done_cv_.wait(dlk, [&] { return self->remaining_.load(std::memory_order_acquire) == 0; });
+            }
+        } wait_guard{this};
+        fn();
+    }
+private:
+    void loop(size_t id) {
+        uint64_t seen = 0;
+        for (;;) {
+            const std::function<void()>* fn = nullptr;
+            {
+                std::unique_lock<std::mutex> lk(mu_);
+                cv_.wait(lk, [&] { return gen_ != seen; });
+                seen = gen_;
+                if (stop_) return;
+                if (id < active_) fn = fn_;
+            }
+            if (fn) {
+                struct DoneGuard {
+                    FetchPool* self;
+                    ~DoneGuard() {
+                        if (self->remaining_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                            std::lock_guard<std::mutex> dlk(self->done_mu_);
+                            self->done_cv_.notify_one();
+                        }
+                    }
+                } done_guard{this};
+                (*fn)();
+            }
+        }
+    }
+    std::mutex run_mu_;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::mutex done_mu_;
+    std::condition_variable done_cv_;
+    std::vector<std::thread> threads_;
+    const std::function<void()>* fn_ = nullptr;
+    size_t active_ = 0;
+    std::atomic<size_t> remaining_{0};
+    uint64_t gen_ = 0;
+    bool stop_ = false;
+};
+
+FetchPool& fetch_pool() {
+    static FetchPool pool;
+    return pool;
+}
+}  // namespace
+
 void FileExpertSource::fill_many(const std::vector<Fill>& todo) {
     if (todo.empty()) return;
     if (!direct_.empty()) {
@@ -1565,19 +1651,27 @@ void FileExpertSource::fill_many(const std::vector<Fill>& todo) {
                 const auto t0 = std::chrono::steady_clock::now();
                 const bool ok = read_direct(todo.data() + at, k);
                 const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
-                for (size_t i = at; i < at + k; ++i) {
-                    const Fill& f = todo[i];
-                    // a failed batch: each blob again on its own (copy_from_files falls back to the mapping)
-                    if (ok) publish_stage(f.v, f.layer, true, us / (double) k);
-                    else (void) fill_stage(f.v, f.layer, f.e, f.dst);
+                if (ok) {
+                    uint64_t total_b = 0;
+                    for (size_t i = at; i < at + k; ++i) total_b += layer_blob_bytes_[(size_t) todo[i].layer];
+                    file_us_.fetch_add((uint64_t) us, std::memory_order_relaxed);
+                    file_read_bytes_.fetch_add(total_b, std::memory_order_relaxed);
+                    file_blob_bytes_.fetch_add(total_b, std::memory_order_relaxed);
+                    {
+                        std::lock_guard<std::mutex> lk(stage_mu_);
+                        for (size_t i = at; i < at + k; ++i) stage_busy_[todo[i].v] = 0;
+                    }
+                    stage_cv_.notify_all();
+                } else {
+                    for (size_t i = at; i < at + k; ++i) {
+                        const Fill& f = todo[i];
+                        (void) fill_stage(f.v, f.layer, f.e, f.dst);
+                    }
                 }
             }
         };
         const size_t nt = std::min<size_t>(4, (todo.size() + 15) / 16);
-        std::vector<std::thread> th;
-        for (size_t t = 1; t < nt; ++t) th.emplace_back(work);
-        work();
-        for (auto& t : th) t.join();
+        fetch_pool().run(nt, work);
         return;
     }
 #if defined(_WIN32)
@@ -1611,10 +1705,7 @@ void FileExpertSource::fill_many(const std::vector<Fill>& todo) {
             (void) fill_stage(todo[i].v, todo[i].layer, todo[i].e, todo[i].dst);
     };
     const size_t nt = std::min<size_t>(todo.size(), (size_t) fetch_threads_);
-    std::vector<std::thread> th;
-    for (size_t t = 1; t < nt; ++t) th.emplace_back(work);
-    work();
-    for (auto& t : th) t.join();
+    fetch_pool().run(nt, work);
 }
 
 uint64_t FileExpertSource::expert_bytes() const {
@@ -4090,7 +4181,11 @@ void expert_pool_dispatch_multi(ExpertDispatch& d, const float* x_f, const int32
     static const bool dec_batch = [] { const char* v = std::getenv("STRATA_DEC_BATCH"); return v == nullptr || std::atoi(v) != 0; }();
     // the GPU's copy_rows_from_mapped zeroes the rows it computed itself (dec_batch); STRATA_VERIFY_DEVICE_PLAN's
     // copy_or_zero_from_mapped copies every row, so there the host still zeroes them
-    static const bool device_plan = [] { const char* v = std::getenv("STRATA_VERIFY_DEVICE_PLAN"); return v != nullptr && std::atoi(v) != 0; }();
+    static const bool device_plan = [] {
+        const char* v = std::getenv("STRATA_VERIFY_DEVICE_PLAN");
+        const char* rp = std::getenv("STRATA_ROUTE_PRIOR");
+        return v != nullptr ? (std::atoi(v) != 0) : (rp != nullptr && std::atof(rp) > 0.0);
+    }();
     const bool gpu_zeroes_hits = (d.plan != nullptr && n <= kMaxWindowEntries && n <= d.plan->cap && dec_batch && !device_plan);
     bool any_cpu = false;
     for (int64_t i = 0; i < n; ++i)
@@ -5369,7 +5464,9 @@ ForesightSwap* foresight_swap_from_env(int64_t layers, int64_t experts, const st
     const char* v = std::getenv("STRATA_FS_SLOTS");
     const int slots = v ? std::atoi(v) : 0;
     if (slots <= 0) return nullptr;
-    if (const char* dp = std::getenv("STRATA_VERIFY_DEVICE_PLAN"); dp && std::atoi(dp) != 0) {
+    const char* dp = std::getenv("STRATA_VERIFY_DEVICE_PLAN");
+    const char* rp = std::getenv("STRATA_ROUTE_PRIOR");
+    if (dp != nullptr ? (std::atoi(dp) != 0) : (rp != nullptr && std::atof(rp) > 0.0)) {
         std::fprintf(stderr, "strata serve: foresight swap: off beside STRATA_VERIFY_DEVICE_PLAN (the device would plan "
                              "resident layers without the host)\n");
         return nullptr;

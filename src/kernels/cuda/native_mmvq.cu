@@ -597,7 +597,7 @@ __device__ __align__(4) int8_t mxfp4_values[16] = {0, 1, 2, 3, 4, 6, 8, 12, 0, -
 
 // Eight four-bit codes of q4 looked up in a codebook of 16: the even nibbles' values in .x, the odd ones' in .y.
 __device__ __forceinline__ int2 table16_lookup(const int8_t* table, int q4) {
-#if defined(STRATA_HIP_GFX906)
+#if defined(__HIPCC__)
     // AMD: llama.cpp's HIP lookup (see iq_kernels.cu get_int_from_table_16): 4 v_perm_b32 per 8 values
     const uint32_t* v32 = reinterpret_cast<const uint32_t*>(table);
     const uint32_t q_even = (uint32_t) q4, q_odd = (uint32_t) q4 >> 4;
@@ -1960,7 +1960,7 @@ void launch_slots(const S& slots, int count, int n_in, int n_out, cudaStream_t s
 #if !defined(__HIPCC__)
     static const bool lanes_ok = [] {
         const char* v = std::getenv("STRATA_SLOTS_LANES");
-        return v != nullptr && v[0] == '1';
+        return v == nullptr || v[0] != '0';
     }();
     if (slots.lanes && lanes_ok && n_in % F::DIV == 0 && (n_in / F::DIV) * F::T > WARP) {
         constexpr int ROWS = (F::DIV == 32) ? 4 : 2;
@@ -1987,50 +1987,92 @@ void launch_slots(const S& slots, int count, int n_in, int n_out, cudaStream_t s
     }
 }
 
+__device__ __forceinline__ int scan64_inclusive(int v, int tid, int* s_warp) {
+    // 2-warp (CUDA/Wave32) or 1-wave (Wave64) inclusive scan in 1-2 barriers instead of 12!
+#if defined(__HIPCC__)
+    // Wave32 or Wave64 safe fallback using warpSize
+    const int ws = warpSize;
+    const int lane = tid & (ws - 1);
+    const int wid = tid / ws;
+    int x = v;
+#pragma unroll
+    for (int off = 1; off < 32; off <<= 1) {
+        const int y = __shfl_up(x, off, ws);
+        if (lane >= off) x += y;
+    }
+    if (ws == 64) {
+        const int y = __shfl_up(x, 32, 64);
+        if (lane >= 32) x += y;
+        return x;
+    }
+    if (lane == ws - 1) s_warp[wid] = x;
+    __syncthreads();
+    if (wid == 1) x += s_warp[0];
+    return x;
+#else
+    const int lane = tid & 31;
+    const int wid = tid >> 5;
+    int x = v;
+#pragma unroll
+    for (int off = 1; off < 32; off <<= 1) {
+        const int y = __shfl_up_sync(0xffffffffu, x, off);
+        if (lane >= off) x += y;
+    }
+    if (lane == 31) s_warp[wid] = x;
+    __syncthreads();
+    if (wid == 1) x += s_warp[0];
+    return x;
+#endif
+}
+
 __global__ void native_group_ids_kernel(const int32_t* __restrict__ ids, int rr, int n_used,
                                         int32_t* __restrict__ g_exp, int32_t* __restrict__ g_off,
                                         int32_t* __restrict__ g_tok, int32_t* __restrict__ g_row,
                                         int32_t* __restrict__ g_n_uniq) {
-    if (threadIdx.x != 0) return;
-    int uniq = 0;
-    int32_t u_exp[64];
-    int32_t u_cnt[64];
-    int32_t local_ids[64];
-    for (int i = 0; i < rr; ++i) {
-        const int32_t e = ids[i];
-        local_ids[i] = e;
-        int found = -1;
-        for (int u = 0; u < uniq; ++u) {
-            if (u_exp[u] == e) { found = u; break; }
-        }
-        if (found >= 0) {
-            ++u_cnt[found];
-        } else {
-            u_exp[uniq] = e;
-            u_cnt[uniq] = 1;
-            ++uniq;
+    __shared__ int32_t s_ids[64];
+    __shared__ int32_t s_uexp[64];
+    __shared__ int32_t s_warp[2];
+    __shared__ int32_t s_uniq;
+    const int tid = (int) threadIdx.x;
+    const int32_t my_e = (tid < rr) ? ids[tid] : -1;
+    s_ids[tid] = my_e;
+    __syncthreads();
+    int is_first = (tid < rr) ? 1 : 0;
+    if (is_first) {
+        for (int j = 0; j < tid; ++j) {
+            if (s_ids[j] == my_e) { is_first = 0; break; }
         }
     }
-    int cur = 0;
-    int32_t u_pos[64];
-    for (int u = 0; u < uniq; ++u) {
-        g_exp[u] = u_exp[u];
-        g_off[u] = cur;
-        u_pos[u] = cur;
-        cur += u_cnt[u];
+    const int val = scan64_inclusive(is_first, tid, s_warp);
+    if (tid == 63) s_uniq = val;
+    if (is_first) {
+        const int u = val - 1;
+        s_uexp[u] = my_e;
+        g_exp[u] = my_e;
     }
-    g_off[uniq] = cur;
-    *g_n_uniq = uniq;
-    for (int i = 0; i < rr; ++i) {
-        const int32_t e = local_ids[i];
-        for (int u = 0; u < uniq; ++u) {
-            if (u_exp[u] == e) {
-                const int p = u_pos[u]++;
-                g_row[p] = i;
-                g_tok[p] = i / n_used;
-                break;
+    __syncthreads();
+    const int uniq = s_uniq;
+    int cnt = 0;
+    if (tid < uniq) {
+        const int32_t ue = s_uexp[tid];
+        for (int i = 0; i < rr; ++i) cnt += (s_ids[i] == ue);
+    }
+    const int off_val = scan64_inclusive(cnt, tid, s_warp);
+    if (tid < uniq) {
+        int pos = off_val - cnt;
+        g_off[tid] = pos;
+        const int32_t ue = s_uexp[tid];
+        for (int i = 0; i < rr; ++i) {
+            if (s_ids[i] == ue) {
+                g_row[pos] = i;
+                g_tok[pos] = i / n_used;
+                ++pos;
             }
         }
+    }
+    if (tid == 0) {
+        g_off[uniq] = rr;
+        *g_n_uniq = uniq;
     }
 }
 
@@ -3863,7 +3905,7 @@ void native_group_ids(const int32_t* ids, int rr, int n_used, int32_t* g_exp, in
     if (rr <= 0 || rr > 64 || n_used <= 0)
         throw std::invalid_argument("native_group_ids requires 1..64 slots and n_used > 0");
     validate_stream(stream);
-    native_group_ids_kernel<<<1, 32, 0, static_cast<cudaStream_t>(stream)>>>(
+    native_group_ids_kernel<<<1, 64, 0, static_cast<cudaStream_t>(stream)>>>(
         ids, rr, n_used, g_exp, g_off, g_tok, g_row, g_n_uniq);
     launch_check();
 }

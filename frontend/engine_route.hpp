@@ -402,6 +402,8 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
             out.insert(out.end(), {"--mtp", f.mtp_dir, "--mtp-hnorm", "stream", "--spec-min-p", "0.5"});
             r.notes.push_back("the model's own MTP layer: strata's MTP draft layer, from the files strata-mtp made in " +
                               f.mtp_dir);
+        } else if (!f.mtp_why.empty()) {
+            r.notes.push_back("the model's own MTP layer: not used (" + f.mtp_why + "); it guesses from repeats only");
         }
     } else if (no_draft_layer) {
         r.notes.push_back("--draft-model " + draft_model + ": not used, since --no-draft turns the MTP draft layer "

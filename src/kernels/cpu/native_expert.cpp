@@ -48,6 +48,8 @@ bool iq256_supported(int type) noexcept {
 
 bool kq256_supported(int type) noexcept { return type == 12 || type == 7 || type == 8; }
 
+bool kq512_supported(int type) noexcept { return type == 7 || type == 8 || type == 12; }
+
 bool native_fmt(int gu_type, int d_type, int64_t n_embd, int64_t n_ff, NativeFmt& f, std::string& err) {
     init_once();
     const ggml_type_traits_cpu* tg = traits(gu_type);
@@ -182,19 +184,22 @@ void native_gu_rows(const NativeFmt& f, const uint8_t* blob, const void* const* 
         return;
     }
     const int mt_min = native_gu_mt_min(f.gu_type);   // #152
-    // Unsloth UD-Q4_K_XL's Q4_K gate/up: the multi-token kernel is bit-exact against ggml's per-token dot (any group
-    // size, no #152 rule).  Opt-in, STRATA_KQ256=1: measured no faster in the engine (a window's expert groups hold
-    // ~1.4 tokens and the weights stay in L1 across ggml's per-token calls; 1.01-1.13x in native_expert_parity).
-    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return cpu_avx2_ok() && v != nullptr && std::atoi(v) != 0; }();
-    if (kq && f.gu_type == 12 && nt >= 2) {   // one token: ggml's own dot below (the same bits, less overhead)
+    // Unsloth UD-Q4_K_XL / UD-Q8_K_XL multi-token kernels: bit-exact against ggml's per-token dot (any group size).
+    // Route AVX-512 CPUs (7800X3D) to 512-bit VNNI kq512 (never downgrade to non-VNNI AVX2 kq256), and AVX2-only CPUs
+    // (Steam Deck Zen 2) to kq256 for nt >= 2.
+    static const bool kq512 = [] { const char* v = std::getenv("STRATA_KQ512"); return cpu_avx512_ok() && (v == nullptr || std::atoi(v) != 0); }();
+    if (kq512 && kq512_supported(f.gu_type) && nt >= 1 && ((f.gu_type == 12 && (f.n_embd % 256) == 0) || (f.gu_type != 12 && (f.n_embd % 32) == 0))) {
+        kq512_gu_rows(f.gu_type, blob, f.gu_row, f.up_off, (int) f.n_embd, act, nt, ff, r0, r1);
+        return;
+    }
+    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return cpu_avx2_ok() && !cpu_avx512_ok() && (v == nullptr || std::atoi(v) != 0); }();
+    if (kq && (f.gu_type == 12 || f.gu_type == 8) && nt >= 2) {   // one token: ggml's own dot below (same bits, less overhead)
         kq256_gu_rows(f.gu_type, blob, f.gu_row, f.up_off, (int) f.n_embd, act, nt, ff, r0, r1);
         return;
     }
-    // A format with only an AVX-2 kernel (IQ4_XS, #415) takes it on AVX-2 CPUs only: an AVX-512 CPU keeps ggml-cpu for
-    // it, as before (its rows would round differently).  Each kernel only for the formats it implements: falling
-    // through an empty switch would leave ff unwritten instead of falling back to ggml-cpu.
-    static const bool cpu512 = cpu_avx512_ok();
-    if (nt >= mt_min && (iq512_supported(f.gu_type) || (!cpu512 && iq256_supported(f.gu_type)))) {
+    // Route AVX-512 supported formats to iq512, and AVX-2-only formats (such as IQ4_XS type 23) to iq256 on AVX-512
+    // CPUs too so 7800X3D/Zen4 does not fall back to single-token ggml-cpu on IQ4_XS multi-token windows.
+    if (nt >= mt_min && (iq512_supported(f.gu_type) || iq256_supported(f.gu_type))) {
         if (avx512 && iq512_supported(f.gu_type)) {
             iq512_gu_rows(f.gu_type, blob, f.gu_row, f.up_off, (int) f.n_embd, act, nt, ff, r0, r1);
             return;
@@ -253,11 +258,16 @@ void native_down_rows(const NativeFmt& f, const uint8_t* blob, const void* const
     // block instead of once per token; ggml-cpu's dot is single-token.  STRATA_NO_IQ4NL falls back to it.
     static const bool iq4nl_mt = std::getenv("STRATA_NO_IQ4NL") == nullptr;
     static const int mt_min = [] { const char* e = std::getenv("STRATA_IQ_MT_MIN"); return e ? std::atoi(e) : 2; }();
-    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return v != nullptr && std::atoi(v) != 0; }();
+    static const bool kq512 = [] { const char* v = std::getenv("STRATA_KQ512"); return cpu_avx512_ok() && (v == nullptr || std::atoi(v) != 0); }();
+    if (kq512 && kq512_supported(f.d_type) && nt >= 1 && ((f.d_type == 12 && (f.n_ff % 256) == 0) || (f.d_type != 12 && (f.n_ff % 32) == 0))) {
+        kq512_rows(f.d_type, blob + f.down_off, f.d_row, (int) f.n_ff, hq, nt, out, r0, r1);
+        return;
+    }
+    static const bool kq = [] { const char* v = std::getenv("STRATA_KQ256"); return !cpu_avx512_ok() && (v == nullptr || std::atoi(v) != 0); }();
     // Both multi-token kernels below are /arch:AVX2 translation units (kq_avx2.cpp and iq_avx2.cpp),
     // so a CPU without AVX2 has to reach ggml-cpu's vec_dot instead - same reasoning as the gate/up
     // rows above, where `avx512` tested cpu_avx512_ok() and `avx2` did not.
-    if (cpu_avx2_ok() && kq && nt >= 2 && (f.d_type == 7 || f.d_type == 8)) {   // Q5_1 / Q8_0 down: bit-exact, any group size
+    if (cpu_avx2_ok() && kq && nt >= 2 && (f.d_type == 7 || f.d_type == 8 || f.d_type == 12)) {   // Q5_1 / Q8_0 / Q4_K down: bit-exact, any group size
         kq256_rows(f.d_type, blob + f.down_off, f.d_row, (int) f.n_ff, hq, nt, out, r0, r1);
         return;
     }

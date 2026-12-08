@@ -283,17 +283,54 @@ __global__ void control_kernel(float* cur, int cs_, const float* msg, int ms, co
     c = c - f * c + g * msg[t * ms + i];
 }
 
+__device__ __forceinline__ uint16_t f32_to_bf16_rne(float v) {
+    uint32_t u = __float_as_uint(v);
+    if ((u & 0x7fffffffu) > 0x7f800000u) u = (u >> 16) | 64u;
+    else u = (u + (0x7fffu + ((u >> 16) & 1u))) >> 16;
+    return (uint16_t) u;
+}
+
+template <bool OUT_BF16>
 __global__ void norm_cat_pair_kernel(const float* __restrict__ x, int xs, const float* __restrict__ msg, int ms,
-                                     float* __restrict__ cat, int n, float eps) {
+                                     void* __restrict__ cat_out, int n, float eps) {
     __shared__ float part[32];
     const int t = (int) blockIdx.x, side = (int) blockIdx.y;
     const float* xr = side == 0 ? (x + (size_t) t * xs) : (msg + (size_t) t * ms);
-    float* yr = cat + (size_t) t * (2 * n) + (size_t) side * n;
+    const bool vec4 = OUT_BF16 && ((n & 3) == 0) && (((uintptr_t) xr & 15u) == 0);
     float ss = 0.f;
-    for (int i = threadIdx.x; i < n; i += blockDim.x) ss += xr[i] * xr[i];
+    if (vec4) {
+        const int n4 = n >> 2;
+        const float4* x4 = reinterpret_cast<const float4*>(xr);
+        for (int i = threadIdx.x; i < n4; i += blockDim.x) {
+            const float4 v = x4[i];
+            ss += v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w;
+        }
+    } else {
+        for (int i = threadIdx.x; i < n; i += blockDim.x) ss += xr[i] * xr[i];
+    }
     ss = block_sum(ss, part);
     const float r = 1.0f / sqrtf(ss / float(n) + eps);
-    for (int i = threadIdx.x; i < n; i += blockDim.x) yr[i] = xr[i] * r;
+    if constexpr (OUT_BF16) {
+        uint16_t* yr = reinterpret_cast<uint16_t*>(cat_out) + (size_t) t * (2 * n) + (size_t) side * n;
+        if (vec4 && (((uintptr_t) yr & 7u) == 0)) {
+            const int n4 = n >> 2;
+            const float4* x4 = reinterpret_cast<const float4*>(xr);
+            uint2* y2 = reinterpret_cast<uint2*>(yr);
+            for (int i = threadIdx.x; i < n4; i += blockDim.x) {
+                const float4 v = x4[i];
+                const uint32_t b0 = f32_to_bf16_rne(v.x * r);
+                const uint32_t b1 = f32_to_bf16_rne(v.y * r);
+                const uint32_t b2 = f32_to_bf16_rne(v.z * r);
+                const uint32_t b3 = f32_to_bf16_rne(v.w * r);
+                y2[i] = make_uint2(b0 | (b1 << 16), b2 | (b3 << 16));
+            }
+        } else {
+            for (int i = threadIdx.x; i < n; i += blockDim.x) yr[i] = f32_to_bf16_rne(xr[i] * r);
+        }
+    } else {
+        float* yr = reinterpret_cast<float*>(cat_out) + (size_t) t * (2 * n) + (size_t) side * n;
+        for (int i = threadIdx.x; i < n; i += blockDim.x) yr[i] = xr[i] * r;
+    }
 }
 
 __global__ void control_apply_norm_kernel(const float* __restrict__ cur, int cs_, const float* __restrict__ msg, int ms,
@@ -307,7 +344,49 @@ __global__ void control_apply_norm_kernel(const float* __restrict__ cur, int cs_
     const float* gr = gain + (size_t) t * n;
     const float* fr = forget + (size_t) t * n;
     float* yr = out + (size_t) t * os;
-    if (n <= kMixNormHeld * (int) blockDim.x) {
+    const bool vec4 = ((n & 3) == 0) &&
+                      ((((uintptr_t) cr | (uintptr_t) mr | (uintptr_t) gr | (uintptr_t) fr | (uintptr_t) yr |
+                         (uintptr_t) norm_w) & 15u) == 0);
+    if (vec4 && (n >> 2) <= kMixNormHeld * (int) blockDim.x) {
+        const int n4 = n >> 2;
+        const float4* c4 = reinterpret_cast<const float4*>(cr);
+        const float4* m4 = reinterpret_cast<const float4*>(mr);
+        const float4* g4 = reinterpret_cast<const float4*>(gr);
+        const float4* f4 = reinterpret_cast<const float4*>(fr);
+        const float4* w4 = reinterpret_cast<const float4*>(norm_w);
+        float4* y4 = reinterpret_cast<float4*>(yr);
+        float4 cv[kMixNormHeld];
+        float ss = 0.f;
+#pragma unroll
+        for (int h = 0; h < kMixNormHeld; ++h) {
+            const int i = threadIdx.x + h * (int) blockDim.x;
+            if (i < n4) {
+                const float4 c0 = c4[i], mv = m4[i], gv = g4[i], fv = f4[i];
+                float4 c;
+                c.x = c0.x - tanhf(fv.x) * c0.x + tanhf(gv.x) * mv.x;
+                c.y = c0.y - tanhf(fv.y) * c0.y + tanhf(gv.y) * mv.y;
+                c.z = c0.z - tanhf(fv.z) * c0.z + tanhf(gv.z) * mv.z;
+                c.w = c0.w - tanhf(fv.w) * c0.w + tanhf(gv.w) * mv.w;
+                cv[h] = c;
+                ss += c.x * c.x + c.y * c.y + c.z * c.z + c.w * c.w;
+            }
+        }
+        ss = block_sum(ss, part);
+        const float r = 1.0f / sqrtf(ss / float(n) + eps);
+#pragma unroll
+        for (int h = 0; h < kMixNormHeld; ++h) {
+            const int i = threadIdx.x + h * (int) blockDim.x;
+            if (i < n4) {
+                const float4 c = cv[h];
+                if (w4) {
+                    const float4 wv = w4[i];
+                    y4[i] = make_float4(c.x * r * wv.x, c.y * r * wv.y, c.z * r * wv.z, c.w * r * wv.w);
+                } else {
+                    y4[i] = make_float4(c.x * r, c.y * r, c.z * r, c.w * r);
+                }
+            }
+        }
+    } else if (n <= kMixNormHeld * (int) blockDim.x) {
         float cv[kMixNormHeld];
         float ss = 0.f;
 #pragma unroll
@@ -353,16 +432,33 @@ __global__ void ctrl_down_bf16_kernel(CtrlDownSet d, int n_embd, int rank, int r
     const float* cur_base = d.cur[j] + (size_t) r0 * d.cur_stride[j];
     const float* msg_base = d.msg[j] + (size_t) r0 * d.msg_stride[j];
     const int cs_ = d.cur_stride[j], ms = d.msg_stride[j];
+    const bool vec4 = ((n_embd & 3) == 0) && ((cs_ & 3) == 0) && ((ms & 3) == 0) &&
+                      ((((uintptr_t) cur_base | (uintptr_t) msg_base) & 15u) == 0);
     float sa[COLS], sb[COLS];
 #pragma unroll
     for (int c = 0; c < COLS; ++c) sa[c] = 0.f, sb[c] = 0.f;
-    for (int i = threadIdx.x; i < n_embd; i += blockDim.x) {
+    if (vec4) {
+        const int n4 = n_embd >> 2, cs4 = cs_ >> 2, ms4 = ms >> 2;
+        const float4* cur4 = reinterpret_cast<const float4*>(cur_base);
+        const float4* msg4 = reinterpret_cast<const float4*>(msg_base);
+        for (int i4 = threadIdx.x; i4 < n4; i4 += blockDim.x) {
 #pragma unroll
-        for (int c = 0; c < COLS; ++c) {
-            const float cv = cur_base[(size_t) c * cs_ + i];
-            const float mv = msg_base[(size_t) c * ms + i];
-            sa[c] += cv * cv;
-            sb[c] += mv * mv;
+            for (int c = 0; c < COLS; ++c) {
+                const float4 cv = cur4[(size_t) c * cs4 + i4];
+                const float4 mv = msg4[(size_t) c * ms4 + i4];
+                sa[c] += cv.x * cv.x + cv.y * cv.y + cv.z * cv.z + cv.w * cv.w;
+                sb[c] += mv.x * mv.x + mv.y * mv.y + mv.z * mv.z + mv.w * mv.w;
+            }
+        }
+    } else {
+        for (int i = threadIdx.x; i < n_embd; i += blockDim.x) {
+#pragma unroll
+            for (int c = 0; c < COLS; ++c) {
+                const float cv = cur_base[(size_t) c * cs_ + i];
+                const float mv = msg_base[(size_t) c * ms + i];
+                sa[c] += cv * cv;
+                sb[c] += mv * mv;
+            }
         }
     }
 #pragma unroll
@@ -380,12 +476,41 @@ __global__ void ctrl_down_bf16_kernel(CtrlDownSet d, int n_embd, int rank, int r
     float acc[COLS];
 #pragma unroll
     for (int c = 0; c < COLS; ++c) acc[c] = 0.f;
-    for (int i = threadIdx.x; i < n_embd; i += blockDim.x) {
-        const float w0 = bf16_val(wl[i]), w1 = bf16_val(wr[i]);
+    if (vec4 && ((((uintptr_t) wl | (uintptr_t) wr) & 7u) == 0)) {
+        const int n4 = n_embd >> 2, cs4 = cs_ >> 2, ms4 = ms >> 2;
+        const float4* cur4 = reinterpret_cast<const float4*>(cur_base);
+        const float4* msg4 = reinterpret_cast<const float4*>(msg_base);
+        const uint2* wl4 = reinterpret_cast<const uint2*>(wl);
+        const uint2* wr4 = reinterpret_cast<const uint2*>(wr);
+        for (int i4 = threadIdx.x; i4 < n4; i4 += blockDim.x) {
+            const uint2 l2 = wl4[i4], r2 = wr4[i4];
+            const float l0 = bf16_val((uint16_t) (l2.x & 0xFFFFu)), l1 = bf16_val((uint16_t) (l2.x >> 16));
+            const float l2v = bf16_val((uint16_t) (l2.y & 0xFFFFu)), l3 = bf16_val((uint16_t) (l2.y >> 16));
+            const float r0v = bf16_val((uint16_t) (r2.x & 0xFFFFu)), r1 = bf16_val((uint16_t) (r2.x >> 16));
+            const float r2v = bf16_val((uint16_t) (r2.y & 0xFFFFu)), r3 = bf16_val((uint16_t) (r2.y >> 16));
 #pragma unroll
-        for (int c = 0; c < COLS; ++c) {
-            acc[c] = fmaf(w0, cur_base[(size_t) c * cs_ + i] * ia[c], acc[c]);
-            acc[c] = fmaf(w1, msg_base[(size_t) c * ms + i] * ib[c], acc[c]);
+            for (int c = 0; c < COLS; ++c) {
+                const float4 cv = cur4[(size_t) c * cs4 + i4];
+                const float4 mv = msg4[(size_t) c * ms4 + i4];
+                const float a = ia[c], b = ib[c];
+                acc[c] = fmaf(l0, cv.x * a, acc[c]);
+                acc[c] = fmaf(r0v, mv.x * b, acc[c]);
+                acc[c] = fmaf(l1, cv.y * a, acc[c]);
+                acc[c] = fmaf(r1, mv.y * b, acc[c]);
+                acc[c] = fmaf(l2v, cv.z * a, acc[c]);
+                acc[c] = fmaf(r2v, mv.z * b, acc[c]);
+                acc[c] = fmaf(l3, cv.w * a, acc[c]);
+                acc[c] = fmaf(r3, mv.w * b, acc[c]);
+            }
+        }
+    } else {
+        for (int i = threadIdx.x; i < n_embd; i += blockDim.x) {
+            const float w0 = bf16_val(wl[i]), w1 = bf16_val(wr[i]);
+#pragma unroll
+            for (int c = 0; c < COLS; ++c) {
+                acc[c] = fmaf(w0, cur_base[(size_t) c * cs_ + i] * ia[c], acc[c]);
+                acc[c] = fmaf(w1, msg_base[(size_t) c * ms + i] * ib[c], acc[c]);
+            }
         }
     }
 #pragma unroll
@@ -1169,8 +1294,9 @@ __global__ void ink_softmax_kernel(AttnArgs a, int t0, int nk_max, float* norm) 
     if (tid == 0) norm[blockIdx.x] = sum + expf(-m);
 }
 
-template <int VF>
-__global__ void __launch_bounds__(1024) ink_value_kernel(AttnArgs a, int t0, int nk_max, float* parts, int n_parts) {
+template <int VF, bool SINGLE_PART = false>
+__global__ void __launch_bounds__(1024) ink_value_kernel(AttnArgs a, int t0, int nk_max, float* parts, int n_parts,
+                                                         const float* __restrict__ norm) {
     extern __shared__ float sums[];
     const int per = a.n_head / a.n_kv, lh = a.dim / 32;
     const int tt = (int) blockIdx.x / a.n_kv, g = (int) blockIdx.x % a.n_kv, t = t0 + tt;
@@ -1220,7 +1346,17 @@ __global__ void __launch_bounds__(1024) ink_value_kernel(AttnArgs a, int t0, int
     for (int e = tid; e < per * a.dim; e += (int) blockDim.x) {
         float total = 0.0f;
         for (int w = 0; w < warps; ++w) total += sums[(size_t) w * per * a.dim + e];
-        parts[((head0 + e / a.dim) * n_parts + blockIdx.y) * a.dim + e % a.dim] = total;
+        if constexpr (SINGLE_PART) {
+            const int hp = e / a.dim, d = e % a.dim;
+            const int h = g * per + hp;
+            const float inv = 1.0f / norm[head0 + hp];
+            const size_t at = ((size_t) t * a.n_head + h) * a.dim + d;
+            float val = total * inv;
+            if (a.gate) val *= 1.0f / (1.0f + expf(-a.gate[at]));
+            a.out[at] = val;
+        } else {
+            parts[((head0 + e / a.dim) * n_parts + blockIdx.y) * a.dim + e % a.dim] = total;
+        }
     }
 }
 
@@ -1239,9 +1375,15 @@ __global__ void ink_join_kernel(AttnArgs a, int t0, const float* parts, int n_pa
 }
 
 static int score_steps(int rows, int nk_max) {
-    int dev = 0, sms = 1;
-    if (cudaGetDevice(&dev) != cudaSuccess || cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) != cudaSuccess)
-        return kScoreSteps;
+    static std::atomic<int> sms_cache[16];
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) return kScoreSteps;
+    int sms = sms_cache[dev].load(std::memory_order_relaxed);
+    if (sms == 0) {
+        if (cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) != cudaSuccess || sms <= 0)
+            return kScoreSteps;
+        sms_cache[dev].store(sms, std::memory_order_relaxed);
+    }
     int steps = kScoreSteps;
     for (; steps > 1; steps /= 2) {
         const long long keys = (long long) kScoreWarps * kScoreKeys * steps;
@@ -1512,13 +1654,23 @@ int flash_ptx() {
 }
 
 bool flash_device_ok() {
-    int dev = 0, major = 0;
-    if (cudaGetDevice(&dev) != cudaSuccess ||
-        cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) {
+    static std::atomic<int> ok_cache[16];
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 16) {
         cudaGetLastError();
         return false;
     }
-    return major >= 8 && flash_ptx() >= 80;
+    int v = ok_cache[dev].load(std::memory_order_relaxed);
+    if (v == 0) {
+        int major = 0;
+        if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) {
+            cudaGetLastError();
+            return false;
+        }
+        v = (major >= 8 && flash_ptx() >= 80) ? 2 : 1;
+        ok_cache[dev].store(v, std::memory_order_relaxed);
+    }
+    return v == 2;
 }
 
 template <int KF, int VF, int G, int TOKENS>
@@ -1613,8 +1765,15 @@ void control_apply(float* cur, int cur_stride, const float* msg, int msg_stride,
 void norm_cat_pair(const float* x, int x_stride, const float* msg, int msg_stride, float* cat, int n, int rows,
                    float eps, void* stream) {
     if (rows <= 0) return;
-    norm_cat_pair_kernel<<<dim3((unsigned) rows, 2u), 256, 0, cs(stream)>>>(x, x_stride, msg, msg_stride, cat, n, eps);
+    norm_cat_pair_kernel<false><<<dim3((unsigned) rows, 2u), 256, 0, cs(stream)>>>(x, x_stride, msg, msg_stride, cat, n, eps);
     check("norm_cat_pair");
+}
+
+void norm_cat_pair_bf16(const float* x, int x_stride, const float* msg, int msg_stride, uint16_t* cat_bf16, int n,
+                        int rows, float eps, void* stream) {
+    if (rows <= 0) return;
+    norm_cat_pair_kernel<true><<<dim3((unsigned) rows, 2u), 256, 0, cs(stream)>>>(x, x_stride, msg, msg_stride, cat_bf16, n, eps);
+    check("norm_cat_pair_bf16");
 }
 
 void control_apply_norm(const float* cur, int cur_stride, const float* msg, int msg_stride, const float* gain,
@@ -1745,8 +1904,10 @@ void qkv_post(const QkvPost& p, void* stream) {
     const int kvd = p.kv_heads * p.dim;
     const int rows = p.rows > 0 ? p.rows : 1;
     auto run_apart = [&] {
-        conv(p.k, kvd, p.k_conv, p.dk, p.kv_heads, p.k_hist, p.hist_stride, p.nc, rows, stream);
-        conv(p.v, kvd, p.v_conv, p.dv, p.kv_heads, p.v_hist, p.hist_stride, p.nc, rows, stream);
+        conv(p.k, kvd, p.k_conv, p.dk, p.kv_heads, p.k_hist, p.hist_stride, p.nc, rows, stream,
+             p.k_snap, p.snap_stride, p.snaps);
+        conv(p.v, kvd, p.v_conv, p.dv, p.kv_heads, p.v_hist, p.hist_stride, p.nc, rows, stream,
+             p.v_snap, p.snap_stride, p.snaps);
         clip(p.q, p.dim, p.heads, rows, p.q_clip, p.qk_thr, stream);
         clip(p.k, p.dim, p.kv_heads, rows, nullptr, p.qk_thr, stream);
         norm_rows(p.v, p.dim, nullptr, p.v, p.dim, p.dim, rows * p.kv_heads, p.rms_eps, stream);
@@ -1878,11 +2039,19 @@ void attend(const float* q, const float* r, const float* sink, const float* rel_
             };
             const auto run_value = [&](int m, int t0) {
                 const dim3 vg((unsigned) (m * kv_heads), (unsigned) n_parts);
-#define INK_VK(VF) ink_value_kernel<VF><<<vg, warps * 32, value_shared, cs(stream)>>>(a, t0, nk_max, parts, n_parts)
-                if (vc.fmt == kQ8) INK_VK(kQ8);
-                else if (vc.fmt == kQ4) INK_VK(kQ4);
-                else INK_VK(kF16);
+                if (n_parts == 1) {
+#define INK_VK1(VF) ink_value_kernel<VF, true><<<vg, warps * 32, value_shared, cs(stream)>>>(a, t0, nk_max, parts, 1, norm)
+                    if (vc.fmt == kQ8) INK_VK1(kQ8);
+                    else if (vc.fmt == kQ4) INK_VK1(kQ4);
+                    else INK_VK1(kF16);
+#undef INK_VK1
+                } else {
+#define INK_VK(VF) ink_value_kernel<VF, false><<<vg, warps * 32, value_shared, cs(stream)>>>(a, t0, nk_max, parts, n_parts, norm)
+                    if (vc.fmt == kQ8) INK_VK(kQ8);
+                    else if (vc.fmt == kQ4) INK_VK(kQ4);
+                    else INK_VK(kF16);
 #undef INK_VK
+                }
             };
             for (int t0 = 0; t0 < rows; t0 += chunk) {
                 const int m = std::min(chunk, rows - t0);
@@ -1892,8 +2061,10 @@ void attend(const float* q, const float* r, const float* sink, const float* rel_
                 check("ink_softmax");
                 run_value(m, t0);
                 check("ink_value");
-                ink_join_kernel<<<(unsigned) (m * heads), 128, 0, cs(stream)>>>(a, t0, parts, n_parts, norm);
-                check("ink_join");
+                if (n_parts > 1) {
+                    ink_join_kernel<<<(unsigned) (m * heads), 128, 0, cs(stream)>>>(a, t0, parts, n_parts, norm);
+                    check("ink_join");
+                }
             }
             return;
         }
@@ -1949,11 +2120,17 @@ __global__ void situ_kernel(const float* __restrict__ gu, float* __restrict__ h,
     const int r = blockIdx.y, i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n_ff) return;
     float s = 1.f;
-    for (int k = 0; k < g.n; ++k)
-        if (r >= g.start[k] && r < g.start[k + 1]) {
-            s = g.scale[k];
-            break;
+    if (g.n == 1) {
+        s = g.scale[0];
+    } else if (g.n > 1) {
+        int lo = 0, hi = g.n - 1;
+        while (lo < hi) {
+            const int mid = (lo + hi) >> 1;
+            if (r >= g.start[mid + 1]) lo = mid + 1;
+            else hi = mid;
         }
+        s = g.scale[lo];
+    }
     float a = gu[(size_t) r * 2 * n_ff + i], b = gu[(size_t) r * 2 * n_ff + n_ff + i];
     if (s != 1.f) {
         a *= s;
@@ -2297,10 +2474,35 @@ __global__ void dspark_rnn_kernel(float* __restrict__ state, const float* __rest
     out_vec[i] = tanhf(proj[2 * rank + i] + (bias ? bias[2 * rank + i] : 0.f));
 }
 
-__global__ void dspark_bias_kernel(float* __restrict__ logits, const float* __restrict__ delta,
-                                   const float* __restrict__ bias, int n) {
-    const int i = (int) (blockIdx.x * blockDim.x + threadIdx.x);
-    if (i < n) logits[i] += delta[i] + (bias ? bias[i] : 0.f);
+__global__ void dspark_bias_likeliest_kernel(const float* __restrict__ logits, const float* __restrict__ delta,
+                                             const float* __restrict__ bias, int n_real, float cap,
+                                             Likeliest* __restrict__ out) {
+    __shared__ float part[32];
+    __shared__ int first[32];
+    const int tid = (int) threadIdx.x;
+    auto eval = [&](int i) -> float {
+        float v = logits[i] + (delta[i] + (bias ? bias[i] : 0.f));
+        if (cap > 0.f) v = cap * tanhf(v / cap);
+        return v;
+    };
+    float m = neg_inf();
+    for (int i = tid; i < n_real; i += (int) blockDim.x) m = fmaxf(m, eval(i));
+    m = block_max(m, part);
+    int at = n_real;
+    float sum = 0.0f;
+    for (int i = tid; i < n_real; i += (int) blockDim.x) {
+        const float v = eval(i);
+        if (v == m) at = min(at, i);
+        if (v > m - 20.0f) sum += expf(v - m);
+    }
+#pragma unroll
+    for (int o = 16; o > 0; o >>= 1) at = min(at, __shfl_xor_sync(0xffffffffu, at, o, 32));
+    if ((tid & 31) == 0) first[tid >> 5] = at;
+    sum = block_sum(sum, part);
+    if (tid != 0) return;
+    for (int k = 1; k < (int) blockDim.x / 32; ++k) at = min(at, first[k]);
+    out->token = at < n_real ? at : 0;
+    out->prob = 1.0f / sum;
 }
 
 }  // namespace
@@ -2372,10 +2574,11 @@ void dspark_rnn_step(float* state, const float* proj, const float* bias, float* 
     check("dspark_rnn_step");
 }
 
-void dspark_add_bias(float* logits, const float* delta, const float* bias, int n, void* stream) {
-    if (n <= 0) return;
-    dspark_bias_kernel<<<blocks_for((size_t) n, 256), 256, 0, cs(stream)>>>(logits, delta, bias, n);
-    check("dspark_add_bias");
+void dspark_bias_likeliest(const float* logits, const float* delta, const float* bias, int n_real, float cap,
+                           Likeliest* out, void* stream) {
+    if (n_real <= 0) return;
+    dspark_bias_likeliest_kernel<<<1, 1024, 0, cs(stream)>>>(logits, delta, bias, n_real, cap, out);
+    check("dspark_bias_likeliest");
 }
 
 }  // namespace strata::poly::ink

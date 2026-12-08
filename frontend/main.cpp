@@ -537,8 +537,17 @@ void strata_mtp_facts(const std::vector<std::string> & engine_args, const std::s
     // wrote 4.08-4.15, 3.57-3.59 and 3.58-3.59 tokens/s against 3.89-3.96, 3.65-3.69 and 3.46-3.50, and peaked at the
     // same 7,368 MiB of GPU memory. A folder made with one (which an earlier build did) has another stamp and is made
     // again without it.
+    std::vector<std::string> mtp_files;
+    if (embedded && splits > 1) {
+        if (!model_shards(file, splits, mtp_files, err)) {
+            f.mtp_why = err;
+            return;
+        }
+    } else {
+        mtp_files.push_back(file);
+    }
     std::vector<ShardStamp> stamp;
-    if (!stamp_shards({file}, stamp, err)) {
+    if (!stamp_shards(mtp_files, stamp, err)) {
         f.mtp_why = err;
         return;
     }

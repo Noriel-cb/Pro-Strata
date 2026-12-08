@@ -82,8 +82,7 @@ struct Options {
                                   ///< with the CPU's share computed meanwhile); under it the CPU computes every
                                   ///< expert outside VRAM (moe()).  1: an answer's windows stream their misses too
     bool stage_overlap = false;   ///< opt-in: copy a single staging round under the cached experts' kernels
-    bool mmq_tab = false;         ///< opt-in: a layer's cached experts in launches of up to Mmq::kTab wherever their slots lie,
-                                  ///< when that is fewer launches than one per run of adjacent slots
+    bool mmq_tab = false;         ///< opt-in: pointer-table MMQ (a layer's cached experts in launches of up to Mmq::kTab wherever their slots lie)
     int expert_swaps = -1;        ///< experts on their way into the cache at a time while an answer is written, each
                                   ///< to the slot of one the answer uses less; 0: the cache stays as it was loaded;
                                   ///< below 0: 64, or 0 under tight memory
@@ -571,6 +570,8 @@ protected:
     void guess_block(int32_t token);
     const Image* image_at(int64_t row) const;
     bool input(int32_t token, int64_t row, float* dst) const;
+    int bf16_min_n() const noexcept;
+    int mmq_min_n() const noexcept;
     void lin(const Dev& w, const float* x, float* y, int n, const void* xq = nullptr, int rows_per_x = 0);
     void lin_pair(const Dev& w1, const Dev& w2, const float* x, float* y1, float* y2, int n, const void* xq = nullptr);
     /// Multiple projections sharing the same input x (at n >= kStageRows converts x to BF16 / MMQ q8_1 once per type).

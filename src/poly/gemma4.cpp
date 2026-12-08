@@ -264,8 +264,8 @@ void Gemma4::alloc_caches() {
             if (B.swa) kv_swa = B.n_kv;
             else kv_full = B.n_kv;
         }
-        if (kv_full > 0) fattn_full_ = fattn_direct_fits(dim_full_, n_head_, kv_full);
-        if (kv_swa > 0) fattn_swa_ = fattn_direct_fits(dim_swa_, n_head_, kv_swa);
+        if (kv_full > 0) fattn_full_ = fattn_direct_fits(dim_full_, n_head_, kv_full, false);
+        if (kv_swa > 0) fattn_swa_ = fattn_direct_fits(dim_swa_, n_head_, kv_swa, true);
     }
     if (int8()) {
         const bool vq8 = !int8k();   // --kv int8k: the keys' side is codes, the values' stays fp16
@@ -755,15 +755,21 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
         // Direct tensor-core MMA FlashAttention2 over int8/int8k/fp16 cache: zero FP16 twin, zero score scratch.
     } else if (int8()) {
         if (n >= kStageRows && !at) {
-            const int rows = B.swa ? ring_ : (int) (pos + n);
-            twin_cover(std::min<size_t>((size_t) rows * B.n_kv * B.dim, twin_halves_));   // halves a side
-            const int64_t blocks = (int64_t) rows * B.n_kv * (B.dim / kQ8_0Values);
-            dequant_int8_to_f16(B.k_code, B.k_delta, B.k_f16, blocks, st_);
-            uint16_t* v = B.v_f16;
-            if (int8k()) v = B.vals;   // --kv int8k: the values are the fp16 cache itself
-            else dequant_int8_to_f16(B.v_code, B.v_delta, B.v_f16, blocks, st_);
-            attend_batch(blas_, q_, B.k_f16, v, pos, n, score_, score_floats,
-                         awork_, att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all);
+            if (!int8k() && !sees_all && attend_batch_q8_own(score_floats, B.dim, n_head_, B.n_kv)) {
+                attend_batch(blas_, q_, nullptr, nullptr, pos, n, score_, score_floats, awork_, att_, B.dim, n_head_,
+                             B.n_kv, 1.f, st_, window, ring, sees_all, Kvq8{B.k_code, B.k_delta, false},
+                             Kvq8{B.v_code, B.v_delta, false});
+            } else {
+                const int rows = B.swa ? ring_ : (int) (pos + n);
+                twin_cover(std::min<size_t>((size_t) rows * B.n_kv * B.dim, twin_halves_));   // halves a side
+                const int64_t blocks = (int64_t) rows * B.n_kv * (B.dim / kQ8_0Values);
+                dequant_int8_to_f16(B.k_code, B.k_delta, B.k_f16, blocks, st_);
+                uint16_t* v = B.v_f16;
+                if (int8k()) v = B.vals;   // --kv int8k: the values are the fp16 cache itself
+                else dequant_int8_to_f16(B.v_code, B.v_delta, B.v_f16, blocks, st_);
+                attend_batch(blas_, q_, B.k_f16, v, pos, n, score_, score_floats,
+                             awork_, att_, B.dim, n_head_, B.n_kv, 1.f, st_, window, ring, sees_all);
+            }
         } else if (!B.swa && fdec_ && pos >= fdec_from_ &&
                    (int8k() ? fdec_mixed(q_, Kvq8{B.k_code, B.k_delta, false}, B.vals, pos, n, at, at ? room(n) : 0,
                                          att_, B.dim, n_head_, B.n_kv, 1.f, score_, score_floats, st_)
@@ -918,7 +924,8 @@ void Gemma4::mlp(const Layer& L, int il, int n, float* out) {
         rms_norm(r_, fp(L.ffn_norm), cur_, n_embd_, n, rms_eps_, st_);
         lin_pair(B.ffn_gate, B.ffn_up, cur_, g_, u_, n);
     }
-    if (n < kStageRows && !opt_.dump && (n_ff_ % 32) == 0 && B.ffn_down.type != kTypeF32 &&
+    const int q8_max = mmq_ ? mmq_min_n() : kStageRows;
+    if (n < q8_max && !opt_.dump && (n_ff_ % 32) == 0 && B.ffn_down.type != kTypeF32 &&
         B.ffn_down.type != kTypeBF16) {
         geglu_q8(g_, u_, q8_, n * n_ff_, st_);
         lin(B.ffn_down, h_, out, n, q8_);
@@ -932,16 +939,21 @@ void Gemma4::mlp(const Layer& L, int il, int n, float* out) {
 // router's copy: the card has it to do while the host routes and computes its experts.
 void Gemma4::moe_shared(const Layer& L, int il, int n) {
     ck(cudaMemsetAsync(fo_, 0, (size_t) n * n_embd_ * sizeof(float), cs(st_)), "experts");
-    mlp(L, il, n, cur_);
-    rms_norm(cur_, fp(blocks_[(size_t) il].post_mlp), mlp_, n_embd_, n, rms_eps_, st_);
-    dbg("mlp", il, mlp_, n_embd_);
+    if (!opt_.dump) {
+        mlp(L, il, n, mlp_);
+    } else {
+        mlp(L, il, n, cur_);
+        rms_norm(cur_, fp(blocks_[(size_t) il].post_mlp), mlp_, n_embd_, n, rms_eps_, st_);
+        dbg("mlp", il, mlp_, n_embd_);
+    }
 }
 
 // The routed experts' sum is normed, the MLP's output is added, their sum is normed again and goes into the
 // residual, which the layer then scales.
 void Gemma4::layer_tail(Layer&, int il, int n) {
     const Block& B = blocks_[(size_t) il];
-    gemma4_tail(fo_, fp(B.post_moe), mlp_, fp(B.post_ffn), r_, B.out_scale, n_embd_, n, rms_eps_, st_);
+    gemma4_tail(fo_, fp(B.post_moe), mlp_, fp(B.post_ffn), r_, B.out_scale, n_embd_, n, rms_eps_, st_,
+                opt_.dump ? nullptr : fp(B.post_mlp));
 }
 
 // The MLP's output is the head's, and the tail adds it to the experts'.

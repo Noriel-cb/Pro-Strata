@@ -11,6 +11,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <stdexcept>
 
 namespace strata::kernels {
 namespace {
@@ -63,6 +64,10 @@ __global__ void route_prior_k(const float* __restrict__ logits, const int32_t* _
             const float op = __shfl_xor_sync(0xffffffffu, bp, m, 32);
             if (ob > best || (ob == best && oe < be)) { best = ob; be = oe; bp = op; }
         }
+        if (be >= NE) {
+            be = rank;
+            bp = 0.0f;
+        }
         if ((be & 31) == lane) s[be >> 5] = -FLT_MAX;
         if (lane == rank) { id[rank] = be; sel_p = bp; }
         sel_sum += bp;                                      // the same on every lane
@@ -76,6 +81,8 @@ void route_prior_top10(const float* logits, const int32_t* res_layer, float lamb
                              int n_tok, void* stream) {
     if (n_tok <= 0) return;
     route_prior_k<512, 10><<<n_tok, 32, 0, (cudaStream_t) stream>>>(logits, res_layer, lambda, ids, weights);
+    const cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) throw std::runtime_error(cudaGetErrorString(e));
 }
 
 bool route_prior_topk_supported(int n_expert, int k) {
@@ -89,6 +96,10 @@ void route_prior_topk(const float* logits, const int32_t* res_layer, float lambd
         route_prior_k<512, 10><<<n_tok, 32, 0, (cudaStream_t) stream>>>(logits, res_layer, lambda, ids, weights);
     else if (n_expert == 256 && k == 8)
         route_prior_k<256, 8><<<n_tok, 32, 0, (cudaStream_t) stream>>>(logits, res_layer, lambda, ids, weights);
+    else
+        throw std::invalid_argument("route_prior_topk: unsupported (n_expert, k)");
+    const cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) throw std::runtime_error(cudaGetErrorString(e));
 }
 
 }  // namespace strata::kernels

@@ -77,8 +77,18 @@ bool ple_consts_from_gguf(const std::string& gguf_path, PleConsts& out, std::str
             err = "incomplete qwen4exp.ple.* metadata in " + gguf_path;
             return false;
         }
-        for (int i = 0; i < NGRAM_SIZE; ++i) out.mult[i] = mult->items[(size_t) i].u;
+        for (int i = 0; i < NGRAM_SIZE; ++i) {
+            if (!mult->items[(size_t) i].is_num()) {
+                err = "qwen4exp.ple.layer_multipliers[" + std::to_string(i) + "] is not numeric";
+                return false;
+            }
+            out.mult[i] = mult->items[(size_t) i].u;
+        }
         for (int i = 0; i < PLE_N_HEADS; ++i) {
+            if (!vocab->items[(size_t) i].is_num() || !off->items[(size_t) i].is_num()) {
+                err = "qwen4exp.ple head metadata[" + std::to_string(i) + "] is not numeric";
+                return false;
+            }
             out.vocab[i] = vocab->items[(size_t) i].u;
             out.offset[i] = off->items[(size_t) i].u;
             if (out.vocab[i] == 0) {

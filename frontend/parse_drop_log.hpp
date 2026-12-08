@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstddef>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -122,10 +123,22 @@ public:
         if (text_mode_.find(request) != text_mode_.end()) {
             return "";
         }
+        while (text_mode_.size() >= MAX_TRACKED && !text_mode_order_.empty()) {
+            const std::string oldest = std::move(text_mode_order_.front());
+            text_mode_order_.pop_front();
+            text_mode_.erase(oldest);
+        }
         if (text_mode_.size() >= MAX_TRACKED) {
             text_mode_.clear();
+            text_mode_order_.clear();
         }
         text_mode_.insert(request);
+        text_mode_order_.push_back(request);
+        if (text_mode_order_.size() > MAX_TRACKED * 2) {
+            while (!text_mode_order_.empty() && text_mode_.find(text_mode_order_.front()) == text_mode_.end()) {
+                text_mode_order_.pop_front();
+            }
+        }
         partial_.erase(request);
         return "chat parse switched to text mode (" + one_line(trigger) + "); streaming remaining output as content (" +
                std::to_string(utf8_chars(text)) + " chars)";
@@ -152,6 +165,7 @@ private:
     mutable std::mutex mu_;
     std::unordered_map<std::string, size_t> partial_;
     std::unordered_set<std::string> text_mode_;
+    std::deque<std::string> text_mode_order_;
 };
 
 }  // namespace strata_frontend

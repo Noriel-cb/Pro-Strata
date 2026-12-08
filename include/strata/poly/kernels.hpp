@@ -237,7 +237,7 @@ void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, 
 /// Gemma 4 fused layer tail: r = (r + rms_norm(rms_norm(fo, post_moe) + mlp, post_ffn)) * out_scale.
 /// Replaces 5 sequential elementwise/norm launches with 1 kernel per layer.
 void gemma4_tail(const float* fo, const float* post_moe, const float* mlp, const float* post_ffn, float* r,
-                 float out_scale, int n, int rows, float eps, void* stream);
+                 float out_scale, int n, int rows, float eps, void* stream, const float* post_mlp = nullptr);
 /// Gemma 4 fused post-attn norm + residual add + dual pre-MoE norms (rscale -> rin, pre_moe -> xn, optional Q8_1 xq).
 /// Replaces 4 sequential launches (rms_norm + axpy + rms_norm + add_rms_norm_q8_1) with 1 kernel per layer.
 void gemma4_post_attn_pre_moe(const float* ao, const float* post_attn, float* r, const float* rscale, float* rin,
@@ -361,6 +361,8 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
                   float scale, void* stream, int window = 0, int ring = 0, bool whole = false, Kvq8 kq8 = {},
                   Kvq8 vq8 = {}, uint16_t* kwork = nullptr, uint16_t* vwork = nullptr, size_t work_halves = 0,
                   const float* sinks = nullptr);
+/// True when attend_batch() will run its direct Q8_0 kernel (no FP16 twin cache or kwork/vwork workspace needed).
+bool attend_batch_q8_own(size_t score_floats, int dim, int n_head, int kv_heads);
 /// attend() over int8 caches (store_int8): the same attention, the same order of products and sums.  `q8` is scratch
 /// in the same form for this call's queries (rows * n_head * dim / kQ8_0Values blocks of codes, and as many
 /// deltas).  A score is a dp4a of a lane's own run of codes - the query's against the key's, both 4-aligned - and

@@ -393,7 +393,7 @@ int test_gemma4_direct_and_fdec512() {
             const uint16_t* kh_p = fmt == 2 ? dkh : nullptr;
             const uint16_t* vh_p = fmt != 0 ? dvh : nullptr;
             cudaMemset(dout, 0, q.size() * sizeof(float));
-            if (!fattn_direct_fits(dim, heads, kv_heads) ||
+            if (!fattn_direct_fits(dim, heads, kv_heads, window > 0 && ring > 0) ||
                 !fattn_direct(dq, kq, vq, kh_p, vh_p, pos, n, dout, dim, heads, kv_heads, scale, window, ring,
                               nullptr)) {
                 std::printf("FAIL fattn_direct dim=%d fmt=%d ring=%d: refused\n", dim, fmt, ring);

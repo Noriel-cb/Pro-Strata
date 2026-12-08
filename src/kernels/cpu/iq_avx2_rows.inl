@@ -550,7 +550,7 @@ void gu_rows_nt(int nt, const uint8_t* blob, size_t gu_row, size_t up_off, int n
 template <int TY, bool EX> STRATA_ROWS_FN
 void dot_rows_nt(int nt, const uint8_t* w, size_t row_bytes, int n, const void* const* act, float* const* out, int r0,
                  int r1) {
-    if constexpr (EX) {
+    if constexpr (EX && TY != 23) {
         if (nt >= 7) {   // (a prompt chunk's tokens: one decode of a block for all of them)
             if constexpr (TY == 29) dot_rows_wide_iq1m(w, row_bytes, n, act, nt, out, r0, r1);
             else dot_rows_wide<TY>(w, row_bytes, n, act, nt, out, r0, r1);

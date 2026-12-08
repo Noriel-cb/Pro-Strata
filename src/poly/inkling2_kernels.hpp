@@ -5,6 +5,7 @@
 // (Engine::r_, streams() of n_embd a token) is read and written where it lies.
 #pragma once
 
+#include "strata/poly/kernels.hpp"
 #include <cstdint>
 
 namespace strata::poly::ink {
@@ -34,6 +35,9 @@ void control_apply(float* cur, int cur_stride, const float* msg, int msg_stride,
 /// Fused pair RMS norm without weights: cat[t][0..n) = rms_norm(x[t]), cat[t][n..2n) = rms_norm(msg[t]).
 void norm_cat_pair(const float* x, int x_stride, const float* msg, int msg_stride, float* cat, int n, int rows,
                    float eps, void* stream);
+/// Same as norm_cat_pair, rounding directly to BF16 (matches norm_cat_pair + f32_to_bf16 bit-for-bit).
+void norm_cat_pair_bf16(const float* x, int x_stride, const float* msg, int msg_stride, uint16_t* cat_bf16, int n,
+                        int rows, float eps, void* stream);
 /// Fused control_apply + RMS norm: y = rms_norm(cur - tanh(forget)*cur + tanh(gain)*msg, norm_w, eps) -> out.
 void control_apply_norm(const float* cur, int cur_stride, const float* msg, int msg_stride, const float* gain,
                         const float* forget, const float* norm_w, float* out, int out_stride, int n, int rows,
@@ -187,7 +191,8 @@ void dspark_pack_z(const float* state, const uint16_t* w1_bf16, int32_t prev, co
                    float* z, int rank, int n_embd, void* stream, const int32_t* prev_dev = nullptr, int n_real = 0);
 /// Its gated step on proj [3 * rank] + bias: the state moves, out_vec = tanh of the third part.
 void dspark_rnn_step(float* state, const float* proj, const float* bias, float* out_vec, int rank, void* stream);
-/// logits[i] += delta[i] + bias[i], i < n.
-void dspark_add_bias(float* logits, const float* delta, const float* bias, int n, void* stream);
+/// Fused dspark_add_bias + optional softcap + likeliest (argmax + prob) without writing logits back to HBM.
+void dspark_bias_likeliest(const float* logits, const float* delta, const float* bias, int n_real, float cap,
+                           Likeliest* out, void* stream);
 
 }  // namespace strata::poly::ink

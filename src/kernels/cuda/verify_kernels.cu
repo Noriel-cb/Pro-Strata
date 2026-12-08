@@ -388,8 +388,8 @@ __global__ void __launch_bounds__(S * RG) gdn_step_norm_multi_kernel(float* __re
 // moves to gdn_out_norm_kernel: this kernel leaves the unnormalized output `oc` in y and the second kernel sums the
 // squares by the same warps (columns 32w..32w+31, the same butterfly) in the same order.
 // S26: OUT = false (the commit, whose outputs nobody reads) drops the output reduction and its two barriers; the
-// norm kernel below has the old kernel's code shape (S x RG threads, rg 0 holding oc), which makes it bitwise equal -
-// the 128-thread version differed from the old kernel by 1 ulp in ~7% of the outputs.
+// norm kernel below uses 128 threads (4 warps) with the exact same 4-warp butterfly reduction order (with fp
+// contraction disabled on clang/HIP so oc * oc + shfl matches gdn_step_norm_multi_kernel bit for bit).
 constexpr int GS_COLS = 32;
 template<bool OUT>
 __global__ void __launch_bounds__(GS_COLS * RG) gdn_step_split_kernel(float* __restrict__ state,
@@ -518,38 +518,35 @@ __global__ void __launch_bounds__(GS_COLS * RG) gdn_state_replay_kernel(float* _
         for (int r = 0; r < RPG; ++r) base[r * row_stride] = s[r];
     }
 }
-// y = oc * rsqrt(mean(oc^2) + eps) * gamma * sigmoid(z) per head and token: gdn_step_norm_multi_kernel's tail with its
-// code shape (S x RG threads; rg 0 holds oc, the other row groups contribute 0 to wsum), reading oc from y
+// y = oc * rsqrt(mean(oc^2) + eps) * gamma * sigmoid(z) per head and token: 128 threads (4 warps),
+// bitwise identical 4-warp butterfly sum to gdn_step_norm_multi_kernel without 75% idle threads.
 template<bool Q>
-__global__ void __launch_bounds__(S * RG) gdn_out_norm_kernel(const float* __restrict__ z, const float* __restrict__ gamma,
-                                                             float eps, float* __restrict__ y, int h_v, int T,
-                                                             const int32_t* __restrict__ n_keep, int t_out_begin,
-                                                             GdnQ81* __restrict__ xq) {
-    __shared__ float wsum[S * RG / 32];
-    const int head = blockIdx.x, t = blockIdx.y + t_out_begin, col = threadIdx.x, rg = threadIdx.y;
-    const int tid = rg * S + col;
+__global__ void __launch_bounds__(S) gdn_out_norm_kernel(const float* __restrict__ z, const float* __restrict__ gamma,
+                                                         float eps, float* __restrict__ y, int h_v, int T,
+                                                         const int32_t* __restrict__ n_keep, int t_out_begin,
+                                                         GdnQ81* __restrict__ xq) {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+    __shared__ float wsum[S / 32];
+    const int head = blockIdx.x, t = blockIdx.y + t_out_begin, col = threadIdx.x;
     const int n = n_keep ? *n_keep : T;
     if (t >= n) return;
     const int value_dim = S * h_v;
-    float oc = 0.0f, sq_part = 0.0f;
-    if (rg == 0) {
-        oc = y[(size_t) t * value_dim + head * S + col];
-        sq_part = oc * oc;
-    }
+    const float oc = y[(size_t) t * value_dim + head * S + col];
+    float sq_part = oc * oc;
     for (int o2 = 16; o2 > 0; o2 >>= 1) sq_part += __shfl_xor_sync(0xffffffffu, sq_part, o2);
-    if ((tid & 31) == 0) wsum[tid >> 5] = sq_part;
+    if ((col & 31) == 0) wsum[col >> 5] = sq_part;
     __syncthreads();
-    if (rg == 0) {
-        const float ss = wsum[0] + wsum[1] + wsum[2] + wsum[3];
-        const float scale = rsqrtf(ss / (float) S + eps);
-        const float zz = z[(size_t) t * value_dim + head * S + col];
-        if constexpr (Q) {
-            const float yv = oc * scale * gamma[col] * (1.0f / (1.0f + __expf(-zz)));
-            y[(size_t) t * value_dim + head * S + col] = yv;
-            gdn_q8_1_store(xq, (size_t) (t - t_out_begin) * value_dim + head * S + col, yv);
-        } else {
-            y[(size_t) t * value_dim + head * S + col] = oc * scale * gamma[col] * (1.0f / (1.0f + __expf(-zz)));
-        }
+    const float ss = wsum[0] + wsum[1] + wsum[2] + wsum[3];
+    const float scale = rsqrtf(ss / (float) S + eps);
+    const float zz = z[(size_t) t * value_dim + head * S + col];
+    if constexpr (Q) {
+        const float yv = oc * scale * gamma[col] * (1.0f / (1.0f + __expf(-zz)));
+        y[(size_t) t * value_dim + head * S + col] = yv;
+        gdn_q8_1_store(xq, (size_t) (t - t_out_begin) * value_dim + head * S + col, yv);
+    } else {
+        y[(size_t) t * value_dim + head * S + col] = oc * scale * gamma[col] * (1.0f / (1.0f + __expf(-zz)));
     }
 }
 
@@ -806,13 +803,122 @@ __device__ __forceinline__ void arg_block(float& bv, int& bi, int none) {
 }
 
 // A row's scratch, whatever the launch's row count (one scratch serves windows of every size): its counter, then
-// the blocks' values and indices.
+// the blocks' values, indices, and partial exp sums (for fused argmax_top_prob_map).
 struct ArgRow {
     unsigned counter;
     unsigned pad[3];
     float v[kArgMaxBlocks];
     int i[kArgMaxBlocks];
+    float s[kArgMaxBlocks];
 };
+
+__device__ __forceinline__ void arg_prob_merge(float ov, int oi, float os, float& bv, int& bi, float& bs) {
+    if (os == 0.0f) return;
+    if (bs == 0.0f) {
+        bv = ov; bi = oi; bs = os;
+        return;
+    }
+    if (ov > bv || (ov == bv && oi < bi)) {
+        bs = bs * (bv == ov ? 1.0f : __expf(bv - ov)) + os;
+        bv = ov;
+        bi = oi;
+    } else {
+        bs += os * (ov == bv ? 1.0f : __expf(ov - bv));
+    }
+}
+
+__device__ __forceinline__ void arg_prob_block(float& bv, int& bi, float& bs, int none) {
+    __shared__ float sv[32];
+    __shared__ int si[32];
+    __shared__ float ss[32];
+    for (int off = 16; off > 0; off >>= 1) {
+        const float ov = __shfl_down_sync(0xffffffffu, bv, off);
+        const int oi = __shfl_down_sync(0xffffffffu, bi, off);
+        const float os = __shfl_down_sync(0xffffffffu, bs, off);
+        arg_prob_merge(ov, oi, os, bv, bi, bs);
+    }
+    const int warp = (int) (threadIdx.x >> 5), lane = (int) (threadIdx.x & 31);
+    if (lane == 0) { sv[warp] = bv; si[warp] = bi; ss[warp] = bs; }
+    __syncthreads();
+    if (warp == 0) {
+        const int nw = (int) (blockDim.x >> 5);
+        bv = lane < nw ? sv[lane] : __int_as_float(0xff800000);
+        bi = lane < nw ? si[lane] : none;
+        bs = lane < nw ? ss[lane] : 0.0f;
+        for (int off = 16; off > 0; off >>= 1) {
+            const float ov = __shfl_down_sync(0xffffffffu, bv, off);
+            const int oi = __shfl_down_sync(0xffffffffu, bi, off);
+            const float os = __shfl_down_sync(0xffffffffu, bs, off);
+            arg_prob_merge(ov, oi, os, bv, bi, bs);
+        }
+    }
+}
+
+__global__ void argmax_top_prob_map_kernel(const float* __restrict__ logits, int n, int per_block,
+                                           const int32_t* __restrict__ table, ArgRow* __restrict__ rows,
+                                           int32_t* __restrict__ out, float* __restrict__ probs) {
+    const int row = (int) blockIdx.y, b = (int) blockIdx.x, nb = (int) gridDim.x;
+    unsigned* counter = &rows[row].counter;
+    float* pv = rows[row].v;
+    int* pi = rows[row].i;
+    float* ps = rows[row].s;
+    const float* l = logits + (size_t) row * n;
+    const int lo = b * per_block, hi = min(n, lo + per_block);
+    float bv = __int_as_float(0xff800000);
+    int bi = n;
+    float bs = 0.0f;
+    auto push = [&](float s, int v) {
+        if (s > bv) {
+            bs = (bs > 0.0f ? bs * __expf(bv - s) : 0.0f) + 1.0f;
+            bv = s;
+            bi = v;
+        } else if (bs > 0.0f) {
+            bs += (s == bv ? 1.0f : __expf(s - bv));
+        }
+    };
+    const bool aligned = ((lo & 3) == 0) && (((uintptr_t) l & 15u) == 0);
+    if (aligned) {
+        const int hi4 = hi & ~3;
+        const float4* l4 = reinterpret_cast<const float4*>(l);
+        for (int v = lo + (int) threadIdx.x * 4; v < hi4; v += (int) blockDim.x * 4) {
+            const float4 f = l4[v >> 2];
+            push(f.x, v);
+            push(f.y, v + 1);
+            push(f.z, v + 2);
+            push(f.w, v + 3);
+        }
+        for (int v = hi4 + (int) threadIdx.x; v < hi; v += (int) blockDim.x) push(l[v], v);
+    } else {
+        for (int v = lo + (int) threadIdx.x; v < hi; v += (int) blockDim.x) push(l[v], v);
+    }
+    arg_prob_block(bv, bi, bs, n);
+    __shared__ bool last;
+    if (threadIdx.x == 0) {
+        pv[b] = bv;
+        pi[b] = bi;
+        ps[b] = bs;
+        __threadfence();
+        last = atomicAdd(counter, 1u) == (unsigned) (nb - 1);
+    }
+    __syncthreads();
+    if (!last) return;
+    __threadfence();
+    bv = __int_as_float(0xff800000);
+    bi = n;
+    bs = 0.0f;
+    if ((int) threadIdx.x < nb) {
+        bv = ((volatile const float*) pv)[threadIdx.x];
+        bi = ((volatile const int*) pi)[threadIdx.x];
+        bs = ((volatile const float*) ps)[threadIdx.x];
+    }
+    arg_prob_block(bv, bi, bs, n);
+    if (threadIdx.x == 0) {
+        const int pick = bi < n ? bi : 0;
+        out[row] = table ? table[pick] : pick;
+        probs[row] = bs > 0.0f ? (1.0f / bs) : 0.0f;
+        *counter = 0;
+    }
+}
 
 // grid (blocks, rows): block b scans [b * per_block, +per_block) of its row
 __global__ void argmax_rows_kernel(const float* __restrict__ logits, int n, int per_block, ArgRow* __restrict__ rows,
@@ -890,12 +996,26 @@ __global__ void row_top_prob_split_kernel(const float* __restrict__ logits, int 
 uint64_t argmax_rows_scratch_bytes(int n_rows) { return (uint64_t) n_rows * sizeof(ArgRow); }
 
 void argmax_rows(const float* logits, int n_rows, int n, void* scratch, int32_t* out, void* stream) {
-    if (n_rows <= 0) return;
+    if (n_rows <= 0 || n <= 0) return;
     const int nb = std::min(kArgMaxBlocks, std::max(1, (n + 4095) / 4096));
     const int per_block = (n + nb - 1) / nb;
     argmax_rows_kernel<<<dim3((unsigned) nb, (unsigned) n_rows), kArgThreads, 0, (cudaStream_t) stream>>>(
         logits, n, per_block, (ArgRow*) scratch, out);
     check("argmax_rows");
+}
+
+void argmax_top_prob_map(const float* logits, int n_rows, int n, const int32_t* table, void* scratch,
+                         int32_t* out, float* probs, void* stream) {
+    if (n_rows <= 0 || n <= 0) return;
+    if (!logits || !scratch || !out || !probs) {
+        std::fprintf(stderr, "argmax_top_prob_map: null pointer argument\n");
+        std::exit(1);
+    }
+    const int nb = std::min(kArgMaxBlocks, std::max(1, (n + 4095) / 4096));
+    const int per_block = (((n + nb - 1) / nb) + 3) & ~3;
+    argmax_top_prob_map_kernel<<<dim3((unsigned) nb, (unsigned) n_rows), kArgThreads, 0, (cudaStream_t) stream>>>(
+        logits, n, per_block, table, (ArgRow*) scratch, out, probs);
+    check("argmax_top_prob_map");
 }
 
 uint64_t row_top_prob_scratch_bytes(int n_rows) { return (uint64_t) n_rows * sizeof(TopRow); }
@@ -911,6 +1031,10 @@ void row_top_prob_split(const float* logits, int n_rows, int n_vocab, const int3
 uint64_t argmax_rows_scratch_bytes(int) { return 0; }
 void argmax_rows(const float*, int, int, void*, int32_t*, void*) {
     std::fprintf(stderr, "argmax_rows: not built for this backend\n");
+    std::exit(1);
+}
+void argmax_top_prob_map(const float*, int, int, const int32_t*, void*, int32_t*, float*, void*) {
+    std::fprintf(stderr, "argmax_top_prob_map: not built for this backend\n");
     std::exit(1);
 }
 uint64_t row_top_prob_scratch_bytes(int) { return 0; }
@@ -1042,10 +1166,9 @@ bool gdn_commit_layers(float* state, int64_t state_stride, int64_t conv_off, con
                        int conv_channels, int h_k, int h_v, int n_max, int n_layers, const int32_t* n_keep, void* stream) {
     // the per-layer commit's kernel choice (gdn_step_norm_multi below): only its state-only kernel is batched here
     static const bool per_layer = [] {
-        const char* sp = std::getenv("STRATA_GDN_SPLIT");
         const char* cs = std::getenv("STRATA_GDN_COMMIT_SPLIT");
         const char* dbg = std::getenv("STRATA_DBG_GDN");
-        return (sp && sp[0] == '1') || (cs && cs[0] == '0') || (dbg && dbg[0] == '1');
+        return (cs && cs[0] == '0') || (dbg && dbg[0] == '1');
     }();
     if (per_layer || n_layers <= 0 || n_layers > 65535 || n_max < 1 || n_max > kVerifyMaxT || n_keep == nullptr ||
         h_v <= 0 || h_k <= 0 || h_v % h_k != 0)
@@ -1125,8 +1248,8 @@ void gdn_step_norm_multi(float* state, const float* h, int conv_channels, const 
             gdn_step_split_kernel<true><<<grid, block, 0, (cudaStream_t) stream>>>(
                 state, h, conv_channels, gate, beta, y, h_k, h_v, n_tok, n_keep, t_out_begin);
             const dim3 ng((unsigned) h_v, (unsigned) (n_tok - t_out_begin));
-            if (xq) gdn_out_norm_kernel<true><<<ng, dim3(S, RG), 0, (cudaStream_t) stream>>>(z, gamma, eps, y, h_v, n_tok, n_keep, t_out_begin, xq);
-            else gdn_out_norm_kernel<false><<<ng, dim3(S, RG), 0, (cudaStream_t) stream>>>(z, gamma, eps, y, h_v, n_tok, n_keep, t_out_begin, nullptr);
+            if (xq) gdn_out_norm_kernel<true><<<ng, S, 0, (cudaStream_t) stream>>>(z, gamma, eps, y, h_v, n_tok, n_keep, t_out_begin, xq);
+            else gdn_out_norm_kernel<false><<<ng, S, 0, (cudaStream_t) stream>>>(z, gamma, eps, y, h_v, n_tok, n_keep, t_out_begin, nullptr);
         }
         check("gdn_step_norm_multi (split)");
         return;

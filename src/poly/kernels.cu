@@ -19,6 +19,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -1271,28 +1272,40 @@ __global__ void geglu_q8_kernel(const float* __restrict__ gate, const float* __r
 // One block per token row (sum_threads(n) threads). Reads fo, mlp, r once and writes r once.
 __global__ void gemma4_tail_kernel(const float* __restrict__ fo, const float* __restrict__ post_moe,
                                    const float* __restrict__ mlp, const float* __restrict__ post_ffn,
-                                   float* __restrict__ r, float out_scale, int n, float eps) {
+                                   float* __restrict__ r, float out_scale, int n, float eps,
+                                   const float* __restrict__ post_mlp) {
     __shared__ float part[32];
     const size_t base = (size_t) blockIdx.x * n;
     const float* frow = fo + base;
     const float* mrow = mlp + base;
     float* rrow = r + base;
-    float ss1 = 0.0f;
+    float ss1 = 0.0f, ssm = 0.0f;
     for (int i = threadIdx.x; i < n; i += blockDim.x) {
         const float v = frow[i];
         ss1 += v * v;
+        if (post_mlp) {
+            const float mv = mrow[i];
+            ssm += mv * mv;
+        }
     }
     ss1 = block_sum(ss1, part);
     const float s1 = 1.0f / sqrtf(ss1 / float(n) + eps);
+    float sm = 1.0f;
+    if (post_mlp) {
+        ssm = block_sum(ssm, part);
+        sm = 1.0f / sqrtf(ssm / float(n) + eps);
+    }
     float ss2 = 0.0f;
     for (int i = threadIdx.x; i < n; i += blockDim.x) {
-        const float c = frow[i] * s1 * post_moe[i] + mrow[i];
+        const float mv = post_mlp ? __fmul_rn(__fmul_rn(mrow[i], sm), post_mlp[i]) : mrow[i];
+        const float c = frow[i] * s1 * post_moe[i] + mv;
         ss2 += c * c;
     }
     ss2 = block_sum(ss2, part);
     const float s2 = 1.0f / sqrtf(ss2 / float(n) + eps);
     for (int i = threadIdx.x; i < n; i += blockDim.x) {
-        const float c = frow[i] * s1 * post_moe[i] + mrow[i];
+        const float mv = post_mlp ? __fmul_rn(__fmul_rn(mrow[i], sm), post_mlp[i]) : mrow[i];
+        const float c = frow[i] * s1 * post_moe[i] + mv;
         const float v = rrow[i] + c * s2 * post_ffn[i];
         rrow[i] = out_scale != 1.0f ? v * out_scale : v;
     }
@@ -1491,9 +1504,10 @@ __global__ void head_norm_rope_kernel(const float* __restrict__ x, int x_stride,
     const int tok = blockIdx.x / heads;
     const float own = float((at ? *at : pos) + tok);
     const int half = n_rot / 2;
+    const float log2_ts = log2f(theta_scale);
     for (int j = threadIdx.x; j < half; j += blockDim.x) {
         const float p = axes ? float(axes[size_t(tok) * 3 + (j % sections) % 3]) : own;
-        const float turn = p * powf(theta_scale, float(j));
+        const float turn = p * exp2f(log2_ts * float(j));
         const float theta = freq ? turn / freq[j] : turn;
         float s, c;
         sincosf(theta, &s, &c);
@@ -3614,9 +3628,9 @@ void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, 
 }
 
 void gemma4_tail(const float* fo, const float* post_moe, const float* mlp, const float* post_ffn, float* r,
-                 float out_scale, int n, int rows, float eps, void* stream) {
+                 float out_scale, int n, int rows, float eps, void* stream, const float* post_mlp) {
     if (rows <= 0) return;
-    gemma4_tail_kernel<<<rows, sum_threads(n), 0, cs(stream)>>>(fo, post_moe, mlp, post_ffn, r, out_scale, n, eps);
+    gemma4_tail_kernel<<<rows, sum_threads(n), 0, cs(stream)>>>(fo, post_moe, mlp, post_ffn, r, out_scale, n, eps, post_mlp);
 }
 
 void gemma4_post_attn_pre_moe(const float* ao, const float* post_attn, float* r, const float* rscale, float* rin,
@@ -4252,6 +4266,7 @@ void attend_int8(const float* q, KvInt8 q8, KvInt8 k, KvInt8 v, int64_t pos, int
             if (use_mma) mgo(attn_score_mma_int8_kernel<256 / WARP>);
             else if (use_reg && dim == 256 && per % 8 == 0) reg(attn_score_reg_int8_kernel<8, 256 / WARP>);
             else if (use_reg && dim == 256 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 256 / WARP>);
+            else if (use_reg && dim == 256 && per % 2 == 0) reg(attn_score_reg_int8_kernel<2, 256 / WARP>);
             else if (use_reg && dim == 128 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 128 / WARP>);
             else if (use_reg && dim == 512 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 512 / WARP>);
             else if (dim == 128) go(attn_score_int8_kernel<128 / WARP>);
@@ -4334,6 +4349,7 @@ void attend_int8_mixed(const float* q, KvInt8 q8, KvInt8 k, const uint16_t* v_h,
             if (use_mma) mgo(attn_score_mma_int8_kernel<256 / WARP>);
             else if (use_reg && dim == 256 && per % 8 == 0) reg(attn_score_reg_int8_kernel<8, 256 / WARP>);
             else if (use_reg && dim == 256 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 256 / WARP>);
+            else if (use_reg && dim == 256 && per % 2 == 0) reg(attn_score_reg_int8_kernel<2, 256 / WARP>);
             else if (use_reg && dim == 128 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 128 / WARP>);
             else if (use_reg && dim == 512 && per % 4 == 0) reg(attn_score_reg_int8_kernel<4, 512 / WARP>);
             else if (dim == 128) go(attn_score_int8_kernel<128 / WARP>);
@@ -4482,6 +4498,45 @@ void probe_mma_speed(double* mma_ms, double* dp4a_ms) {
     cudaFree(dC);
 }
 
+#if defined(STRATA_USE_HIP)
+namespace {
+int hip_prefill_fp32_level() {
+    const char* fp32_env = std::getenv("STRATA_HIP_PREFILL_FP32");
+    if (fp32_env) {
+        return (fp32_env[0] == '1' || fp32_env[0] == '2') && fp32_env[1] == '\0' ? fp32_env[0] - '0' : 0;
+    }
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) return 0;
+    static std::atomic<int> cached_1033[64];
+    int v = cached_1033[dev].load(std::memory_order_relaxed);
+    if (v == 0) {
+        cudaDeviceProp p{};
+        const bool is_1033 = cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
+                             std::strncmp(p.gcnArchName, "gfx1033", 7) == 0 &&
+                             (p.gcnArchName[7] == '\0' || p.gcnArchName[7] == ':');
+        v = is_1033 ? 2 : 1;   // 1 = not gfx1033, 2 = gfx1033
+        cached_1033[dev].store(v, std::memory_order_relaxed);
+    }
+    return v == 2 ? 2 : 0;
+}
+}  // namespace
+#endif
+
+bool attend_batch_q8_own(size_t score_floats, int dim, int n_head, int kv_heads) {
+#if defined(STRATA_USE_HIP)
+    const int width = kv_heads * dim;
+    if (dim <= 0 || n_head <= 0 || kv_heads <= 0 || (dim % 32) != 0 || (width % 32) != 0) return false;
+    if (hip_prefill_fp32_level() != 2) return false;
+    const size_t qres = std::max<size_t>(kAttendResults / sizeof(float), size_t(16) * n_head * dim);
+    const size_t chunk_max = std::max<size_t>(16, kAttendResults / (size_t(n_head) * dim * sizeof(float)));
+    const size_t cells_f = ((score_floats > qres ? score_floats - qres : 0) / 2) & ~size_t(3);
+    return score_floats >= 4 * qres && cells_f / (size_t) n_head >= 64 * chunk_max;
+#else
+    (void) score_floats; (void) dim; (void) n_head; (void) kv_heads;
+    return false;
+#endif
+}
+
 void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint16_t* vcache, int64_t pos, int rows,
                   float* score, size_t score_floats, float* work, float* out, int dim, int n_head, int kv_heads,
                   float scale, void* stream, int window, int ring, bool whole, Kvq8 kq8, Kvq8 vq8, uint16_t* kwork,
@@ -4514,10 +4569,6 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
     const bool kq = kq8.codes != nullptr, vq = vq8.codes != nullptr;
     // the rows a q8 workspace holds: a block of keys larger than this is split into more products
     const int work_rows = width > 0 ? (int) std::min<size_t>(work_halves / (size_t) width, (size_t) INT_MAX) : 0;
-    if (kq && (kwork == nullptr || work_rows < 1))
-        throw std::invalid_argument("attend_batch: a q8 key cache needs a row of its workspace");
-    if (vq && (vwork == nullptr || work_rows < 1))
-        throw std::invalid_argument("attend_batch: a q8 value cache needs a row of its workspace");
     // The products take halves and sum floats, on the tensor cores: the cache's rows as they lie there, the
     // queries and the softmax's weights rounded.  Two thirds of the scratch are for a block's scores, the rest
     // for their weights.
@@ -4526,23 +4577,7 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
     // workspace holds a block of FP32 rows, and scratch for the grouped queries; the scores and the weights then
     // take half of what is left each.
     // =2: our own kernels (hip_prefill_gemm.cuh) read the q8 cache as it lies, with no FP32 copy of it and no workspace.
-    const char* fp32_env = std::getenv("STRATA_HIP_PREFILL_FP32");
-    int level = 0;
-    if (fp32_env) {
-        level = !fp32_env[1] && (fp32_env[0] == '1' || fp32_env[0] == '2') ? fp32_env[0] - '0' : 0;
-    } else {
-        static int cached_1033 = -1;
-        if (cached_1033 < 0) {
-            cudaDeviceProp p{};
-            int dev = 0;
-            cached_1033 = (cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
-                           std::strncmp(p.gcnArchName, "gfx1033", 7) == 0 &&
-                           (p.gcnArchName[7] == '\0' || p.gcnArchName[7] == ':'))
-                              ? 1
-                              : 0;
-        }
-        level = cached_1033 == 1 ? 2 : 0;
-    }
+    const int level = hip_prefill_fp32_level();
     const size_t qres = std::max<size_t>(kAttendResults / sizeof(float), size_t(16) * n_head * dim);
     const int work_rows_f = width > 0 ? (int) std::min<size_t>(work_halves / 2 / (size_t) width, (size_t) INT_MAX) : 0;
     const size_t chunk_max = std::max<size_t>(16, kAttendResults / (size_t(n_head) * dim * sizeof(float)));
@@ -4562,6 +4597,10 @@ void attend_batch(void* blas, const float* q, const uint16_t* kcache, const uint
     const int work_rows_f = 0;
     const size_t cells = score_floats / 3 * 2;
 #endif
+    if (!own && kq && (kwork == nullptr || work_rows < 1))
+        throw std::invalid_argument("attend_batch: a q8 key cache needs a row of its workspace");
+    if (!own && vq && (vwork == nullptr || work_rows < 1))
+        throw std::invalid_argument("attend_batch: a q8 value cache needs a row of its workspace");
     half* weight = (half*) (score + cells);
     for (int first = 0, c = 0; first < rows; first += c) {
         // every token left, unless a grid's 65535 rows or the scratch for one row's scores is less, or the results

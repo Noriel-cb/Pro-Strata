@@ -1717,7 +1717,7 @@ __global__ void __launch_bounds__(THREADS) gr_up_q8_kernel(GrMulti m, const floa
     __syncthreads();
     for (int i = t; i < T * PR; i += THREADS) {
         const int k = i / PR, r = i - k * PR;
-        if (r >= LR && (blockIdx.x != 0 || m.a[k].w_inject == nullptr)) continue;
+        if (r >= LR && (blockIdx.x != 0 || (m.a[k].q8_inject == nullptr && m.a[k].w_inject == nullptr))) continue;
         float sum = 0.0f;
 #pragma unroll
         for (int c = 0; c < HC; ++c) {
@@ -2059,7 +2059,7 @@ __global__ void __launch_bounds__(THREADS) gr_up_q8_fast_kernel(GrMulti m, const
     __syncthreads();
     for (int i = t; i < T * PR; i += THREADS) {
         const int k = i / PR, r = i - k * PR;
-        if (r >= LR && (blockIdx.x != 0 || m.a[k].w_inject == nullptr)) continue;
+        if (r >= LR && (blockIdx.x != 0 || (m.a[k].q8_inject == nullptr && m.a[k].w_inject == nullptr))) continue;
         float sum = 0.0f;
 #pragma unroll
         for (int c = 0; c < HC; ++c) {
@@ -2727,7 +2727,7 @@ __global__ void __launch_bounds__(THREADS) up_q8_kernel(GrMulti m, const float* 
     __syncthreads();
     for (int i = t; i < T * PR; i += THREADS) {
         const int k = i / PR, r = i - k * PR;
-        if (r >= LR && (blockIdx.x != 0 || m.a[k].w_inject == nullptr)) continue;
+        if (r >= LR && (blockIdx.x != 0 || (m.a[k].q8_inject == nullptr && m.a[k].w_inject == nullptr))) continue;
         float sum = 0.0f;
 #pragma unroll
         for (int c = 0; c < HC; ++c) {
@@ -3008,6 +3008,11 @@ bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, voi
     m.xn = xn_scratch;
     m.T = n_tok;
     cudaStream_t st = (cudaStream_t) stream;
+    if (!fused_gr_supported(a[0].n_embd, a[0].hc, a[0].hc_lr)) {
+        std::fprintf(stderr, "fused_gr_read_multi: unsupported geometry (%lld, %lld, %lld)\n",
+                     (long long) a[0].n_embd, (long long) a[0].hc, (long long) a[0].hc_lr);
+        std::exit(1);
+    }
     if (a[0].n_embd == gr2048::N && a[0].hc == gr2048::HC && a[0].hc_lr == gr2048::LR) {
         if (a[0].q8_down != nullptr && a[0].q8_up != nullptr) {
             gr2048::launch_q8(m, xn_scratch, st, stamp_buf, stamp_i0);
@@ -3181,6 +3186,11 @@ void fused_gr_read(const FusedGrArgs& a, void* stream) {
         (a.w_inject && !a.inject_out) || (a.apply && (!a.bo_prev || !a.inj_prev || !a.R_out)) ||
         (a.apply && a.inj_prev == a.inject_out)) {
         std::fprintf(stderr, "fused_gr_read: invalid arguments\n");
+        std::exit(1);
+    }
+    if (!fused_gr_supported(a.n_embd, a.hc, a.hc_lr)) {
+        std::fprintf(stderr, "fused_gr_read: unsupported geometry (%lld, %lld, %lld)\n",
+                     (long long) a.n_embd, (long long) a.hc, (long long) a.hc_lr);
         std::exit(1);
     }
     cudaStream_t st = (cudaStream_t) stream;

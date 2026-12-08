@@ -41,18 +41,15 @@ __device__ __forceinline__ float warp_max(float value) {
     for (int mask = 16; mask; mask >>= 1) value = fmaxf(value, __shfl_xor_sync(0xffffffffu, value, mask, 32));
     return value;
 }
-__launch_bounds__(256, 1)
+__launch_bounds__(32)
 __global__ void route(const float* __restrict__ logits, int32_t* __restrict__ ids,
                       float* __restrict__ weights) {
-    // Preserve the pinned 32x8 block geometry; only row zero is active here.
     // blockIdx.x = the token (a multi-token launch; 0 for the single one)
     logits += (size_t) blockIdx.x * 512; ids += (size_t) blockIdx.x * 10; weights += (size_t) blockIdx.x * 10;
-    if (threadIdx.y != 0) return;
     const int lane = threadIdx.x;
     float values[16];
 #pragma unroll
     for (int i = 0; i < 16; ++i) values[i] = logits[lane + i * 32];
-    __syncthreads();
     float maximum = -INFINITY;
 #pragma unroll
     for (int i = 0; i < 16; ++i) maximum = max(maximum, values[i]);
@@ -221,7 +218,7 @@ void native_router_top10(const float* logits, int32_t* ids, float* weights, void
         || overlap(logits, 512 * 4, ids, 10 * 4) || overlap(logits, 512 * 4, weights, 10 * 4)
         || overlap(ids, 10 * 4, weights, 10 * 4))
         throw std::invalid_argument("native router requires a stream, aligned spans, and disjoint outputs");
-    route<<<1, dim3(32, 8), 0, static_cast<cudaStream_t>(stream)>>>(logits, ids, weights);
+    route<<<1, dim3(32, 1), 0, static_cast<cudaStream_t>(stream)>>>(logits, ids, weights);
     const auto error = cudaGetLastError();
     if (error != cudaSuccess) throw std::runtime_error(cudaGetErrorString(error));
 }
@@ -302,12 +299,13 @@ __global__ void route_resident_k(const float* __restrict__ logits, int32_t* __re
     if (lane == 0)
         for (int r = 0; r < K; ++r) after += res[my[r]] < 0;
     const int sw = __shfl_sync(0xffffffffu, swaps, 0);
-    if (sw) {
+    if (sw && lane == 0) {
         float m = -INFINITY;
         for (int r = 0; r < K; ++r) m = fmaxf(m, l[my[r]]);
         float ex[K], sum = 0.0f;
         for (int r = 0; r < K; ++r) { ex[r] = expf(l[my[r]] - m); sum += ex[r]; }
-        for (int r = 0; r < K; ++r) weights[(size_t) t * K + r] = ex[r] / sum;
+        const float denom = fmaxf(sum, 1e-30f);
+        for (int r = 0; r < K; ++r) weights[(size_t) t * K + r] = ex[r] / denom;
     }
     if (lane == 0) {
         for (int r = 0; r < K; ++r) id[r] = my[r];
@@ -322,7 +320,8 @@ __global__ void route_resident_k(const float* __restrict__ logits, int32_t* __re
 void native_route_resident_topk(const float* logits, int32_t* ids, float* weights, const int32_t* res_layer,
                                 int n_expert, int k, int n_tok, float margin, int rank_lo, int rank_hi,
                                 unsigned long long* stats, void* stream) {
-    if (!stream || n_tok < 1 || !res_layer) throw std::invalid_argument("native_route_resident: bad arguments");
+    if (!stream || !logits || !ids || !weights || !res_layer || n_tok < 1 || rank_lo < 0)
+        throw std::invalid_argument("native_route_resident: bad arguments");
     if (n_expert == 512 && k == 10)
         route_resident_k<512, 10><<<(unsigned) n_tok, 32, 0, static_cast<cudaStream_t>(stream)>>>(
             logits, ids, weights, res_layer, n_tok, margin, rank_lo, rank_hi, stats);

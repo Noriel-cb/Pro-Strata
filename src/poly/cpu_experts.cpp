@@ -1,6 +1,11 @@
 // src/poly/cpu_experts.cpp - see the header.
 #include "cpu_experts.hpp"
 
+#include "strata/kernels/cpu/expert_layout.hpp"
+#include "strata/kernels/cpu/iq_avx2.hpp"
+#include "strata/kernels/cpu/iq_avx512.hpp"
+#include "strata/kernels/cpu/kq_avx2.hpp"
+
 #include "ggml.h"
 #include "ggml-cpu.h"
 
@@ -221,23 +226,87 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     if (own_act) act_u.resize((size_t) rows * au_bytes);
     hq.resize((size_t) n * h_bytes);
     h.resize((size_t) n * n_ff);
-    // ggml's quantizers for the activations are scalar: microseconds a row, which on one thread kept the others
-    // waiting, here and before the down products
+    // Byte-identical AVX2 Q8_K quantizer (~5-8x faster than ggml-cpu's scalar quantize_row_q8_K_ref)
+    // and bit-exact multi-token SIMD dot kernels from strata_kernels_cpu (read weights once across nt tokens).
+    auto env_flag_set = [](const char* name) noexcept -> bool {
+        const char* v = std::getenv(name);
+        return v != nullptr && std::atoi(v) != 0;
+    };
+    auto env_flag_default_on = [](const char* name) noexcept -> bool {
+        const char* v = std::getenv(name);
+        return v == nullptr || std::atoi(v) != 0;
+    };
+    static const bool cpu_avx2 = strata::kernels::cpu::cpu_avx2_ok();
+    static const bool cpu_avx512 = strata::kernels::cpu::cpu_avx512_ok() && !env_flag_set("STRATA_NO_IQ512");
+    static const bool use_q8k_avx2 = cpu_avx2 && !env_flag_set("STRATA_NO_Q8K_AVX2");
+    static const bool use_mt_simd = cpu_avx2 && env_flag_default_on("STRATA_POLY_CPU_MT");
+    auto is_iq512x = [](int t) noexcept { return strata::kernels::cpu::iq512x_supported(t); };
+    auto is_kq512 = [](int t) noexcept { return strata::kernels::cpu::kq512_supported(t); };
+    auto is_iq256x = [](int t) noexcept { return strata::kernels::cpu::iq256x_supported(t); };
+    // AVX-512 VNNI/VPOPCNT kernels (iq512x + kq512) beat ggml-cpu even at nt == 1 (especially IQ2/IQ3/Q8_0/Q4_K).
+    // On non-AVX-512 AVX2 CPUs (e.g. Steam Deck Zen 2):
+    // - IQ1_M (29) iq256x_rows is ~3x faster than ggml-cpu from nt >= 2;
+    // - K-quants / Q8_0 / Q5_1 are faster in ggml-cpu's -march=native path than generic AVX2 kq256_rows (+8.8% Gemma 4 PP);
+    // - other IQ2/IQ3/IQ4 AVX2 kernels win only at full 8-token prefill tiles (avoiding small-nt overhead on Qwen3.6).
+    auto mt_min_nt = [&](int t, int n_cols) noexcept -> int {
+        if (!use_mt_simd) return 999999;
+        if (cpu_avx512 && is_iq512x(t) && (n_cols % 256) == 0) return 1;
+        if (cpu_avx512 && is_kq512(t) && ((t == 12 && (n_cols % 256) == 0) || (t != 12 && (n_cols % 32) == 0))) return 1;
+        if (is_iq256x(t) && (n_cols % 256) == 0) return (cpu_avx512 || t == 29) ? 2 : 8;
+        if (t == 23 && (n_cols % 256) == 0) return cpu_avx512 ? 2 : 8;
+        if (t == 20 && (n_cols % 32) == 0) return cpu_avx512 ? 2 : 8;
+        return 999999;
+    };
+    auto mt_rows = [&](int t, const uint8_t* w, size_t row_bytes, int n_cols, const void* const* acts, int nt,
+                       float* const* outs, int r0, int r1) {
+        if (cpu_avx512 && is_iq512x(t)) {
+            strata::kernels::cpu::iq512x_rows(t, w, row_bytes, n_cols, acts, nt, outs, r0, r1);
+        } else if (cpu_avx512 && is_kq512(t)) {
+            strata::kernels::cpu::kq512_rows(t, w, row_bytes, n_cols, acts, nt, outs, r0, r1);
+        } else if (is_iq256x(t)) {
+            strata::kernels::cpu::iq256x_rows(t, w, row_bytes, n_cols, acts, nt, outs, r0, r1);
+        } else if (t == 23) {
+            // IQ4_XS (23): route through iq256_rows (tiles by 4) rather than iq256x_rows (dot_rows_wide int16 overflows at nt >= 7).
+            strata::kernels::cpu::iq256_rows(t, w, row_bytes, n_cols, acts, nt, outs, r0, r1);
+        } else {
+            strata::kernels::cpu::iq4nl256_down_rows(w, row_bytes, n_cols, acts, nt, outs, r0, r1);
+        }
+    };
+    auto quant_row = [&](ggml_type qtype, void (*fallback)(const float*, void*, int64_t), const float* src, void* dst,
+                         int64_t len) {
+        if (use_q8k_avx2 && qtype == GGML_TYPE_Q8_K) {
+            strata::kernels::cpu::q8k_quant_avx2(src, dst, len);
+        } else {
+            fallback(src, dst, len);
+        }
+    };
+
     uint8_t* actp = act.data();
-    const auto act_from = traits(tg->vec_dot_type)->from_float;
-    if (rows <= 4) {
-        for (int t = 0; t < rows; ++t) act_from(x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd);
+    const ggml_type tg_act_type = tg->vec_dot_type;
+    const auto act_from = traits(tg_act_type)->from_float;
+    // With q8k_quant_avx2 (~0.4 us/row), quantizing <= 8 rows inline avoids a threadpool wake+barrier per layer.
+    const int inline_q_max = (use_q8k_avx2 && tg_act_type == GGML_TYPE_Q8_K) ? 8 : 4;
+    if (rows <= inline_q_max) {
+        for (int t = 0; t < rows; ++t)
+            quant_row(tg_act_type, act_from, x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd);
     } else {
-        workers.run(rows, [&](int t) { act_from(x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd); });
+        workers.run(rows, [&](int t) {
+            quant_row(tg_act_type, act_from, x + (size_t) t * n_embd, actp + (size_t) t * a_bytes, n_embd);
+        });
     }
     uint8_t* actup = actp;
     if (own_act) {
         actup = act_u.data();
-        const auto au_from = traits(tu->vec_dot_type)->from_float;
-        if (rows <= 4) {
-            for (int t = 0; t < rows; ++t) au_from(x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd);
+        const ggml_type tu_act_type = tu->vec_dot_type;
+        const auto au_from = traits(tu_act_type)->from_float;
+        const int inline_qu_max = (use_q8k_avx2 && tu_act_type == GGML_TYPE_Q8_K) ? 8 : 4;
+        if (rows <= inline_qu_max) {
+            for (int t = 0; t < rows; ++t)
+                quant_row(tu_act_type, au_from, x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd);
         } else {
-            workers.run(rows, [&](int t) { au_from(x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd); });
+            workers.run(rows, [&](int t) {
+                quant_row(tu_act_type, au_from, x + (size_t) t * n_embd, actup + (size_t) t * au_bytes, n_embd);
+            });
         }
     }
     const size_t au_step = own_act ? au_bytes : a_bytes;
@@ -260,7 +329,11 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
 
     float* hp = h.data();
     uint8_t* hqp = hq.data();
-    const auto hq_from = traits(td->vec_dot_type)->from_float;
+    const ggml_type td_act_type = td->vec_dot_type;
+    const auto hq_from = traits(td_act_type)->from_float;
+    const int min_g = mt_min_nt(gu_type, n_embd);
+    const int min_u = mt_min_nt(u_type, n_embd);
+    const int min_d = mt_min_nt(d_type, n_ff);
     const int* byp = by.data();
     const int* runp = run.data();
     const int* orderp = order.data();
@@ -271,8 +344,15 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     const bool bf16_d = d_type == GGML_TYPE_BF16 && td->vec_dot_type == GGML_TYPE_BF16;
     // Fuse intermediate hq quantization onto whichever worker completes the last row chunk of each expert run,
     // eliminating an entire thread-pool barrier per layer and keeping hp hot in L1/L2 cache.
-    std::vector<std::atomic<int>> run_left((size_t) n_run);
-    for (int u = 0; u < n_run; ++u) run_left[(size_t) u].store(gu_tasks, std::memory_order_relaxed);
+    // Stack buffer for common <= 256 expert runs avoids heap new/delete per layer.
+    std::atomic<int> run_left_stack[256];
+    std::vector<std::atomic<int>> run_left_heap;
+    std::atomic<int>* run_left = run_left_stack;
+    if (n_run > 256) {
+        run_left_heap = std::vector<std::atomic<int>>((size_t) n_run);
+        run_left = run_left_heap.data();
+    }
+    for (int u = 0; u < n_run; ++u) run_left[u].store(gu_tasks, std::memory_order_relaxed);
     auto apply_act = [&](float g, float u, float gu_scale) -> float {
         if (gu_scale != 1.f) {
             g *= gu_scale;
@@ -322,6 +402,51 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
 #else
         (void) bf16_gu;
 #endif
+        const int nt_run = i1 - i0;
+        const bool run_gu_simd = r < r1 && (nt_run >= min_g || nt_run >= min_u);
+        if (run_gu_simd) {
+            constexpr int kMtMax = 8;
+            const int mr = r1 - r;
+            alignas(64) float gtile[kMtMax][kRowsPerTask];
+            alignas(64) float utile[kMtMax][kRowsPerTask];
+            for (int c0 = i0; c0 < i1; c0 += kMtMax) {
+                const int m = std::min(kMtMax, i1 - c0);
+                const void* ga[kMtMax];
+                const void* ua[kMtMax];
+                float* gp[kMtMax];
+                float* up[kMtMax];
+                for (int k = 0; k < m; ++k) {
+                    const int j = byp[c0 + k];
+                    ga[k] = actp + (size_t) experts[j].row * a_bytes;
+                    ua[k] = actup + (size_t) experts[j].row * au_step;
+                    gp[k] = gtile[k];
+                    up[k] = utile[k];
+                }
+                if (m >= min_g) {
+                    mt_rows(gu_type, e.gate + (size_t) r * gu_row, gu_row, n_embd, ga, m, gp, 0, mr);
+                } else {
+                    for (int q = 0; q < mr; ++q) {
+                        const uint8_t* gate = e.gate + (size_t) (r + q) * gu_row;
+                        for (int k = 0; k < m; ++k) tg->vec_dot(n_embd, &gtile[k][q], 0, gate, 0, ga[k], 0, 1);
+                    }
+                }
+                if (m >= min_u) {
+                    mt_rows(u_type, e.up + (size_t) r * u_row, u_row, n_embd, ua, m, up, 0, mr);
+                } else {
+                    for (int q = 0; q < mr; ++q) {
+                        const uint8_t* upw = e.up + (size_t) (r + q) * u_row;
+                        for (int k = 0; k < m; ++k) tu->vec_dot(n_embd, &utile[k][q], 0, upw, 0, ua[k], 0, 1);
+                    }
+                }
+                for (int k = 0; k < m; ++k) {
+                    const int j = byp[c0 + k];
+                    const float sc = experts[j].gu_scale;
+                    float* dst = hp + (size_t) j * (size_t) n_ff + r;
+                    for (int q = 0; q < mr; ++q) dst[q] = apply_act(gtile[k][q], utile[k][q], sc);
+                }
+            }
+            r = r1;
+        }
         for (; r < r1; ++r) {
             const uint8_t* gate = e.gate + (size_t) r * gu_row;
             const uint8_t* up = e.up + (size_t) r * u_row;
@@ -338,7 +463,7 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         if (run_left[(size_t) u].fetch_sub(1, std::memory_order_acq_rel) == 1) {
             for (int i = i0; i < i1; ++i) {
                 const int j = byp[i];
-                hq_from(hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff);
+                quant_row(td_act_type, hq_from, hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff);
             }
         }
     });
@@ -386,20 +511,62 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
 #else
         (void) bf16_d;
 #endif
-        one.resize((size_t) n);
-        float* s = one.data();
-        for (; r < r1; ++r) {
+        if (r < r1) {
+            const int mr = r1 - r;
+            one.resize((size_t) mr * (size_t) n);
+            float* s = one.data();
+            // Expert-major traversal keeps each expert's contiguous rows [r, r1) hot in L1/L2 and enables
+            // bit-exact multi-token SIMD when multiple tokens share an expert; compact stack tile [kMtMax][16]
+            // (1 KiB total) avoids the 8 KiB power-of-2 L1d cache-set conflict on Zen 2 / Zen 4.
+            constexpr int kMtMax = 8;
+            alignas(64) float dtile[kMtMax][kRowsPerDownTask];
             for (int u = 0; u < n_run; ++u) {
-                const uint8_t* down = experts[byp[runp[u]]].down + (size_t) r * d_row;
-                for (int i = runp[u]; i < runp[u + 1]; ++i)
-                    td->vec_dot(n_ff, s + byp[i], 0, down, 0, hqp + (size_t) byp[i] * h_bytes, 0, 1);
+                const int i0 = runp[u], i1 = runp[u + 1];
+                const uint8_t* base = experts[byp[i0]].down;
+                const int nt_u = i1 - i0;
+                if (nt_u >= min_d) {
+                    for (int c0 = i0; c0 < i1; c0 += kMtMax) {
+                        const int m = std::min(kMtMax, i1 - c0);
+                        if (m >= min_d) {
+                            const void* ha[kMtMax];
+                            float* dp[kMtMax];
+                            for (int k = 0; k < m; ++k) {
+                                ha[k] = hqp + (size_t) byp[c0 + k] * h_bytes;
+                                dp[k] = dtile[k];
+                            }
+                            mt_rows(d_type, base + (size_t) r * d_row, d_row, n_ff, ha, m, dp, 0, mr);
+                            for (int q = 0; q < mr; ++q) {
+                                float* sr = s + (size_t) q * (size_t) n;
+                                for (int k = 0; k < m; ++k) sr[byp[c0 + k]] = dtile[k][q];
+                            }
+                        } else {
+                            for (int rr = r; rr < r1; ++rr) {
+                                const uint8_t* down = base + (size_t) rr * d_row;
+                                float* sr = s + (size_t) (rr - r) * (size_t) n;
+                                for (int k = 0; k < m; ++k) {
+                                    const int j = byp[c0 + k];
+                                    td->vec_dot(n_ff, sr + j, 0, down, 0, hqp + (size_t) j * h_bytes, 0, 1);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    for (int rr = r; rr < r1; ++rr) {
+                        const uint8_t* down = base + (size_t) rr * d_row;
+                        float* sr = s + (size_t) (rr - r) * (size_t) n;
+                        for (int i = i0; i < i1; ++i)
+                            td->vec_dot(n_ff, sr + byp[i], 0, down, 0, hqp + (size_t) byp[i] * h_bytes, 0, 1);
+                    }
+                }
             }
-            // a token's sum in the order its experts were given: the order it has in a call of its own
-            int j = 0;
-            for (int row = 0; row < rows; ++row) {
-                float acc = 0.f;
-                for (; j < n && experts[j].row == row; ++j) acc += experts[j].weight * s[j];
-                out[(size_t) row * n_embd + r] = acc;
+            for (int rr = r; rr < r1; ++rr) {
+                const float* sr = s + (size_t) (rr - r) * (size_t) n;
+                int j = 0;
+                for (int row = 0; row < rows; ++row) {
+                    float acc = 0.f;
+                    for (; j < n && experts[j].row == row; ++j) acc += experts[j].weight * sr[j];
+                    out[(size_t) row * n_embd + rr] = acc;
+                }
             }
         }
     });

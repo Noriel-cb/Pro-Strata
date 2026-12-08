@@ -41,15 +41,21 @@ std::vector<std::pair<std::string, std::string>> arch_default_env(const char* gc
             // prompt
             {"STRATA_HIP_PROMPT_F16", "1"},
             {"STRATA_DENSE_MMQ", "1"},
+            {"STRATA_MMQ_KQ", "1"},
+            {"STRATA_SELECT_SIMT", "1"},
+            {"STRATA_TOPK_REG_MIN_BLOCKS", "4096"},
             {"STRATA_GDN_HEAD", "1"},
             {"STRATA_GDN_PP", "2"},
             {"STRATA_GDN_CONVL2", "1"},
             {"STRATA_GDN_NOY", "1"},
             {"STRATA_CVEC_FUSE", "1"},
-            // decode
-            {"STRATA_ATTN_LANECELL", "1"},
+            // decode (keep hand-tuned gfx103x attn_chunk_kernel_pre75 by leaving STRATA_ATTN_LANECELL unset;
+            // skip STRATA_FUSE_CONVAB and STRATA_MTP_HIP_PRIO which regress on 8-CU RDNA2)
+            {"STRATA_ATTN_MERGE_V2", "1"},
             {"STRATA_TSUM", "1"},
             {"STRATA_LFUSE", "1"},
+            {"STRATA_FUSE_HEAD_GR", "1"},
+            {"STRATA_DF_PLE", "1"},
             {"STRATA_GDN_SPLIT", "1"},
             {"STRATA_MMVF_ROWS", "1"},
             {"STRATA_PLE_BATCH", "1"},

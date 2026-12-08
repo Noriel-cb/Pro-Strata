@@ -36,6 +36,20 @@ public:
     static void quantize(const float* x, const int32_t* ids, void* xq, int ggml_type, int64_t cols, int64_t ld,
                          int64_t rows, void* stream);
 
+    /// Fused activation + MMQ Q8_1 quantization directly from [rows, 2*cols] gate|up buffer (eliminates hx_ HBM round-trip).
+    /// Returns false (nothing launched) when cols is not a multiple of 4 or Blackwell FP4 layout is active.
+    struct SituGroups {
+        int n = 0;
+        int start[129] = {};
+        float scale[128] = {};
+    };
+    static bool quantize_swiglu(const float* gate_up, void* xq, int ggml_type, int64_t cols, int64_t rows,
+                                float limit, void* stream);
+    static bool quantize_geglu(const float* gate_up, void* xq, int ggml_type, int64_t cols, int64_t rows,
+                               void* stream);
+    static bool quantize_situ(const float* gate_up, void* xq, int ggml_type, int64_t cols, int64_t rows,
+                              const SituGroups& sg, float beta, float linear_beta, void* stream);
+
     /// One launch over n matrices of [w_rows, w_cols], `stride` bytes apart from w: matrix e times the rows
     /// [bounds[e], bounds[e + 1]) of xq, which quantize() wrote with total_rows rows.  Row i's product goes to row
     /// ids[i] of dst, ld_dst floats a row.  bounds (n + 1 values) and ids are on the device.  max_rows is the most

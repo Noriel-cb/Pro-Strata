@@ -774,7 +774,9 @@ void ExpertPool::run_phase(int mode, int n_tasks) {
     const uint32_t e = begin_batch(n_tasks);
     if (host_works_) drain(-1, host_scratch_, e);
     wait_done(n_tasks);
-    wait_parked("after a phase");
+    // wait_done(n_tasks) already guarantees all phase outputs are published (release/acquire).
+    // Skipping post-phase wait_parked avoids OS worker-park tail latency before h-quant / GPU doorbell;
+    // the next run_phase/run call still waits for all workers to park before mutating mode_/jobs_.
     hstate_.store(kIdle, std::memory_order_relaxed);
     hstate_ms_.store(now_ms(), std::memory_order_relaxed);
 }
@@ -791,7 +793,6 @@ void ExpertPool::run_split(ExpertJob* jobs, int n) {
     run_phase(1, n * parts_a_);
     for (int e = 0; e < n; ++e) act_quant_q8_1(split_[(size_t) e].ff, FF, split_[(size_t) e].a2);
     run_phase(2, n * parts_b_);
-    mode_ = 0;
     ms_drain_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 

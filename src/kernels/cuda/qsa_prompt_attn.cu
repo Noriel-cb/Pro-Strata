@@ -1533,10 +1533,11 @@ __global__ void __launch_bounds__(THREADS, 2) prompt_attn_q4v3_kernel(const floa
             const int cell = grp * 8 + g4;
             const long long rr = __shfl_sync(0xffffffffu, r, cell);
             const bool ok = rr >= 0;
-            const uint32_t* base = ok ? reinterpret_cast<const uint32_t*>(pool + (size_t) rr * BYTES + (size_t) warp * 36) : nullptr;
-            cp_async4(&S.raw[warp][kv][cell][l4], ok ? (base + l4) : nullptr, ok);
-            cp_async4(&S.raw[warp][kv][cell][4 + l4], ok ? (base + 4 + l4) : nullptr, ok);
-            if (l4 == 0) cp_async4(&S.raw[warp][kv][cell][8], ok ? (base + 8) : nullptr, ok);
+            const uint32_t* base = ok ? reinterpret_cast<const uint32_t*>(pool + (size_t) rr * BYTES + (size_t) warp * 36)
+                                      : reinterpret_cast<const uint32_t*>(pool);
+            cp_async4(&S.raw[warp][kv][cell][l4], ok ? (base + l4) : base, ok);
+            cp_async4(&S.raw[warp][kv][cell][4 + l4], ok ? (base + 4 + l4) : base, ok);
+            if (l4 == 0) cp_async4(&S.raw[warp][kv][cell][8], ok ? (base + 8) : base, ok);
         }
     };
     auto unpack_q4 = [&](int kv, bool valid_lane) {

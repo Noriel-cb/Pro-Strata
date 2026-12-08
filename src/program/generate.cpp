@@ -2678,6 +2678,7 @@ int main(int argc, char** argv) {
                     {"STRATA_CPU_IQ_ALL_EXACT1", "1"},
                     {"STRATA_SIDE_MIXER", "2"},
                     {"STRATA_ATTN_DAILY", "1"},
+                    {"STRATA_ATTN_MERGE_V2", "1"},
                     {"STRATA_GR_UP75", "1"},
                     {"STRATA_QSA_ROWS", "1"},
                     {"STRATA_LFUSE", "1"},
@@ -2687,7 +2688,11 @@ int main(int argc, char** argv) {
                     {"STRATA_GDN_SPLIT", "1"},
                     {"STRATA_QIL", "1"},
                     {"STRATA_FUSE_HITS", "1"},
+                    {"STRATA_FUSE_HEAD_GR", "1"},
+                    {"STRATA_DF_PLE", "1"},
                     {"STRATA_PLE_BATCH", "1"},
+                    {"STRATA_TSUM", "1"},
+                    {"STRATA_MMQ_KQ", "1"},
                     {"STRATA_PREFILL_CPU_SHARE_NT", "32"},
                     {"STRATA_PREFILL_CPU_SHARE_MAX", "3072"},
                 };
@@ -10969,21 +10974,21 @@ int main(int argc, char** argv) {
 #if defined(__linux__) || defined(_WIN32)
         // On Linux/WSL2 and Windows, allocating pinned backup slabs mid-request forces per-slab kernel/WDDM
         // pinning stalls (~0.4-1.1 s on first long prompt). Pre-warm one contiguous slab while memory is freshly
-        // reclaimed after startup, keeping >= 3.5 GiB physical RAM and >= 3.5 GiB Windows commit free.
+        // reclaimed after startup, keeping >= 5.0 GiB physical RAM and >= 5.0 GiB Windows commit free.
         if (srcp == &src && pf_parts.size() == 1 && pf_parts[0].first >= 0) {
             const char* lb_env = std::getenv("STRATA_LEND_BACKUP");
             const char* pw_env = std::getenv("STRATA_LEND_BACKUP_PREWARM");
             if (!(lb_env != nullptr && lb_env[0] == '0') && !(pw_env != nullptr && pw_env[0] == '0') &&
                 lend_backups[0]->is_discrete(pf_parts[0].dev)) {
-                const int64_t pre_chunk = std::min<int64_t>(o.prefill_chunk, 16384);
+                const int64_t pre_chunk = std::min<int64_t>(o.prefill_chunk, 4096);
                 const int64_t pre_slots = part_slots(pf_parts[0], pre_chunk);
                 if (pre_slots > 0 && pre_slots < pf_parts[0].cache->slots()) {
                     const uint64_t want_b = std::min<uint64_t>(
                         part_bytes(pf_parts[0], (int32_t) (pf_parts[0].cache->slots() - pre_slots)),
-                        2816ull << 20);
+                        512ull << 20);
                     const strata::core::OnDevice on(pf_parts[0].dev);
                     strata::core::detail::HostMemory hm;
-                    constexpr uint64_t kPreKeep = 3584ull << 20;
+                    constexpr uint64_t kPreKeep = 5120ull << 20;
                     if (strata::core::detail::host_available_memory(hm) && hm.available > kPreKeep + (256ull << 20) &&
                         (hm.commit == ~uint64_t{0} || hm.commit > kPreKeep + (256ull << 20))) {
                         uint64_t room = hm.available - kPreKeep;

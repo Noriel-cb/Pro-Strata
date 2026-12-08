@@ -165,6 +165,10 @@ void row_top_prob(const float* logits, int n_rows, int n_vocab, const int32_t* i
 /// so).  Graph-capturable.
 uint64_t argmax_rows_scratch_bytes(int n_rows);
 void argmax_rows(const float* logits, int n_rows, int n, void* scratch, int32_t* out, void* stream);
+/// Single-pass fused argmax + top-1 softmax probability + optional dvocab id mapping (reuses argmax_rows_scratch_bytes).
+/// Reads logits once with float4 loads (half the HBM traffic of argmax_rows + row_top_prob_split + map_ids). Graph-capturable.
+void argmax_top_prob_map(const float* logits, int n_rows, int n, const int32_t* table, void* scratch,
+                         int32_t* out, float* probs, void* stream);
 /// row_top_prob over 8 blocks a row, each computing 4 of its 32 warps' sums, the row's last block adding the 32 in
 /// order: bitwise row_top_prob.  `scratch`: row_top_prob_scratch_bytes(n_rows), zero before the first launch.
 uint64_t row_top_prob_scratch_bytes(int n_rows);

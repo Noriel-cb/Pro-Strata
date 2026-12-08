@@ -46,7 +46,8 @@ __global__ void gate_kernel(const float* key, const float* query, float* gate, f
 #pragma unroll
     for (int j = 0; j < 8; ++j) {
         const int d = threadIdx.x + j * 512;
-        const float p = d < N ? __fmul_rn(key[blockIdx.x * N + d], query[blockIdx.x * N + d]) : 0.0f;
+        const size_t idx = (size_t) blockIdx.x * N + (size_t) d;
+        const float p = d < N ? __fmul_rn(key[idx], query[idx]) : 0.0f;
         sums[j] += p;
     }
     float sum = 0;

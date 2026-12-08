@@ -56,6 +56,7 @@ struct HipExpertLayout {
 inline std::size_t hip_quant_row_bytes(int ggml_type, int64_t n) noexcept {
     switch (ggml_type) {
         case 2:  return (n % 32 == 0)  ? std::size_t(n / 32)  * 18u  : 0u;  // Q4_0
+        case 7:  return (n % 32 == 0)  ? std::size_t(n / 32)  * 24u  : 0u;  // Q5_1
         case 8:  return (n % 32 == 0)  ? std::size_t(n / 32)  * 34u  : 0u;  // Q8_0
         case 10: return (n % 256 == 0) ? std::size_t(n / 256) * 84u  : 0u;  // Q2_K
         case 11: return (n % 256 == 0) ? std::size_t(n / 256) * 110u : 0u;  // Q3_K
@@ -65,8 +66,10 @@ inline std::size_t hip_quant_row_bytes(int ggml_type, int64_t n) noexcept {
         case 18: return (n % 256 == 0) ? std::size_t(n / 256) * 98u  : 0u;  // IQ3_XXS
         case 20: return (n % 32 == 0)  ? std::size_t(n / 32)  * 18u  : 0u;  // IQ4_NL
         case 21: return (n % 256 == 0) ? std::size_t(n / 256) * 110u : 0u;  // IQ3_S
+        case 22: return (n % 256 == 0) ? std::size_t(n / 256) * 82u  : 0u;  // IQ2_S
         case 23: return (n % 256 == 0) ? std::size_t(n / 256) * 136u : 0u;  // IQ4_XS
         case 40: return (n % 64 == 0)  ? std::size_t(n / 64)  * 36u  : 0u;  // NVFP4
+        case 42: return (n % 64 == 0)  ? std::size_t(n / 64)  * 18u  : 0u;  // Q2_0
         default: return 0u;
     }
 }
@@ -114,7 +117,10 @@ __device__ __forceinline__ int hip_dp4a(int a, int b, int c) {
 }
 
 __device__ __forceinline__ int hip_ld_b2(const void* ptr, int i32) {
-#if defined(__gfx1200__) || defined(__gfx1201__)
+#if defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1032__) || defined(__gfx1033__) || \
+    defined(__gfx1034__) || defined(__gfx1035__) || defined(__gfx1036__) || \
+    defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1103__) || \
+    defined(__gfx1150__) || defined(__gfx1151__) || defined(__gfx1200__) || defined(__gfx1201__)
     int v;
     __builtin_memcpy(&v, static_cast<const uint16_t*>(ptr) + 2 * i32, sizeof(int));
     return v;
@@ -144,6 +150,24 @@ __device__ __forceinline__ float hip_wsum32(float v) {
 #else
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) v += __shfl_xor(v, o, 32);
+    return v;
+#endif
+}
+
+// Sub-warp 16-lane DPP butterfly sum (4 instructions on RDNA2/3/4, zero LDS traffic).
+__device__ __forceinline__ float hip_wsum16(float v) {
+#if defined(__gfx1030__) || defined(__gfx1031__) || defined(__gfx1032__) || defined(__gfx1033__) || \
+    defined(__gfx1034__) || defined(__gfx1035__) || defined(__gfx1036__) || \
+    defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1103__) || \
+    defined(__gfx1150__) || defined(__gfx1151__) || defined(__gfx1200__) || defined(__gfx1201__)
+    v += __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(v), 0x161, 0xf, 0xf, false));
+    v += __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(v), 0x162, 0xf, 0xf, false));
+    v += __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(v), 0x164, 0xf, 0xf, false));
+    v += __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(v), 0x168, 0xf, 0xf, false));
+    return v;
+#else
+#pragma unroll
+    for (int o = 8; o > 0; o >>= 1) v += __shfl_xor(v, o, 16);
     return v;
 #endif
 }

@@ -378,6 +378,18 @@ common_chat_msg task_result_state::update_chat_msg(
                 if (chat_msg.role.empty()) {
                     chat_msg.role = "assistant";
                 }
+                if (filter_tool_calls) {
+                    for (size_t i = 0; i < chat_msg.tool_calls.size(); ++i) {
+                        if (!sent_tool_call_names.count(i) && !chat_msg.tool_calls[i].name.empty()) {
+                            common_chat_msg_diff header;
+                            header.tool_call_index      = i;
+                            header.tool_call_delta.id   = chat_msg.tool_calls[i].id;
+                            header.tool_call_delta.name = chat_msg.tool_calls[i].name;
+                            diffs.push_back(std::move(header));
+                            sent_tool_call_names.insert(i);
+                        }
+                    }
+                }
                 const std::string raw_rest = generated_text.substr(prev_gen_len);
                 if (!raw_rest.empty()) {
                     chat_msg.content += raw_rest;

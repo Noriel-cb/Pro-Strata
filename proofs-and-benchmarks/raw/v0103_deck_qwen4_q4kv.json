@@ -1,0 +1,52 @@
+{
+  "results": [
+    {
+      "id": "qwen4_iq3_q4",
+      "label": "Qwen4-35B-A3B UD-IQ3_XXS",
+      "kv": "q4_0",
+      "bias": 1,
+      "runs": [
+        {
+          "name": "p1",
+          "prompt_n": 903,
+          "pp_tps": 111.3,
+          "predicted_n": 64,
+          "tg_tps": 13.7,
+          "wall_s": 12.72
+        },
+        {
+          "name": "p2",
+          "prompt_n": 2823,
+          "pp_tps": 184.8,
+          "predicted_n": 64,
+          "tg_tps": 26.4,
+          "wall_s": 17.68
+        }
+      ]
+    },
+    {
+      "id": "qwen4_iq4_q4",
+      "label": "Qwen4-35B-A3B UD-IQ4_XS",
+      "kv": "q4_0",
+      "bias": 1,
+      "runs": [
+        {
+          "name": "p1",
+          "prompt_n": 903,
+          "pp_tps": 101.9,
+          "predicted_n": 64,
+          "tg_tps": 16.1,
+          "wall_s": 12.79
+        },
+        {
+          "name": "p2",
+          "prompt_n": 2823,
+          "pp_tps": 190.8,
+          "predicted_n": 64,
+          "tg_tps": 26.7,
+          "wall_s": 17.17
+        }
+      ]
+    }
+  ]
+}

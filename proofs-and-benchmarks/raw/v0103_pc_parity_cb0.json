@@ -1,0 +1,170 @@
+﻿{
+    "benchmark":  "Pro-Strata v0.1.03 vs v0.1.02 lossless parity (--cache-bias 0, temperature=0, seed=1)",
+    "timestamp":  "2026-12-08T05:39:14.3912923+08:00",
+    "results":  [
+                    {
+                        "id":  "qwen4_q4",
+                        "name":  "Qwen4-35B-A3B UD-Q4_K_XL",
+                        "arms":  {
+                                     "v0.1.02":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  37.1,
+                                                         "tg_tps":  27.9,
+                                                         "predicted_n":  8,
+                                                         "reply":  "The capital of France is Paris."
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  46.7,
+                                                         "tg_tps":  49.4,
+                                                         "predicted_n":  256,
+                                                         "reply":  "# Step-by-Step Computation\n\n## Step 1: Compute 247 × 389\n\nBreak it down:\n\n247 × 389 = 247 × (300 + 80 + 9)\n\n- 247 × 300 = 74,100\n- 247 × 80 = 19,760\n- 247 × 9 = 2,223\n\n**247 × 389 = 74,100 + 19,760 + 2,223 = 96,083**\n\n## Step 2: Compute 1456 ÷ 14\n\n1456 ÷ 14 = 104\n\n(Check: 14 × 104 = 14 × 100 + 14 × 4 = 1,400 + 56 = 1,456 ✓)\n\n## Step 3: Add the results\n\n96,083 + 104 = **96,"
+                                                     }
+                                                 ],
+                                     "v0.1.03":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  43.4,
+                                                         "tg_tps":  26,
+                                                         "predicted_n":  8,
+                                                         "reply":  "The capital of France is Paris."
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  49.9,
+                                                         "tg_tps":  48.7,
+                                                         "predicted_n":  251,
+                                                         "reply":  "# Step-by-Step Computation\n\n## Step 1: Compute 247 × 389\n\nBreak it down:\n\n- 247 × 300 = 74,100\n- 247 × 80 = 19,760\n- 247 × 9 = 2,223\n\n**247 × 389 = 74,100 + 19,760 + 2,223 = 96,083**\n\n## Step 2: Compute 1456 ÷ 14\n\n- 14 × 100 = 1,400\n- 1,456 − 1,400 = 56\n- 14 × 4 = 56\n\n**1456 ÷ 14 = 104**\n\n## Step 3: Add the results\n\n96,083 + 104 = **96,187**\n\n---\n\n**Final answer: 96,187**"
+                                                     }
+                                                 ]
+                                 },
+                        "factual_exact_match":  true,
+                        "math_exact_96187":  false,
+                        "math_token_identical":  false
+                    },
+                    {
+                        "id":  "qwen36",
+                        "name":  "Qwen3.6-35B-A3B UD-IQ3_XXS",
+                        "arms":  {
+                                     "v0.1.02":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  68.1,
+                                                         "tg_tps":  61.5,
+                                                         "predicted_n":  8,
+                                                         "reply":  "The capital of France is Paris."
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  121.4,
+                                                         "tg_tps":  72.7,
+                                                         "predicted_n":  256,
+                                                         "reply":  "To compute the value of the expression $247 \\times 389 + 1456 / 14$, we must follow the order of operations (PEMDAS/BODMAS), which dictates that multiplication and division are performed before addition.\n\n### Step 1: Perform the Multiplication\nFirst, calculate $247 \\times 389$.\n\n$$\n\\begin{array}{r}\n   247 \\\\\n\\times 389 \\\\\n\\hline\n  2223 \u0026 (247 \\times 9) \\\\\n 19760 \u0026 (247 \\times 80) \\\\\n 74100 \u0026 (247 \\times 300) \\\\\n\\hline\n 96083\n\\end{array}\n$$\n\nSo, $247 \\times 389 = 96,083$.\n\n### Step 2: Perform the Division\nNext, calculate $1456 / 14$.\n\n$$\n1456 \\div 14\n$$\n\nLet\u0027s break it down:\n1. $14"
+                                                     }
+                                                 ],
+                                     "v0.1.03":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  143.5,
+                                                         "tg_tps":  119.7,
+                                                         "predicted_n":  8,
+                                                         "reply":  "The capital of France is Paris."
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  177.8,
+                                                         "tg_tps":  72.9,
+                                                         "predicted_n":  256,
+                                                         "reply":  "To compute the value of the expression $247 \\times 389 + 1456 / 14$, we must follow the order of operations (PEMDAS/BODMAS), which dictates that multiplication and division are performed before addition.\n\nThe expression is:\n$$ 247 \\times 389 + \\frac{1456}{14} $$\n\n### Step 1: Perform the Multiplication\nFirst, calculate $247 \\times 389$.\n\n$$\n\\begin{array}{r}\n   247 \\\\\n\\times 389 \\\\\n\\hline\n  2223 \u0026 (247 \\times 9) \\\\\n 19760 \u0026 (247 \\times 80) \\\\\n 74100 \u0026 (247 \\times 300) \\\\\n\\hline\n 96083\n\\end{array}\n$$\n\nSo, $247 \\times 389 = 96,083$.\n\n### Step 2: Perform the Division\nNext, calculate $1456 / "
+                                                     }
+                                                 ]
+                                 },
+                        "factual_exact_match":  true,
+                        "math_exact_96187":  false,
+                        "math_token_identical":  false
+                    },
+                    {
+                        "id":  "gemma4",
+                        "name":  "Gemma-4-26B-A4B QAT-UD-Q4_K_XL",
+                        "arms":  {
+                                     "v0.1.02":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  50.9,
+                                                         "tg_tps":  48.1,
+                                                         "predicted_n":  48,
+                                                         "reply":  "*   **Them:** (e.g., \"I\u0027m\" - \"I\u0027m\" - \"I\u0027m\" - \"I\u0027m\" - \"I\u0027m\" - \"I\u0027m\" - \""
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  123.5,
+                                                         "tg_tps":  78.8,
+                                                         "predicted_n":  256,
+                                                         "reply":  "To compute the expression $247 \\times 389 + 1456 / 14$, we follow the order of operations (PEMDAS/BODMAS), which dictates that we perform multiplication and division before addition.\n\n**Step 1: Perform the multiplication ($247 \\times 389$)**\nWe can break this down using long multiplication:\n$247 \\times 300 = 74,100$\n$247 \\times 80 = 19,760$\n$247 \\times 9 = 2,223$\n\nNow, add these results together:\n$74,100 + 19,760 = 93,860$\n$93,860 + 2,223 = 96,083$\n\nSo, $247 \\times 389 = 96,083$.\n\n**Step 2: Perform the division ($1456 / 14$)**\nWe can divide $1456$ by $14$ step by step:\n"
+                                                     }
+                                                 ],
+                                     "v0.1.03":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  85.8,
+                                                         "tg_tps":  55.9,
+                                                         "predicted_n":  8,
+                                                         "reply":  "The capital of France is Paris."
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  173.5,
+                                                         "tg_tps":  81.7,
+                                                         "predicted_n":  256,
+                                                         "reply":  "To compute the expression $247 \\times 389 + 1456 / 14$, we follow the order of operations (PEMDAS/BODMAS), which dictates that we perform multiplication and division before addition.\n\n**Step 1: Perform the multiplication ($247 \\times 389$)**\nWe can break this down using long multiplication:\n$247 \\times 300 = 74,100$\n$247 \\times 80 = 19,760$\n$247 \\times 9 = 2,223$\n\nNow, add these results together:\n$74,100 + 19,760 = 93,860$\n$93,860 + 2,223 = 96,083$\n\nSo, $247 \\times 389 = 96,083$.\n\n**Step 2: Perform the division ($1456 / 14$)**\nWe can divide 1456 by 14:\n$1400"
+                                                     }
+                                                 ]
+                                 },
+                        "factual_exact_match":  false,
+                        "math_exact_96187":  false,
+                        "math_token_identical":  false
+                    },
+                    {
+                        "id":  "ink_gsq",
+                        "name":  "Inkling-2-Mini GSQ-RCO IQ3_S",
+                        "arms":  {
+                                     "v0.1.02":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  28,
+                                                         "tg_tps":  30.8,
+                                                         "predicted_n":  48,
+                                                         "reply":  ""
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  73.9,
+                                                         "tg_tps":  50.1,
+                                                         "predicted_n":  256,
+                                                         "reply":  ""
+                                                     }
+                                                 ],
+                                     "v0.1.03":  [
+                                                     {
+                                                         "name":  "factual",
+                                                         "pp_tps":  72.9,
+                                                         "tg_tps":  42,
+                                                         "predicted_n":  48,
+                                                         "reply":  ""
+                                                     },
+                                                     {
+                                                         "name":  "math",
+                                                         "pp_tps":  132.5,
+                                                         "tg_tps":  48.5,
+                                                         "predicted_n":  256,
+                                                         "reply":  ""
+                                                     }
+                                                 ]
+                                 },
+                        "factual_exact_match":  true,
+                        "math_exact_96187":  false,
+                        "math_token_identical":  true
+                    }
+                ]
+}

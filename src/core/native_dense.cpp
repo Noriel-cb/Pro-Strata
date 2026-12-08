@@ -238,8 +238,10 @@ bool NativeDense::weight_bytes_for(const std::vector<std::string>& shards, Weigh
                     const auto& rq = fq->second;
                     const auto& rg = fg->second;
                     if (!rq.quantized() || !rg.quantized() || tensor.shape.size() != 2 ||
+                        rq.ne0 <= 0 || rq.ne0 > INT_MAX || rq.ne1 <= 0 || rq.ne1 > INT_MAX ||
+                        rg.ne0 <= 0 || rg.ne0 > INT_MAX || rg.ne1 <= 0 || rg.ne1 > INT_MAX ||
                         tensor.shape[0] != (uint64_t) rq.ne0 || tensor.shape[0] != (uint64_t) rg.ne0 ||
-                        tensor.shape[1] != (uint64_t) (rq.ne1 + rg.ne1)) {
+                        tensor.shape[1] != (uint64_t) rq.ne1 + (uint64_t) rg.ne1) {
                         err = "native dense: incompatible fused matrix " + tensor.name;
                         return false;
                     }
@@ -434,8 +436,10 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                     auto& rq = fq->second;
                     auto& rg = fg->second;
                     if (!rq.quantized() || !rg.quantized() || tensor.shape.size() != 2 ||
+                        rq.ne0 <= 0 || rq.ne0 > INT_MAX || rq.ne1 <= 0 || rq.ne1 > INT_MAX ||
+                        rg.ne0 <= 0 || rg.ne0 > INT_MAX || rg.ne1 <= 0 || rg.ne1 > INT_MAX ||
                         tensor.shape[0] != (uint64_t) rq.ne0 || tensor.shape[0] != (uint64_t) rg.ne0 ||
-                        tensor.shape[1] != (uint64_t) (rq.ne1 + rg.ne1)) {
+                        tensor.shape[1] != (uint64_t) rq.ne1 + (uint64_t) rg.ne1) {
                         err = "native dense: incompatible fused matrix " + tensor.name; return false;
                     }
                     const auto q_bytes = strata::kernels::native_mmvq_weight_bytes(tensor.type, (int) rq.ne0, (int) rq.ne1);

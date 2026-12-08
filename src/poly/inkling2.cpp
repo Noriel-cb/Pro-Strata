@@ -818,8 +818,18 @@ ink::MixStates Inkling2::states(int ip, bool with, int first) const {
 void Inkling2::control(const float* src, int src_stride, const float* msg, const Block& B, int c, const float* norm_w,
                        float* dst, int n) {
     const int e = n_embd_;
-    ink::norm_cat_pair(src, src_stride, msg, 4 * e, cat_, e, n, kMixEps, st_);
-    lin(B.ctrl_down[c], cat_, cg_, n);
+#if !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
+    const size_t cat_elems = (size_t) n * (size_t) (2 * e);
+    if (n >= bf16_min_n() && B.ctrl_down[c].type == kTypeBF16 && bf16_x_ && cat_elems <= bf16_x_max_) {
+        ink::norm_cat_pair_bf16(src, src_stride, msg, 4 * e, bf16_x_, e, n, kMixEps, st_);
+        gemm_bf16(blas_, (const uint16_t*) B.ctrl_down[c].p, bf16_x_, cg_, 2 * e, B.ctrl_down[c].n_out,
+                  B.ctrl_down[c].n_out, n);
+    } else
+#endif
+    {
+        ink::norm_cat_pair(src, src_stride, msg, 4 * e, cat_, e, n, kMixEps, st_);
+        lin(B.ctrl_down[c], cat_, cg_, n);
+    }
     lin_pair(B.ctrl_gain[c], B.ctrl_forget[c], cg_, cgain_, cforget_, n);
     ink::control_apply_norm(src, src_stride, msg, 4 * e, cgain_, cforget_, norm_w, dst, e, e, n, rms_eps_, st_);
 }
@@ -1294,7 +1304,8 @@ void Inkling2::draft_block(int32_t token, int max_n, Likeliest* out, int& n_out)
                 }
                 if (!ff_done) lin_pair(D.ffn_gate, D.ffn_up, ds_xn_, ds_ffg_, ds_ffu_, n_block);
             }
-            if ((ds_ff_ % 32) == 0 && n_block <= 32 && D.ffn_down.type != kTypeF32 && D.ffn_down.type != kTypeBF16) {
+            const int ds_q8_max = (mmq_ && !recording_) ? 8 : 32;
+            if ((ds_ff_ % 32) == 0 && n_block <= ds_q8_max && D.ffn_down.type != kTypeF32 && D.ffn_down.type != kTypeBF16) {
                 kernels::native_swiglu_quantize_q8_1(ds_ffg_, ds_ffu_, q8_, ds_ff_, n_block, st_);
                 lin(D.ffn_down, ds_ffh_, ds_ao_, n_block, q8_);
             } else {
@@ -1322,9 +1333,8 @@ void Inkling2::draft_block(int32_t token, int max_n, Likeliest* out, int& n_out)
                 ink::dspark_rnn_step(ds_rnn_state_, ds_proj_, fp(ds_joint_bias_), ds_out_vec_, ds_rank_, st_);
                 lin(ds_markov_w2_, ds_out_vec_, ds_bias_delta_, 1);
                 float* row_logits = wlogits_ + (size_t) k * (size_t) n_vocab_;
-                ink::dspark_add_bias(row_logits, ds_bias_delta_, fp(ds_markov_w2_bias_), n_real_, st_);
-                finish_logits(row_logits, 1);
-                likeliest(row_logits, n_real_, d_ds_out_ + k, st_);
+                ink::dspark_bias_likeliest(row_logits, ds_bias_delta_, fp(ds_markov_w2_bias_), n_real_, softcap_,
+                                           d_ds_out_ + k, st_);
             }
         } else {
             finish_logits(wlogits_, n_pred);

@@ -103,12 +103,12 @@ bool requested() { return false; }
 size_t act_bytes(int64_t, int64_t) { return 0; }
 size_t group_bytes(int64_t, int) { return 0; }
 void quantize_act(const float*, int64_t, int64_t, void*, void*) {}
-void group(const int32_t*, int64_t, int, int, void*, int32_t*, int32_t*, void*) {}
+void group(const int32_t*, int64_t, int, int, void*, int32_t*, int32_t*, void*, const float* = nullptr, float* = nullptr) {}
 void experts(const Batch&, int, int64_t, const void*, const void*, const int32_t*, void*, float*, void*) {}
 bool native_supported(int, int, int = 2560, int = 640) { return false; }
 void quantize_act_native(const float*, int64_t, int64_t, void*, void*) {}
 void experts_native(const Batch&, const NativeGeom&, int, int64_t, const void*, const void*, const int32_t*, void*,
-                    float*, void*) {}
+                    float*, void*, const float* = nullptr) {}
 }  // namespace strata::prefill::fused
 #endif
 
@@ -246,7 +246,7 @@ inline int64_t stream_all_min() {
         // reads by >50%) when routed-only fused_small covers every native layer, or 1024 otherwise.
         if (frontend_auto && env > kStreamAllMinDefault && fused_ring()) {
             const int64_t floor_t = pf_route_prior_value() > 0.0f ? kFusedBiasedStreamMin : kFusedDiskStreamMin;
-            return (fused_small_covers_all() && env >= floor_t) ? floor_t : kStreamAllMinDefault;
+            return fused_small_covers_all() ? std::min(env, floor_t) : kStreamAllMinDefault;
         }
         return env;
     }
@@ -1134,6 +1134,9 @@ struct Prefill::Impl {
     // layer split: the next stage's GPU as a stream-only peer (set_stage_helper); its buffers are that stage's own
     // prompt buffers, bound per prompt, and it takes the place of `pp` for a run it helps
     std::unique_ptr<PeerPrefill> help_pp;
+    cudaEvent_t ev_ids = nullptr;
+    std::vector<int> fs_job_of;
+    std::vector<int32_t> fs_ssd_e;
 };
 
 namespace {
@@ -1210,6 +1213,7 @@ void Prefill::release() {
     if (impl_->kv_copy) cudaStreamDestroy(impl_->kv_copy);
     if (impl_->kv_released) cudaEventDestroy(impl_->kv_released);
     if (impl_->kv_ready) cudaEventDestroy(impl_->kv_ready);
+    if (impl_->ev_ids) cudaEventDestroy(impl_->ev_ids);
     if (impl_->grp_host) cudaFreeHost(impl_->grp_host);
     impl_->steps_up.release();
     impl_->tok_up.release();
@@ -1420,7 +1424,15 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
     apply_prefill_geom(g);
     m.wt = &wt; m.g = &g; m.ss = &ss; m.src = src; m.cache = cache; m.host_res = host_res;
     m.T = chunk; m.cs = (cudaStream_t) stream; m.stats = &stats_;
-    if ((g.n_embd != 2560 && g.n_embd != 2048) || g.hc != 4 || g.n_expert < 1 || ss.k != K) {
+    const bool geom_qfn =
+        g.n_embd == 2560 && g.hc == 4 && g.hc_lr == 320 && g.n_ff == 640 &&
+        g.ssm_v_heads == 48 && g.ssm_k_heads == 16 && g.ssm_state_size == 128 &&
+        g.n_head == 24 && g.head_dim == 256 && ss.k == 10;
+    const bool geom_q4 =
+        g.n_embd == 2048 && g.hc == 4 && g.hc_lr == 256 && g.n_ff == 512 &&
+        g.ssm_v_heads == 32 && g.ssm_k_heads == 16 && g.ssm_state_size == 128 &&
+        g.n_head == 16 && g.head_dim == 256 && ss.k == 8;
+    if ((!geom_qfn && !geom_q4) || g.n_expert < 1 || g.n_expert > kMaxNE || ss.k != K) {
         err = "prefill: geometry differs from the artifact's"; return false;
     }
     cudaGetDevice(&m.device);
@@ -1496,8 +1508,9 @@ bool Prefill::init(const core::WeightTable& wt, const core::ModelGeometry& g, co
                                 : files ? std::clamp(hw / 2, 4, 6) : std::max(2, std::min(4, hw / 4));
         if (files && std::getenv("STRATA_STAGER_RING") == nullptr) m.stager->kRing = 192;
 #else
-        const int threads = stv ? std::clamp(std::atoi(stv), 1, 32) : files ? 32 : std::max(2, std::min(4, hw / 4));
-        if (files && std::getenv("STRATA_STAGER_RING") == nullptr) m.stager->kRing = 4 * threads;
+        const int threads = stv ? std::clamp(std::atoi(stv), 1, 32)
+                                : files ? std::clamp(hw / 2, 2, 8) : std::max(2, std::min(4, hw / 4));
+        if (files && std::getenv("STRATA_STAGER_RING") == nullptr) m.stager->kRing = std::clamp(4 * threads, 16, 48);
 #endif
         // pp-opt: with files, each thread claims runs of neighbouring blobs and reads them as one request (copy_blobs);
         // STRATA_STAGER_BATCH=1 is the A/B arm (one blob per request, as before)
@@ -2973,7 +2986,11 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         m.pf_res_host[idx] = (in_vram || in_ram) ? 1 : -1;
                     }
                 }
-                cudaMemcpyAsync(m.pf_res_dev, m.pf_res_host.data(), n_all * sizeof(int32_t), cudaMemcpyHostToDevice, m.cs);
+                if (const cudaError_t e = cudaMemcpyAsync(m.pf_res_dev, m.pf_res_host.data(), n_all * sizeof(int32_t),
+                                                          cudaMemcpyHostToDevice, m.cs); e != cudaSuccess) {
+                    err = std::string("prefill: copy pf_res_dev (") + cudaGetErrorString(e) + ")";
+                    return false;
+                }
             }
         }
         int64_t pf_small_ssd_total = 0, pf_small_routed_total = 0;
@@ -3831,19 +3848,52 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         pt.mark(kPfHostGroup, cs);
                         const bool grp_mapped = m.grp_host != nullptr;
                         int32_t* ids_h = grp_mapped ? m.grp_host : m.ids_host.data();
-                        if (grp_mapped) copy_i32(m.grp_dev, m.ids, T * K, m.cs);
-                        else if (m.up_ring.d2h_sync(m.ids_host.data(), m.ids, (size_t) T * K * 4, m.cs) != cudaSuccess) {
-                            err = "prefill: the routed ids' download failed";
-                            return false;
-                        }
-                        core::progress_at("reading the prompt (batched): waiting for the GPU (attention, router) at layer", l, p0);
-                        cudaStreamSynchronize(m.cs);
-                        core::progress_at("reading the prompt (batched): layer", l, p0);
-                        pt.fold();
-                        if (defer_shared) {
-                            pt.mark(kPfRouter, cs);
-                            if (!shared_expert()) return false;
-                            pt.mark(kPfHostGroup, cs);
+                        const bool use_direct_bo = m.direct_bo && !m.pp && m.row_sd != nullptr;
+                        did_direct_bo = use_direct_bo;
+                        if (grp_mapped) {
+                            copy_i32(m.grp_dev, m.ids, T * K, m.cs);
+                            if (!m.ev_ids && cudaEventCreateWithFlags(&m.ev_ids, cudaEventDisableTiming) != cudaSuccess) {
+                                err = "prefill: the routed ids event could not be created";
+                                return false;
+                            }
+                            const bool ev_ok = cudaEventRecord(m.ev_ids, m.cs) == cudaSuccess;
+                            // Keep the GPU busy while waiting for ids_h: shared_expert, quantize, group, and init_bo
+                            // all consume GPU-resident tensors already queued on m.cs.
+                            if (defer_shared) {
+                                pt.mark(kPfRouter, cs);
+                                if (!shared_expert()) return false;
+                                pt.mark(kPfHostGroup, cs);
+                            }
+                            pt.mark(kPfGather, cs);
+                            fused::quantize_act_native(m.mixed, T, N, m.Xq, m.cs);
+                            fused::group(m.ids, T * K, (int) K, (int) m.g->n_expert, m.GU, m.slot_dev, m.src_dev, m.cs,
+                                         use_direct_bo ? m.w : nullptr, use_direct_bo ? m.row_sd : nullptr);
+                            if (use_direct_bo) moe_init_bo_shared(m.shared, m.sg, m.bo, T, m.cs);
+                            core::progress_at("reading the prompt (batched): waiting for the GPU (attention, router) at layer", l, p0);
+                            if ((ev_ok ? cudaEventSynchronize(m.ev_ids) : cudaStreamSynchronize(m.cs)) != cudaSuccess) {
+                                err = "prefill: waiting for routed ids failed";
+                                return false;
+                            }
+                            core::progress_at("reading the prompt (batched): layer", l, p0);
+                        } else {
+                            if (m.up_ring.d2h_sync(m.ids_host.data(), m.ids, (size_t) T * K * 4, m.cs) != cudaSuccess) {
+                                err = "prefill: the routed ids' download failed";
+                                return false;
+                            }
+                            core::progress_at("reading the prompt (batched): waiting for the GPU (attention, router) at layer", l, p0);
+                            cudaStreamSynchronize(m.cs);
+                            core::progress_at("reading the prompt (batched): layer", l, p0);
+                            pt.fold();
+                            if (defer_shared) {
+                                pt.mark(kPfRouter, cs);
+                                if (!shared_expert()) return false;
+                                pt.mark(kPfHostGroup, cs);
+                            }
+                            pt.mark(kPfGather, cs);
+                            fused::quantize_act_native(m.mixed, T, N, m.Xq, m.cs);
+                            fused::group(m.ids, T * K, (int) K, (int) m.g->n_expert, m.GU, m.slot_dev, m.src_dev, m.cs,
+                                         use_direct_bo ? m.w : nullptr, use_direct_bo ? m.row_sd : nullptr);
+                            if (use_direct_bo) moe_init_bo_shared(m.shared, m.sg, m.bo, T, m.cs);
                         }
                         std::fill(m.cnt.begin(), m.cnt.end(), 0);
                         for (int64_t i = 0; i < T * K; ++i) {
@@ -3851,8 +3901,10 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             if (e < 0 || e >= m.g->n_expert) { err = "prefill: routed id out of range"; return false; }
                             ++m.cnt[(size_t) e];
                         }
-                        std::vector<int> job_of((size_t) m.g->n_expert, -1);
-                        std::vector<int32_t> ssd_e;
+                        auto& job_of = m.fs_job_of;
+                        job_of.assign((size_t) m.g->n_expert, -1);
+                        auto& ssd_e = m.fs_ssd_e;
+                        ssd_e.clear();
                         std::vector<Stager::Job> js;
                         const size_t bbytes = (size_t) lay.blob_bytes(l);
                         for (int32_t e = 0; e < m.g->n_expert; ++e) {
@@ -3874,13 +3926,6 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         pf_small_ssd_total += (int64_t) ssd_e.size();
                         pf_small_routed_total += (int64_t) n_order;
                         StagerDone stager_done{m.stager.get()};
-                        pt.mark(kPfGather, cs);
-                        const bool use_direct_bo = m.direct_bo && !m.pp && m.row_sd != nullptr;
-                        did_direct_bo = use_direct_bo;
-                        fused::quantize_act_native(m.mixed, T, N, m.Xq, m.cs);
-                        fused::group(m.ids, T * K, (int) K, (int) m.g->n_expert, m.GU, m.slot_dev, m.src_dev, m.cs,
-                                     use_direct_bo ? m.w : nullptr, use_direct_bo ? m.row_sd : nullptr);
-                        if (use_direct_bo) moe_init_bo_shared(m.shared, m.sg, m.bo, T, m.cs);
                         const auto& f = lay.fmt[(size_t) l];
                         const fused::NativeGeom ng{f.gu_type, f.d_type, f.gu_row, f.d_row, f.up_off, f.down_off, (int) f.n_embd, (int) f.n_ff};
                         // Shared ping-pong staging ring (STAGE_GRP = 32 slots, max 16 per batch).
@@ -4892,10 +4937,12 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             size_t pending = 0;
                             const bool stream_ahead = stream_ahead_enabled();
                             const size_t lookahead = group_resident ? (size_t) (STAGE_GRP - MMQ_GROUP - 1) : STAGE - 1;
+                            const size_t max_pend = group_resident ? (size_t) (STAGE_GRP - MMQ_GROUP) : (size_t) STAGE;
                             for (size_t j = 0; j < order.size(); ++j) {
-                                // Resident experts occupy no staging slot. Keep STAGE actual transfers ahead,
-                                // rather than STAGE positions in the mixed resident/streamed order.
-                                while (staged < order.size() && (stream_ahead ? pending < STAGE : staged <= j + lookahead)) {
+                                // Resident experts occupy no staging slot. Keep max_pend actual transfers ahead:
+                                // in grouped mode, compute() holds up to MMQ_GROUP - 1 slots until flush() records
+                                // m.used, so STAGE_GRP - MMQ_GROUP ahead keeps live slots strictly < STAGE_GRP.
+                                while (staged < order.size() && (stream_ahead ? pending < max_pend : staged <= j + lookahead)) {
                                     if (!stage_one(staged)) return false;
                                     if (stage_of[staged] >= 0) ++pending;
                                     ++staged;

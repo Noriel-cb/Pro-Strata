@@ -93,7 +93,7 @@ static const std::vector<std::string> prompit_line = {
     "--max-context", "16384", "--model", "/m/Qwen3.8-Flash-Next-UD-IQ3_XXS-00001-of-00004.gguf", "--threads", "8",
     "--no-draft", "--lookup", "0",
     "--tail-skip", "4", "--prompt-batch", "256", "--stage-mib", "128", "--vram-reserve-mib", "2048", "--window", "2",
-    "--expert-profile", "/home/deck/prompit-deck/strata/profiles/qwen3.6-35b-a3b.txt"};
+    "--expert-profile", "/home/user/strata/profiles/qwen3.6-35b-a3b.txt"};
 
 int main(int argc, char ** argv) {
     // 1. strata-poly's own model
@@ -142,7 +142,7 @@ int main(int argc, char ** argv) {
                 CHECK(strata_knows.count(a) == 1);
             }
         }
-        CHECK(!has(r.args, "/home/deck/prompit-deck/strata/profiles/qwen3.6-35b-a3b.txt"));
+        CHECK(!has(r.args, "/home/user/strata/profiles/qwen3.6-35b-a3b.txt"));
         CHECK(env_of(r, "STRATA_ROUTE_TAIL_SKIP") == "4");
         // the file tier's reads are strata's own choice now (auto-setup), never this front end's
         CHECK(env_of(r, "STRATA_IO_PREFETCH") == "<unset>");
@@ -150,7 +150,7 @@ int main(int argc, char ** argv) {
         CHECK(env_of(r, "STRATA_PREFILL_STREAM_MIN") == "16384");   // experts from the disk (3e)
         CHECK(r.env.size() == 2);
         for (const char * dropped : {"--threads 8", "--prompt-batch 256", "--stage-mib 128", "--window 2",
-                                     "--expert-profile /home/deck/prompit-deck/strata/profiles/qwen3.6"}) {
+                                     "--expert-profile /home/user/strata/profiles/qwen3.6"}) {
             CHECK(note_has(r, dropped));
         }
         CHECK(!note_has(r, "--vram-reserve-mib"));

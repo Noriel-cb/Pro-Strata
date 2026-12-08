@@ -515,8 +515,13 @@ __device__ __forceinline__ uint4 ld16B_ro(const uint8_t* p) {
     const uint32_t* w = (const uint32_t*) (p - 2);
     const uint32_t v0 = __ldg(w), v1 = __ldg(w + 1), v2 = __ldg(w + 2), v3 = __ldg(w + 3);
     const uint32_t v4 = SAFE_TAIL ? __ldg(w + 4) : (uint32_t) __ldg((const uint16_t*) (p + 14));
+#if defined(__HIPCC__)
+    return make_uint4((v0 >> 16) | (v1 << 16), (v1 >> 16) | (v2 << 16),
+                      (v2 >> 16) | (v3 << 16), (v3 >> 16) | (v4 << 16));
+#else
     return make_uint4(__funnelshift_r(v0, v1, 16), __funnelshift_r(v1, v2, 16),
                       __funnelshift_r(v2, v3, 16), __funnelshift_r(v3, v4, 16));
+#endif
 }
 
 // Zero-spill direct half-sub-block decoder (16 values -> one uint4) for wide-block formats (Q4_K, Q5_K, Q6_K, Q8_0).
@@ -649,10 +654,9 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
     const int lm = lane >> 3, l8 = lane & 7;
     const int a_off = (64 * wf + 8 * (lm & 1) + l8) * WLD + 16 * (lm >> 1);
     const int b_off = (nb0 + 8 * (lm >> 1) + l8) * AB + 16 * (lm & 1);
-    // this thread's decode unit: for K-quants (Q4_K/Q5_K/Q6_K) with TH == 4*WR (WW=1/WW=2), all TH threads decode
-    // 16 values each with 6-reg register double-buffering across MMA; Q8_0 keeps 2*WR threads (avoids warp divergence
-    // and redundant boundary loads across 34-byte blocks).
-    constexpr bool QUAD = (WT == T_Q4_K || WT == T_Q5_K || WT == T_Q6_K) && (TH == 4 * WR);
+    // this thread's decode unit: for wide direct formats (Q4_K/Q5_K/Q6_K/Q8_0) with TH == 4*WR (WW=1/WW=2),
+    // all TH threads decode 16 values each with 6-reg register double-buffering across MMA.
+    constexpr bool QUAD = (WT == T_Q4_K || WT == T_Q5_K || WT == T_Q6_K || WT == T_Q8_0) && (TH == 4 * WR);
     const bool dec = QUAD ? true : (tid < 2 * WR);
     const int ur = QUAD ? (tid >> 2) : (dec ? tid >> 1 : 0);
     const int uj = QUAD ? ((tid >> 1) & 1) : (tid & 1);
@@ -761,6 +765,26 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
                 }
             }
         };
+        auto prefetch_direct = [&](int stage, uint4& nq0, uint4& nq1, float& ns0, float& ns1) {
+            if constexpr (direct_decode<WT>() && !QUAD) {
+                if (!dec) return;
+                const uint8_t* bp = unit(stage);
+                const int ib = sub(stage);
+                nq0 = decode_half_direct<WT>(bp, ib, 0);
+                nq1 = decode_half_direct<WT>(bp, ib, 1);
+                decode_scales_direct<WT>(bp, ib, ns0, ns1);
+            }
+        };
+        auto commit_direct = [&](int buf, const uint4& nq0, const uint4& nq1, float ns0, float ns1) {
+            if constexpr (direct_decode<WT>() && !QUAD) {
+                if (!dec) return;
+                uint4* d = (uint4*) (wt + buf * WT_BYTES + ur * WLD + 32 * uj);
+                d[0] = nq0;
+                d[1] = nq1;
+                if constexpr (K16 || HMIN) *(float2*) (ws + buf * WS_FLOATS + ur * 4 + 2 * uj) = make_float2(ns0, ns1);
+                else ws[buf * WS_FLOATS + ur * 2 + uj] = ns0;
+            }
+        };
         auto put = [&](const uint32_t (&raw)[direct_decode<WT>() ? 1 : raw_words(WT)], int buf) {
             if constexpr (!direct_decode<WT>()) {
                 if (!dec) return;
@@ -780,13 +804,14 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
             cp_commit();
         }
         uint32_t raw[direct_decode<WT>() ? 1 : raw_words(WT)] = {};
-        uint4 nxt_q = {};
+        uint4 nxt_q = {}, nxt_q1 = {};
         float nxt_s0 = 0.0f, nxt_s1 = 0.0f;
         if constexpr (QUAD) {
             put_direct(0, 0);
             if (NS > 1) prefetch_quad(1, nxt_q, nxt_s0, nxt_s1);
         } else if constexpr (direct_decode<WT>()) {
             put_direct(0, 0);
+            if (NS > 1) prefetch_direct(1, nxt_q, nxt_q1, nxt_s0, nxt_s1);
         } else {
             if (dec) load_unit<WT>(unit(0), sub(0), raw);
             put(raw, 0);
@@ -968,7 +993,8 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
                     commit_quad((s + 1) & 1, nxt_q, nxt_s0, nxt_s1);
                     if (s + 2 < NS) prefetch_quad(s + 2, nxt_q, nxt_s0, nxt_s1);
                 } else if constexpr (direct_decode<WT>()) {
-                    put_direct(s + 1, (s + 1) & 1);
+                    commit_direct((s + 1) & 1, nxt_q, nxt_q1, nxt_s0, nxt_s1);
+                    if (s + 2 < NS) prefetch_direct(s + 2, nxt_q, nxt_q1, nxt_s0, nxt_s1);
                 } else {
                     put(raw, (s + 1) & 1);
                     if (dec && s + 2 < NS) load_unit<WT>(unit(s + 2), sub(s + 2), raw);
@@ -1538,6 +1564,9 @@ struct DevInfo {
     bool t75 = false;   // Turing (STRATA_PF_FUSED_SM75): the Q2_0 / Q2_0 layers only (what was set up and checked there)
     int sms = 0, occ = 1, occ1_small = 0, occ1_big = 0;
     int occ1_t[64][2] = {};   // per-(type, GU) exact WW=1 occupancy on sm_80+
+    bool occ1_set[64][2] = {};
+    int occ2_t[64][2] = {};   // per-(type, GU) exact WW=2 occupancy on sm_80+
+    int occ4_t[64][2] = {};   // per-(type, GU) exact WW=4 occupancy on sm_80+
 };
 std::mutex g_mu;
 DevInfo g_dev[32];
@@ -1570,14 +1599,26 @@ template <int T, bool GU, int WW, int NE_K = GU_ROWS_K, int FF_K = D_ROWS_K> boo
 }
 template <int T, bool GU, int NE_K = GU_ROWS_K, int FF_K = D_ROWS_K>
 bool setup_one(int& occ, int* occ1_small = nullptr, int* occ1_big = nullptr, DevInfo* di = nullptr) {
-    const bool ok = setup_ww<T, GU, 4, NE_K, FF_K>(occ) && setup_ww<T, GU, 2, NE_K, FF_K>(occ);
+    int o4 = 1 << 20, o2 = 1 << 20;
+    const bool ok4 = setup_ww<T, GU, 4, NE_K, FF_K>(o4);
+    const bool ok2 = ok4 && setup_ww<T, GU, 2, NE_K, FF_K>(o2);
+    const bool ok = ok4 && ok2;
     if (ok) {
+        occ = std::min(occ, std::min(o4, o2));
+        if (di != nullptr) {
+            int& s4 = di->occ4_t[T & 63][GU ? 1 : 0];
+            s4 = s4 == 0 ? o4 : std::min(s4, o4);
+            int& s2 = di->occ2_t[T & 63][GU ? 1 : 0];
+            s2 = s2 == 0 ? o2 : std::min(s2, o2);
+        }
         int o1 = 1 << 20;
         const bool ok1 = setup_ww<T, GU, 1, NE_K, FF_K>(o1);
         const int eff = (ok1 && o1 < (1 << 20)) ? o1 : 0;
         if (di != nullptr) {
             int& slot = di->occ1_t[T & 63][GU ? 1 : 0];
-            slot = slot == 0 ? eff : std::min(slot, eff);
+            bool& seen = di->occ1_set[T & 63][GU ? 1 : 0];
+            slot = seen ? std::min(slot, eff) : eff;
+            seen = true;
         }
         if (occ1_small && occ1_big) {
             const bool is_small = smem_bytes(T, 1, host_astages()) <= 49152;
@@ -1677,7 +1718,7 @@ const DevInfo& dev_info() {
            setup_one<T_IQ2_S, true>(occ, &occ1_s, &occ1_b, &d) && setup_one<T_IQ3_XXS, true>(occ, &occ1_s, &occ1_b, &d) &&
            setup_one<T_IQ3_S, true>(occ, &occ1_s, &occ1_b, &d) && setup_one<T_IQ4_XS, true>(occ, &occ1_s, &occ1_b, &d) &&
            setup_one<T_Q4_K, true>(occ, nullptr, nullptr, &d) && setup_one<T_Q5_K, true>(occ, nullptr, nullptr, &d) &&
-           setup_one<T_Q8_0, true>(occ, nullptr, nullptr, &d) &&
+           setup_one<T_Q6_K, true>(occ, nullptr, nullptr, &d) && setup_one<T_Q8_0, true>(occ, nullptr, nullptr, &d) &&
            setup_one<T_Q2_0, false>(occ, &occ1_s, &occ1_b, &d) && setup_one<T_IQ4_NL, false>(occ, &occ1_s, &occ1_b, &d) &&
            setup_one<T_Q5_1, false>(occ, nullptr, nullptr, &d) && setup_one<T_Q8_0, false>(occ, nullptr, nullptr, &d) &&
            // Qwen4-35B-A3B (n_embd=2048, n_ff=512)
@@ -1689,6 +1730,7 @@ const DevInfo& dev_info() {
            setup_one<T_IQ4_XS, true, 2048, 512>(occ, nullptr, nullptr, &d) &&
            setup_one<T_Q4_K, true, 2048, 512>(occ, nullptr, nullptr, &d) &&
            setup_one<T_Q5_K, true, 2048, 512>(occ, nullptr, nullptr, &d) &&
+           setup_one<T_Q6_K, true, 2048, 512>(occ, nullptr, nullptr, &d) &&
            setup_one<T_Q8_0, true, 2048, 512>(occ, nullptr, nullptr, &d) &&
            setup_one<T_Q2_0, false, 2048, 512>(occ, nullptr, nullptr, &d) &&
            setup_one<T_IQ4_NL, false, 2048, 512>(occ, nullptr, nullptr, &d) &&
@@ -1726,7 +1768,7 @@ bool gu_covered(int t) {
     return t == T_IQ2_XXS || t == T_IQ2_XS || t == T_IQ2_S || t == T_IQ3_XXS || t == T_IQ3_S || t == T_IQ4_XS
 #if !defined(__HIPCC__)
            || (t == T_Q2_0 && dev_info().t75)   // the canonical Q2_0 pack's gate/up: Turing opt-in only (sm_80+ keeps MMQ for it)
-           || (!dev_info().t75 && (t == T_Q4_K || t == T_Q5_K || t == T_Q8_0))
+           || (!dev_info().t75 && (t == T_Q4_K || t == T_Q5_K || t == T_Q6_K || t == T_Q8_0))
 #endif
 #if defined(__HIPCC__)
            || ((t == T_Q4_K || t == T_Q5_K) && kq_on())   // the gfx11 kernels only
@@ -1934,6 +1976,10 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
 #endif
     const int occ1_gu = d.occ1_t[g.gu_type & 63][1];
     const int occ1_d = d.occ1_t[g.d_type & 63][0];
+    const int occ2_gu = d.occ2_t[g.gu_type & 63][1] > 0 ? d.occ2_t[g.gu_type & 63][1] : d.occ;
+    const int occ4_gu = d.occ4_t[g.gu_type & 63][1] > 0 ? d.occ4_t[g.gu_type & 63][1] : d.occ;
+    const int occ2_d = d.occ2_t[g.d_type & 63][0] > 0 ? d.occ2_t[g.d_type & 63][0] : d.occ;
+    const int occ4_d = d.occ4_t[g.d_type & 63][0] > 0 ? d.occ4_t[g.d_type & 63][0] : d.occ;
     const int ww_gu = pick_ww(n, n_expert, occ1_gu);
     const int ww_d = pick_ww(n, n_expert, occ1_d);
     const bool is_2048 = (g.n_embd == 2048 && g.n_ff == 512);
@@ -1953,6 +1999,7 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
                 case T_IQ3_S: launch<T_IQ3_S, true, 2048, 512>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 case T_Q4_K: launch<T_Q4_K, true, 2048, 512>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 case T_Q5_K: launch<T_Q5_K, true, 2048, 512>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
+                case T_Q6_K: launch<T_Q6_K, true, 2048, 512>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 case T_Q8_0: launch<T_Q8_0, true, 2048, 512>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 default: launch<T_IQ4_XS, true, 2048, 512>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
             }
@@ -1966,6 +2013,7 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
                 case T_Q2_0: launch<T_Q2_0, true>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 case T_Q4_K: launch<T_Q4_K, true>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 case T_Q5_K: launch<T_Q5_K, true>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
+                case T_Q6_K: launch<T_Q6_K, true>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 case T_Q8_0: launch<T_Q8_0, true>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
                 default: launch<T_IQ4_XS, true>(ww, grid, b, g, tb, xa, src, ha, nullptr, s, tf); break;
             }
@@ -1996,16 +2044,16 @@ void experts_native(const Batch& b, const NativeGeom& g, int n_expert, int64_t n
         }
     };
     if (ww_gu < 0) {
-        run_gu(4, d.occ, 1);
-        run_gu(ww_gu == -2 ? 2 : 1, ww_gu == -2 ? d.occ : occ1_gu, 2);
+        run_gu(4, occ4_gu, 1);
+        run_gu(ww_gu == -2 ? 2 : 1, ww_gu == -2 ? occ2_gu : occ1_gu, 2);
     } else {
-        run_gu(ww_gu, ww_gu == 1 ? occ1_gu : d.occ, 0);
+        run_gu(ww_gu, ww_gu == 1 ? occ1_gu : ww_gu == 2 ? occ2_gu : occ4_gu, 0);
     }
     if (ww_d < 0) {
-        run_d(4, d.occ, 1);
-        run_d(ww_d == -2 ? 2 : 1, ww_d == -2 ? d.occ : occ1_d, 2);
+        run_d(4, occ4_d, 1);
+        run_d(ww_d == -2 ? 2 : 1, ww_d == -2 ? occ2_d : occ1_d, 2);
     } else {
-        run_d(ww_d, ww_d == 1 ? occ1_d : d.occ, 0);
+        run_d(ww_d, ww_d == 1 ? occ1_d : ww_d == 2 ? occ2_d : occ4_d, 0);
     }
     ck(cudaGetLastError(), "experts_native");
 }

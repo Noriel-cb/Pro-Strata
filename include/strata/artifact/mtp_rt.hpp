@@ -37,6 +37,7 @@
 #include "strata/artifact/pack.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -349,9 +350,18 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
             const uint64_t mh = detail::meta_u(m.meta(), "qwen4exp.embedding_length", ok_h);
             const uint64_t mff = detail::meta_u(m.meta(), "qwen4exp.expert_feed_forward_length", ok_ff);
             const uint64_t mne = detail::meta_u(m.meta(), "qwen4exp.expert_count", ok_ne);
-            if (ok_h && mh > 0) eff_h = (int) mh;
-            if (ok_ff && mff > 0) eff_ff = (int) mff;
-            if (ok_ne && mne > 0) eff_ne = (int) mne;
+            if (ok_h && mh > 0) {
+                if (mh > (uint64_t) INT_MAX) { err = "qwen4exp.embedding_length exceeds INT_MAX"; return false; }
+                eff_h = (int) mh;
+            }
+            if (ok_ff && mff > 0) {
+                if (mff > (uint64_t) INT_MAX) { err = "qwen4exp.expert_feed_forward_length exceeds INT_MAX"; return false; }
+                eff_ff = (int) mff;
+            }
+            if (ok_ne && mne > 0) {
+                if (mne > (uint64_t) INT_MAX) { err = "qwen4exp.expert_count exceeds INT_MAX"; return false; }
+                eff_ne = (int) mne;
+            }
         }
         if (eff_h <= 0 || eff_ff <= 0 || eff_ne <= 0 || eff_h % 64 != 0 || eff_ff % 64 != 0) {
             err = "the expert geometry must be positive multiples of 64";
@@ -368,6 +378,10 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
         const uint64_t hc_lr_v = detail::meta_u(m.meta(), "qwen4exp.hyper_connection.low_rank", ok_lr);
         const uint64_t hc = (ok_hc && hc_cnt > 0) ? hc_cnt : 4;
         const uint64_t hc_lr = (ok_lr && hc_lr_v > 0) ? hc_lr_v : (uint64_t) (eff_h / 8);
+        if (hc > (1ull << 20) || hc_lr > (1ull << 20)) {
+            err = "hyper_connection dimensions are out of range";
+            return false;
+        }
         const uint64_t layer = blocks - nextn;   // the first draft layer: the engine has one
         const std::string pre = "blk." + std::to_string(layer) + ".";
 
@@ -406,7 +420,16 @@ inline bool make_rt(const Options& o, std::string& log, std::string& err) {
                 int be = 0, bb = 0;
                 if (s.t->shape.size() == 2 && s.t->shape[1] == hc_lr + hc &&
                     block_geometry(s.t->type, be, bb) && s.t->shape[0] % (uint64_t) be == 0) {
-                    const uint64_t rb = (s.t->shape[0] / (uint64_t) be) * (uint64_t) bb;
+                    const uint64_t blocks_per_row = s.t->shape[0] / (uint64_t) be;
+                    if (blocks_per_row > UINT64_MAX / (uint64_t) bb) {
+                        err = "fused dense tensor row byte size overflow";
+                        return false;
+                    }
+                    const uint64_t rb = blocks_per_row * (uint64_t) bb;
+                    if (rb > 0 && (hc_lr + hc) > UINT64_MAX / rb) {
+                        err = "fused dense tensor slice byte offset overflow";
+                        return false;
+                    }
                     dense[i] = {s, second_half ? hc_lr * rb : 0, s.t->shape[0], second_half ? hc : hc_lr};
                     return true;
                 }

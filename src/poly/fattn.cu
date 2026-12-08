@@ -568,6 +568,54 @@ __global__ void fdec_merge_kernel(const float* __restrict__ part, const float* _
     const int h = blockIdx.x, tok = blockIdx.y, grp = h / Group;
     const long long p = (at ? *at : pos) + first + tok;
     const int splits = int(p / kSplit) + 1, row = tok * Group + h % Group;
+    constexpr int kCacheSplits = 256;
+    __shared__ float s_e[kCacheSplits];
+    __shared__ float s_part[32];
+    __shared__ float s_top;
+    __shared__ float s_inv;
+    if (splits <= kCacheSplits) {
+        const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+        const int nwarps = blockDim.x >> 5;
+        float my_top = -INFINITY;
+        for (int i = tid; i < splits; i += blockDim.x)
+            my_top = fmaxf(my_top, ml[2 * (((size_t) i * kv_heads + grp) * kDecRows + row)]);
+        for (int o = 16; o > 0; o >>= 1) my_top = fmaxf(my_top, __shfl_xor_sync(0xffffffffu, my_top, o));
+        if (lane == 0) s_part[warp] = my_top;
+        __syncthreads();
+        if (warp == 0) {
+            float v = lane < nwarps ? s_part[lane] : -INFINITY;
+            for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));
+            if (lane == 0) s_top = v;
+        }
+        __syncthreads();
+        const float top = s_top;
+        float my_sum = 0.f;
+        for (int i = tid; i < splits; i += blockDim.x) {
+            const size_t idx = ((size_t) i * kv_heads + grp) * kDecRows + row;
+            const float e = expf(ml[2 * idx] - top);
+            s_e[i] = e;
+            my_sum += ml[2 * idx + 1] * e;
+        }
+        for (int o = 16; o > 0; o >>= 1) my_sum += __shfl_xor_sync(0xffffffffu, my_sum, o);
+        if (lane == 0) s_part[warp] = my_sum;
+        __syncthreads();
+        if (warp == 0) {
+            float v = lane < nwarps ? s_part[lane] : 0.f;
+            for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
+            if (lane == 0) s_inv = 1.0f / v;
+        }
+        __syncthreads();
+        const float inv = s_inv;
+        for (int d = tid; d < KD; d += blockDim.x) {
+            float acc = 0.f;
+            for (int i = 0; i < splits; ++i) {
+                const size_t idx = ((size_t) i * kv_heads + grp) * kDecRows + row;
+                acc += part[idx * KD + d] * s_e[i];
+            }
+            out[((size_t) (first + tok) * n_head + h) * KD + d] = acc * inv;
+        }
+        return;
+    }
     float top = -INFINITY;
     for (int i = 0; i < splits; ++i) top = fmaxf(top, ml[2 * (((size_t) i * kv_heads + grp) * kDecRows + row)]);
     for (int d = threadIdx.x; d < KD; d += blockDim.x) {
@@ -714,9 +762,12 @@ bool fdec_mixed(const float* q, Kvq8 kq8, const uint16_t* vals, int64_t pos, int
     return false;
 }
 
-bool fattn_direct_fits(int dim, int n_head, int kv_heads) {
+bool fattn_direct_fits(int dim, int n_head, int kv_heads, bool swa) {
     if (kv_heads <= 0) return false;
-    const bool ok_shape = (dim == 512 && n_head == 8 * kv_heads) || (dim == 256 && n_head == 2 * kv_heads);
+    const bool ok_shape = swa
+        ? (dim == 256 && n_head == 2 * kv_heads)
+        : ((dim == 512 && n_head == 8 * kv_heads) ||
+           (dim == 256 && (n_head == 8 * kv_heads || n_head == 16 * kv_heads)));
     if (!ok_shape) return false;
     const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
     return GGML_CUDA_CC_IS_NVIDIA(cc) && ampere_mma_available(cc);
@@ -724,7 +775,7 @@ bool fattn_direct_fits(int dim, int n_head, int kv_heads) {
 
 bool fattn_direct(const float* q, Kvq8 kq8, Kvq8 vq8, const uint16_t* keys, const uint16_t* vals, int64_t pos, int n,
                   float* out, int dim, int n_head, int kv_heads, float scale, int window, int ring, void* stream) {
-    if (n <= 0 || !fattn_direct_fits(dim, n_head, kv_heads)) return false;
+    if (n <= 0 || !fattn_direct_fits(dim, n_head, kv_heads, window > 0 && ring > 0)) return false;
     const bool f16k = keys != nullptr, f16v = vals != nullptr;
     if ((!f16k && (!kq8.codes || !kq8.scales || kq8.q4)) || (!f16v && (!vq8.codes || !vq8.scales || vq8.q4)))
         return false;
@@ -742,6 +793,28 @@ bool fattn_direct(const float* q, Kvq8 kq8, Kvq8 vq8, const uint16_t* keys, cons
         if (f16k && f16v)
             return run_direct<512, true, true, 8, false>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, 0, 0,
                                                          stream);
+    }
+    if (dim == 256 && n_head == 8 * kv_heads && window == 0 && ring == 0) {
+        if (!f16k && !f16v)
+            return run_direct<256, false, false, 8, false>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, 0,
+                                                           0, stream);
+        if (!f16k && f16v)
+            return run_direct<256, false, true, 8, false>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, 0, 0,
+                                                          stream);
+        if (f16k && f16v)
+            return run_direct<256, true, true, 8, false>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, 0, 0,
+                                                         stream);
+    }
+    if (dim == 256 && n_head == 16 * kv_heads && window == 0 && ring == 0) {
+        if (!f16k && !f16v)
+            return run_direct<256, false, false, 16, false>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, 0,
+                                                            0, stream);
+        if (!f16k && f16v)
+            return run_direct<256, false, true, 16, false>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, 0, 0,
+                                                           stream);
+        if (f16k && f16v)
+            return run_direct<256, true, true, 16, false>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, 0, 0,
+                                                          stream);
     }
     if (dim == 256 && n_head == 2 * kv_heads && window > 0 && ring > 0) {
         if (!f16k && !f16v)
@@ -778,7 +851,7 @@ bool fdec_mixed(const float*, Kvq8, const uint16_t*, int64_t, int, const long lo
     return false;
 }
 
-bool fattn_direct_fits(int, int, int) { return false; }
+bool fattn_direct_fits(int, int, int, bool) { return false; }
 
 bool fattn_direct(const float*, Kvq8, Kvq8, const uint16_t*, const uint16_t*, int64_t, int, float*, int, int, int,
                   float, int, int, void*) {

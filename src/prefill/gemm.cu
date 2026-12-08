@@ -888,8 +888,8 @@ constexpr int64_t kRdna2SliceF32 = 32ll << 20;   // 128 MiB of FP32 activations 
 // Y^T[N, T] (+)= W[N, K] . X^T[K, T] as SGEMMs on FP32 copies; false: not this card / shape, or no buffers (the caller
 // runs its native GEMM, nothing was written)
 bool Gemm::rdna2_sgemm(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64_t N, int64_t K, int64_t ldy,
-                       float beta, bool bf16) {
-    if (K <= 0 || !rdna2_sgemm_on(N)) return false;
+                       float beta, bool bf16, bool x_bf16) {
+    if (K <= 0 || X == tc_x_ || W == tc_w_ || !rdna2_sgemm_on(N)) return false;
     const int64_t rows = std::max<int64_t>(1, std::min<int64_t>(T, kRdna2SliceF32 / K));
     // growing frees a buffer an earlier GEMM on this stream may still read (as the sm_60 FP32 route does)
     if (tc_w_elems_ < 2 * N * K || tc_x_elems_ < 2 * rows * K) (void) hipStreamSynchronize((hipStream_t) stream_);
@@ -900,7 +900,7 @@ bool Gemm::rdna2_sgemm(const uint16_t* X, const uint16_t* W, float* Y, int64_t T
     rdna2_widen(W, wf, N * K, bf16, (cudaStream_t) stream_);
     for (int64_t t0 = 0; t0 < T; t0 += rows) {
         const int64_t n = std::min<int64_t>(rows, T - t0);
-        rdna2_widen(X + t0 * K, xf, n * K, bf16, (cudaStream_t) stream_);
+        rdna2_widen(X + t0 * K, xf, n * K, x_bf16, (cudaStream_t) stream_);
         // every slice is a disjoint block of Y, so each gets the caller's beta
         ck(hipblasSgemm((hipblasHandle_t) handle_, HIPBLAS_OP_T, HIPBLAS_OP_N, (int) N, (int) n, (int) K, &alpha, wf,
                         (int) K, xf, (int) K, &beta, Y + t0 * ldy, (int) ldy),
@@ -963,8 +963,9 @@ void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64
     }
 #endif
 #if defined(__HIPCC__)
-    // a padded X (STRATA_PF_PAD, ldx > K) keeps the native call: the widening copies contiguous rows
-    if (!x_f16 && ldx == 0 && rdna2_sgemm(X, W, Y, T, N, K, ldy, beta, true)) return;
+    // a padded X (STRATA_PF_PAD, ldx > K) keeps the native call: the widening copies contiguous rows;
+    // when x_f16 is true, widen FP16 X directly to FP32 instead of staging through tc_x_ and recursing
+    if (ldx == 0 && rdna2_sgemm(X, W, Y, T, N, K, ldy, beta, true, !x_f16)) return;
 #endif
 #if !defined(__HIPCC__)
 #if defined(STRATA_EXPERIMENTAL_SM60)
@@ -972,7 +973,7 @@ void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64
 #else
     constexpr bool kPascalPath = false;
 #endif
-    if (const int path = K > 0 ? bf16_path() : 0; (path == 1 && N > 1 && beta == 0.0f) || (path == 2 && kPascalPath)) {
+    if (const int path = (K > 0 && ldx == 0 && X != tc_x_) ? bf16_path() : 0; (path == 1 && N > 1 && beta == 0.0f) || (path == 2 && kPascalPath)) {
         // FP16 (path 1) or FP32 (path 2, Pascal) copies of the weight and of X, converted in tiles.  Issue #1757: when
         // the buffers did not fit in the VRAM that was left (a stage of a layer split keeps ~100 MiB), this fell through
         // to the raw BF16 cuBLAS call, which a Pascal card answers with CUBLAS_STATUS_INTERNAL_ERROR (14).  Now the
@@ -1029,8 +1030,9 @@ void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64
         }
     }
 #endif
-    if (x_f16) {   // not the tensor-core/f16_io path after all (one output row, no room, or HIP non-f16_io): X back to BF16
+    if (x_f16) {   // not the tensor-core/f16_io path after all (one output row, no room, padded X, or HIP non-f16_io): X back to BF16
         const int64_t x_rows = std::max<int64_t>(1, std::min<int64_t>(T, kXSliceElems / K));
+        if (tc_x_elems_ < x_rows * K) (void) cudaStreamSynchronize((cudaStream_t) stream_);
         if (!grow(tc_x_, tc_x_elems_, x_rows * K)) {
             std::fprintf(stderr, "prefill gemm: no GPU memory for converting an FP16 image back to BF16\n");
             std::exit(1);
@@ -1040,7 +1042,18 @@ void Gemm::bf16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64
             const int64_t n = std::min<int64_t>(x_rows, T - t0);
             f16_to_bf16_kernel<<<(unsigned) ((n * K + 255) / 256), 256, 0, (cudaStream_t) stream_>>>(
                 reinterpret_cast<const __half*>(X + t0 * stride), tc_x_, n * K, K, ldx);
-            bf16(tc_x_, W, Y + t0 * ldy, n, N, K, ldy, beta, 0, false);
+#if defined(__HIPCC__) && defined(STRATA_HIPBLASLT_AVAILABLE)
+            if (try_hipblaslt(hipblaslt_state_, strata::prefill::hipblaslt::InputType::bf16, tc_x_, W, Y + t0 * ldy,
+                              n, N, K, ldy, beta, stream_, 0)) {
+                STRATA_ABSORB_HIPBLAS_STICKY("hipBLASLt bf16");
+                continue;
+            }
+#endif
+            ck(cublasGemmEx((cublasHandle_t) handle_, CUBLAS_OP_T, CUBLAS_OP_N, (int) N, (int) n, (int) K, &alpha, W,
+                            CUDA_R_16BF, (int) K, tc_x_, CUDA_R_16BF, (int) K, &beta, Y + t0 * ldy, CUDA_R_32F,
+                            (int) ldy, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT),
+               "cublasGemmEx (x_f16 fallback)");
+            STRATA_ABSORB_HIPBLAS_STICKY("cublasGemmEx (x_f16 fallback)");
         }
         return;
     }

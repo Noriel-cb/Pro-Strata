@@ -14,7 +14,7 @@ project(strata VERSION 0.1.0 LANGUAGES CXX)
 if(STRATA_ENABLE_SYCL)
   message(FATAL_ERROR "STRATA_ENABLE_SYCL: the Intel Arc (SYCL) port is not in Pro-Strata (it is in upstream PolyStrata)")
 endif()
-set(STRATA_VERSION_STRING "0.1.02")
+set(STRATA_VERSION_STRING "0.1.03")
 add_compile_definitions(STRATA_VERSION="${STRATA_VERSION_STRING}")
 # issue #31: release builds keep a PDB beside the exe (not shipped in it), so a minidump from a stalled engine can
 # be read back to the exact source line
@@ -2156,7 +2156,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                    src/poly/cpu_experts.cpp src/poly/kernels.cu
                    src/poly/kernels_dsv4.cu src/core/conversation_memory.cpp)
     target_include_directories(poly_gdn_mma_state_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
-    target_link_libraries(poly_gdn_mma_state_test PRIVATE strata_primo strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
+    target_link_libraries(poly_gdn_mma_state_test PRIVATE strata_primo strata_poly_mmq strata_kernels strata_kernels_cpu strata_spec ggml-cpu ggml-base
                          ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target} CUDA::cuda_driver Threads::Threads)
   endif()
 
@@ -2180,7 +2180,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   else()
     set(_strata_poly_driver CUDA::cuda_driver)
   endif()
-  target_link_libraries(strata-poly PRIVATE strata_primo strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
+  target_link_libraries(strata-poly PRIVATE strata_primo strata_poly_mmq strata_kernels strata_kernels_cpu strata_spec ggml-cpu ggml-base
                                            ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                            ${_strata_poly_driver}
                                            Threads::Threads)
@@ -2192,7 +2192,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   add_executable(poly_expert_parity src/poly/expert_parity.cpp src/poly/cpu_experts.cpp src/poly/kernels.cu)
   target_include_directories(poly_expert_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
                                                        ${_strata_gpu_include_directories})
-  target_link_libraries(poly_expert_parity PRIVATE strata_poly_mmq strata_kernels ggml-cpu ggml-base
+  target_link_libraries(poly_expert_parity PRIVATE strata_poly_mmq strata_kernels strata_kernels_cpu ggml-cpu ggml-base
                                                   ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                                   Threads::Threads)
   # Inkling 2's NVFP4 experts on the card against the CPU and ggml; needs the model file, run by hand:
@@ -2201,7 +2201,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                                         src/poly/kernels.cu)
   target_include_directories(poly_ink_expert_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
                                                            ${_strata_gpu_include_directories})
-  target_link_libraries(poly_ink_expert_parity PRIVATE strata_kernels ggml-cpu ggml-base ${_strata_gpu_blas_target}
+  target_link_libraries(poly_ink_expert_parity PRIVATE strata_kernels strata_kernels_cpu ggml-cpu ggml-base ${_strata_gpu_blas_target}
                                                       ${_strata_gpu_runtime_target} Threads::Threads)
   # a read with the draft block repeats bit for bit; needs the model file, so it is run by hand:
   # poly_draft_race_test MODEL.gguf [RUNS] [LAYER_SPLIT]
@@ -2213,7 +2213,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                                       src/core/conversation_memory.cpp)
   target_include_directories(poly_draft_race_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
                                                          ${_strata_gpu_include_directories})
-  target_link_libraries(poly_draft_race_test PRIVATE strata_primo strata_poly_mmq strata_kernels strata_spec ggml-cpu ggml-base
+  target_link_libraries(poly_draft_race_test PRIVATE strata_primo strata_poly_mmq strata_kernels strata_kernels_cpu strata_spec ggml-cpu ggml-base
                                                     ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                                     ${_strata_poly_driver} Threads::Threads)
   # a prompt batch's routing on the card against the hosts' routing; needs a card, so it is run by hand
@@ -2290,8 +2290,8 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   target_link_libraries(poly_dsv4_test PRIVATE ${_strata_gpu_runtime_target})
   # the pool of the CPU experts, without a model
   add_executable(poly_workers_test src/poly/workers_test.cpp src/poly/cpu_experts.cpp)
-  target_include_directories(poly_workers_test PRIVATE ${_strata_gg}/include)
-  target_link_libraries(poly_workers_test PRIVATE ggml-cpu ggml-base Threads::Threads)
+  target_include_directories(poly_workers_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gg}/include)
+  target_link_libraries(poly_workers_test PRIVATE strata_kernels_cpu ggml-cpu ggml-base Threads::Threads)
   add_test(NAME poly_workers_test COMMAND poly_workers_test)
   # the card's MXFP4 product against ggml's dequantizer on random blocks, without a model; needs a card, run by hand
   add_executable(poly_mxfp4_test src/poly/mxfp4_test.cu)
@@ -2334,7 +2334,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
     target_include_directories(poly_opt_kernels_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/poly
                                                              ${_strata_gpu_include_directories} ${_strata_gg}/include)
-    target_link_libraries(poly_opt_kernels_test PRIVATE strata_engine strata_kernels ggml-cpu ggml-base
+    target_link_libraries(poly_opt_kernels_test PRIVATE strata_engine strata_kernels strata_kernels_cpu ggml-cpu ggml-base
                                                         ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target}
                                                         Threads::Threads)
     add_test(NAME poly_opt_kernels_test COMMAND poly_opt_kernels_test)

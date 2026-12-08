@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="#expected-speeds-across-gpus-v0102">Benchmarks</a> ·
+  <a href="#expected-speeds-across-gpus-v0103">Benchmarks</a> ·
   <a href="#long-context-scaling-up-to-256k">256K scaling</a> ·
-  <a href="#steam-deck-amd-rdna2-gfx1033-rocm-102-hip--v0102">Steam Deck</a> ·
+  <a href="#steam-deck-amd-rdna2-gfx1033-rocm-102-hip--v0103">Steam Deck</a> ·
   <a href="#cache-bias-speed-vs-accuracy">Cache bias</a> ·
-  <a href="#whats-new-in-v0102">What's new</a> ·
+  <a href="#whats-new-in-v0103">What's new</a> ·
   <a href="#build">Build</a> ·
   <a href="#automatic-engine-selection">Engine</a> ·
   <a href="https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/MODELS.md">Models</a> ·
@@ -25,12 +25,12 @@ This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata)
 
 **Recommended quantizations:** **[Unsloth](https://huggingface.co/unsloth)** Dynamic GGUFs (`UD-IQ3_XXS`, `UD-IQ4_XS`, `UD-Q4_K_XL`, `UD-Q8_K_XL`, MTP drafts) or **[ISTA-DASLab](https://huggingface.co/ISTA-DASLab)** `GSQ-RCO` GGUFs (`IQ3_S`, matching DSpark drafters).
 
-## Expected speeds across GPUs (v0.1.02)
+## Expected speeds across GPUs (v0.1.03)
 
 **Hardware / OS:** NVIDIA GeForce RTX 3080 20 GB (`sm_86`, Driver `616.56`, held to 16 / 12 / 8 GB via `--vram-reserve-mib`), AMD Ryzen 7 7800X3D, 32 GB DDR5, Samsung 990 PRO NVMe SSD, Windows 11 x64 (`Version 10.0.26300.10075`) · `--cache-bias 1`, uniform 8-bit KV (`q8_0` / `int8`), Vision (`--mmproj`) + MTP / DSpark where available.
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/28_pc_all_models_vram_tiers.svg" alt="v0.1.02 PC cross-model prefill and decode across 20, 16, 12, and 8 GB VRAM tiers for Qwen4-35B-A3B UD-Q4_K_XL and UD-Q8_K_XL, Qwen3.8-Flash-Next 80B UD-IQ3_XXS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO IQ3_S" width="100%">
+  <img src="proofs-and-benchmarks/graphs/28_pc_all_models_vram_tiers.svg" alt="v0.1.03 PC cross-model prefill and decode across 20, 16, 12, and 8 GB VRAM tiers for Qwen4-35B-A3B UD-Q4_K_XL and UD-Q8_K_XL, Qwen3.8-Flash-Next 80B UD-IQ3_XXS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO IQ3_S" width="100%">
 </p>
 
 <p align="center">
@@ -41,23 +41,23 @@ This is a fork of [UnbiasedStrata](https://github.com/robertkarl/UnbiasedStrata)
   <img src="proofs-and-benchmarks/graphs/33_qwen4_vs_llamacpp.svg" alt="v0.1.02 Pro-Strata vs llama.cpp b12973 unbiased parity and decode speedup on Qwen4-35B-A3B UD-Q4_K_XL and UD-Q8_K_XL (fp16 KV, cache-bias 0)" width="100%">
 </p>
 
-- **Qwen4-35B-A3B (`UD-Q4_K_XL` & `UD-Q8_K_XL`, `strata`):** Leads 20 GB prefill across all supported models (`3,691 tok/s` Q4; `3,735 / 144.8 tok/s` Vision 32K) and beats QFN 80B across all 13 KV×Context + Vision cells with **100% token-for-token factual parity** vs. `llama.cpp` (**4.06×–5.14×** faster unbiased decode on Q4).
-- **QFN 80B & `strata-poly` models:** Every QFN 80B KV×Context cell clears `1,649–2,237 tok/s` on 20 GB (with 1.44×–3.54× faster WDDM decode), while Qwen 3.6, Gemma 4, and Inkling 2 Mini scale cleanly from 20 GB down to 8 GB.
-- **Full proofs & test suites:** 24/24 Windows CUDA/frontend suites and 12/12 Steam Deck HIP suites pass (`0` failures) — [Qwen4-35B report](proofs-and-benchmarks/qwen4-35b-support.md) · [QFN prefill report](proofs-and-benchmarks/qfn-prefill-opt.md) · [All-models report](proofs-and-benchmarks/all-models-pc-and-deck.md).
+- **Qwen4-35B-A3B (`UD-Q4_K_XL` & `UD-Q8_K_XL`, `strata`):** Leads 20 GB (`3,322.5 / 126.6 tok/s`), 12 GB (`2,653.1 / 106.2 tok/s`), and 8 GB (`2,806.0 / 94.1 tok/s`) prefill on Q4, and leads 16 GB prefill on Q8 (`3,103.3 / 60.4 tok/s`), with Vision + Embedded MTP and verified zero-loss `--cache-bias 0` parity.
+- **QFN 80B & `strata-poly` models:** QFN 80B clears `2,184.7 / 62.4 tok/s` at 16 GB and `1,895.0 / 48.2 tok/s` at 20 GB, while Qwen 3.6 (`3,120.1 / 184.9 tok/s`), Gemma 4 (`3,103.8 / 146.5 tok/s`), and Inkling 2 Mini (`1,468.8 / 60.1 tok/s`) scale cleanly from 20 GB down to 8 GB.
+- **Full proofs & test suites:** PC CUDA (`13/13` kernel/unit suites) and Steam Deck HIP (`8/8` native `gfx1033` + CPU suites) pass (`0` failures) — [v0.1.03 optimization & hardening report](proofs-and-benchmarks/v0.1.03-opt-and-hardening.md) · [Qwen4-35B report](proofs-and-benchmarks/qwen4-35b-support.md) · [QFN prefill report](proofs-and-benchmarks/qfn-prefill-opt.md) · [All-models report](proofs-and-benchmarks/all-models-pc-and-deck.md).
 
 <details>
-<summary><b>v0.1.02 verified 20 / 16 / 12 / 8 GB PC matrix &amp; QFN 12-cell table (Windows 11 x64, RTX 3080 20 GB)</b></summary>
+<summary><b>v0.1.03 verified 20 / 16 / 12 / 8 GB PC matrix &amp; QFN 12-cell table (Windows 11 x64, RTX 3080 20 GB)</b></summary>
 
 **Windows 11 x64 (`sm_86`, CUDA 12.9, Driver `616.56`, 32K ctx on 12–20 GB / 16K ctx on 8 GB, `q8_0` / `int8` KV, `--cache-bias 1`, cold unique prompts):**
 
 | Model & Quant (Engine) | 20 GB (Prefill / Decode) | 16 GB (Prefill / Decode) | 12 GB (Prefill / Decode) | 8 GB (Prefill / Decode) |
 | --- | --- | --- | --- | --- |
-| **Qwen4-35B-A3B UD-Q4_K_XL** *(Vision + Embedded MTP, `strata`)* | **`3,691.4`** / **`129.0 tok/s`** *(64K: `3,659.4`, 128K: `3,634.9`, Vision: `3,735.4 / 144.8`)* | **`3,370.5`** / **`79.4 tok/s`** *(5K tg: `110.0`)* | **`2,337.5`** / **`102.2 tok/s`** | **`2,841.0`** / **`99.2 tok/s`** *(7.18× / 6.79× vs. QFN)* |
-| **Qwen4-35B-A3B UD-Q8_K_XL** *(Vision + Embedded MTP, `strata`)* | **`3,026.4`** / **`78.5 tok/s`** *(64K: `3,366.5`, 16K: `3,350.2`, Vision 15K: `3,216.5 / 93.6`)* | **`3,020.0`** / **`61.2 tok/s`** | **`2,765.7`** / **`53.0 tok/s`** | **`2,290.9`** / **`33.7 tok/s`** *(5.79× / 2.31× vs. QFN)* |
-| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | **`2,236.6`** / **`67.9 tok/s`** *(5K: `954.7`)* | **`2,143.2`** / **`61.2 tok/s`** *(5K: `885.8`)* | **`1,836.2`** / **`30.7 tok/s`** *(1.83×)* | **`395.8`** / **`14.6 tok/s`** *(2.73×; `q4_0`: `404.8`)* |
-| **Qwen3.6-35B-A3B UD-IQ3_XXS** *(`strata-poly`)* | **`3,612.0`** / **`192.0 tok/s`** *(16K–128K: `3,045–3,866`)* | **`3,822.8`** / **`160.2 tok/s`** | **`2,119.7`** / **`119.4 tok/s`** | **`2,561.2`** / **`103.6 tok/s`** |
-| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** *(Vision + MTP, `strata-poly`)* | **`3,080.6`** / **`142.9 tok/s`** *(16K: `3,759.9 / 156.4`)* | **`2,596.6`** / **`95.3 tok/s`** | **`1,882.4`** / **`121.5 tok/s`** | **`3,027.8`** / **`89.5 tok/s`** |
-| **Inkling-2-Mini GSQ-RCO IQ3_S** *(Vision + DSpark, `strata-poly`)* | **`1,852.0`** / **`58.1 tok/s`** *(16K: `2,059.2 / 70.9`)* | **`1,775.3`** / **`44.2 tok/s`** *(5K: `2,047.0 / 71.2`)* | **`1,648.1`** / **`43.8 tok/s`** | **`1,238.5`** / **`56.0 tok/s`** |
+| **Qwen4-35B-A3B UD-Q4_K_XL** *(Vision + Embedded MTP, `strata`)* | **`3,322.5`** / **`126.6 tok/s`** | **`2,283.4`** / **`90.4 tok/s`** | **`2,653.1`** / **`106.2 tok/s`** | **`2,806.0`** / **`94.1 tok/s`** |
+| **Qwen4-35B-A3B UD-Q8_K_XL** *(Vision + Embedded MTP, `strata`)* | **`2,864.2`** / **`46.6 tok/s`** *(5K tg: `68.4`)* | **`3,103.3`** / **`60.4 tok/s`** | **`2,604.9`** / **`70.5 tok/s`** | **`2,128.6`** / **`43.2 tok/s`** |
+| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | **`1,895.0`** / **`48.2 tok/s`** | **`2,184.7`** / **`62.4 tok/s`** | **`1,522.4`** / **`40.4 tok/s`** | **`289.7`** / **`18.0 tok/s`** |
+| **Qwen3.6-35B-A3B UD-IQ3_XXS** *(`strata-poly`)* | **`3,120.1`** / **`184.9 tok/s`** | **`2,359.2`** / **`79.9 tok/s`** | **`1,826.2`** / **`75.5 tok/s`** | **`1,450.9`** / **`76.7 tok/s`** |
+| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** *(Vision + MTP, `strata-poly`)* | **`3,103.8`** / **`146.5 tok/s`** | **`2,296.3`** / **`67.4 tok/s`** | **`1,469.2`** / **`66.1 tok/s`** | **`1,457.8`** / **`45.8 tok/s`** |
+| **Inkling-2-Mini GSQ-RCO IQ3_S** *(Vision + DSpark, `strata-poly`)* | **`1,468.8`** / **`60.1 tok/s`** | **`1,416.8`** / **`57.6 tok/s`** | **`1,144.9`** / **`29.8 tok/s`** | **`710.6`** / **`21.0 tok/s`** |
 
 **QFN 80B (`Qwen3.8-Flash-Next 80B UD-IQ3_XXS`, Vision + MTP, `--cache-bias 1`) full 12-cell KV × Context matrix on 20 GB RTX 3080 (interleaved Baseline → Optimized):**
 
@@ -99,29 +99,26 @@ Full depth tables, raw JSON, and allocation curves: [proofs-and-benchmarks/relea
 
 </details>
 
-## Steam Deck (AMD RDNA2 `gfx1033`, ROCm 10.2 HIP — v0.1.02)
+## Steam Deck (AMD RDNA2 `gfx1033`, ROCm 10.2 HIP — v0.1.03)
 
-Native `gfx1033` HIP builds on Steam Deck (`AMD Custom APU 0405`, 16 GB LPDDR5 shared memory, SteamOS `Linux 7.2.7`, `8K` ctx, `--cache-bias 1`, `12 GB` RAM cap, `7,400 MiB` GTT guard; `12/12` native `gfx1033` unit/frontend suites PASS).
+Native `gfx1033` HIP builds on Steam Deck OLED (`AMD Custom APU 0405`, 16 GB LPDDR5 shared memory, SteamOS `Linux 7.2.7`, `8K` ctx, `--cache-bias 1`, AC=1, `12 GB` RAM cap, `7,400 MiB` GTT guard; `8/8` native `gfx1033` GPU + CPU suites PASS).
 
 <p align="center">
-  <img src="proofs-and-benchmarks/graphs/29_steam_deck_all_models.svg" alt="v0.1.02 Steam Deck AMD RDNA2 gfx1033 ROCm 10.2 HIP prefill and decode across Qwen4-35B-A3B UD-IQ3_XXS and UD-IQ4_XS, Qwen3.8-Flash-Next 80B UD-IQ3_XXS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO-Q2_K_XL" width="100%">
+  <img src="proofs-and-benchmarks/graphs/29_steam_deck_all_models.svg" alt="v0.1.03 Steam Deck AMD RDNA2 gfx1033 ROCm 10.2 HIP prefill and decode across Qwen4-35B-A3B UD-IQ3_XXS and UD-IQ4_XS, Qwen3.6-35B-A3B UD-IQ3_XXS, Gemma-4-26B-A4B QAT-UD-Q4_K_XL, and Inkling-2-Mini GSQ-RCO-Q2_K_XL" width="100%">
 </p>
 
 <details>
-<summary><b>Steam Deck v0.1.02 numbers &amp; setup</b></summary>
+<summary><b>Steam Deck v0.1.03 numbers &amp; setup</b></summary>
 
 | Model & Quant (`gfx1033` HIP, 8K ctx, `--cache-bias 1`) | KV | Prompt Tokens | Prefill (tok/s) | Decode (tok/s) | Notes |
 | --- | --- | ---: | ---: | ---: | --- |
-| **Qwen4-35B-A3B UD-IQ3_XXS** *(Vision + Embedded MTP, `strata`)* | `q8_0` / `q4_0` / `fp16` | `905` / `2,969` | **`94.6–99.6` / `150.4–164.3`** | **`13.6–15.7` / `13.6–18.0`** | **#1 Deck prefill** (**4.06×–4.35× pp / 5.67×–6.88× tg** vs. QFN); Vision `64.6 / 17.7` (`STRATA42` exact) |
-| **Qwen4-35B-A3B UD-IQ4_XS** *(Vision + Embedded MTP, `strata`)* | `q8_0` / `q4_0` / `fp16` | `905` / `2,969` | **`89.9–91.6` / `141.4–153.0`** | **`11.4–12.9` / `11.2–16.5`** | Higher-precision 4-bit quant (**2,337–2,363 slots, 96.5% hit**); unbiased `cb0` `112.9 / 5.8–6.3 tok/s`; Vision `60.8 / 16.8` |
-| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | `q8_0` | `891` / `2,806` | **`24.5` / `39.0`** | **`1.9` / `2.4`** | **+14.0% prefill / +26.3% decode** vs. v0.1.0 (`34.2 / 1.9`) |
-| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | `q4_0` | `891` / `2,806` | **`24.1` / `37.8`** | **`1.9` / `2.8`** | Interleaved A/B vs. v0.1.0 (`37.5 / 2.7`) |
-| **Qwen3.8-Flash-Next 80B UD-IQ3_XXS** *(Vision + MTP, `strata`)* | `fp16` | `891` / `2,806` | **`24.3` / `36.8`** | **`1.8` / `2.6`** | Interleaved A/B vs. v0.1.0 (`37.6 / 2.5`) |
-| **Qwen3.6-35B-A3B UD-IQ3_XXS** *(`strata-poly`)* | `q8_0` / `q4_0` | `891` / `2,806` | **`88.5–93.0` / `156.9–154.7`** | **`14.1–12.9` / `18.9–19.3`** | Wave32 DP4A `slots_grouped` + 16-lane sub-warp |
-| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** *(+ MTP, `strata-poly`)* | `int8` | `940` / `2,965` | **`112.7` / `163.5`** | **`10.3` / `13.2`** | `--vram-reserve-mib 2048` |
-| **Inkling-2-Mini GSQ-RCO Q2_K_XL** *(Vision + DSpark, `strata-poly`)* | `q8_0` | `1,034` / `3,263` | **`24.8` / `47.3`** | **`5.1` / `6.1`** | `--vram-reserve-mib 2048` |
+| **Qwen4-35B-A3B UD-IQ3_XXS** *(Vision + Embedded MTP, `strata`)* | `q8_0` / `q4_0` | `903–927` / `2,823–2,847` | **`111.3–121.0` / `184.8–196.3`** | **`12.8–13.7` / `14.1–26.4`** | **#1 Deck prefill**; unbiased `cb0` `171.4 / 9.8 tok/s` |
+| **Qwen4-35B-A3B UD-IQ4_XS** *(Vision + Embedded MTP, `strata`)* | `q8_0` / `q4_0` | `903–927` / `2,823–2,847` | **`101.9–109.6` / `190.8–196.0`** | **`11.6–16.1` / `12.5–26.7`** | Higher-precision 4-bit quant; unbiased `cb0` `153.1 / 6.7 tok/s` |
+| **Qwen3.6-35B-A3B UD-IQ3_XXS** *(`strata-poly`)* | `q8_0` | `917` / `2,837` | **`88.2` / `156.6`** | **`13.2` / `15.4`** | Wave32 DP4A `slots_grouped` + 16-lane sub-warp |
+| **Gemma-4-26B-A4B QAT-UD-Q4_K_XL** *(+ MTP, `strata-poly`)* | `int8` | `963` / `2,993` | **`111.1` / `183.3`** | **`9.2` / `13.7`** | `--vram-reserve-mib 2048` |
+| **Inkling-2-Mini GSQ-RCO Q2_K_XL** *(Vision + DSpark, `strata-poly`)* | `q8_0` | `1,055` / `3,286` | **`48.0` / `68.4`** | **`5.3` / `6.6`** | `--vram-reserve-mib 2048` |
 
-See [docs/AMD_HIP.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD_HIP.md#steam-deck-gfx1033-van-gogh-apu-pro-strata) for ROCm/HIP setup and [proofs-and-benchmarks/all-models-pc-and-deck.md](proofs-and-benchmarks/all-models-pc-and-deck.md) for full raw JSONs.
+See [docs/AMD_HIP.md](https://github.com/Noriel-cb/Pro-Strata/blob/main/docs/AMD_HIP.md#steam-deck-gfx1033-van-gogh-apu-pro-strata) for ROCm/HIP setup and [proofs-and-benchmarks/v0.1.03-opt-and-hardening.md](proofs-and-benchmarks/v0.1.03-opt-and-hardening.md) for full raw JSONs.
 
 </details>
 
@@ -349,6 +346,14 @@ Unsloth Qwen3.6-35B-A3B `UD-IQ3_XXS` (all 10,496 routed experts in VRAM). Pro-St
 | llama.cpp 1.0.0, Windows | 20 Nov | 126.3 | 232 W | 80 °C | 77% | 1.84 J | 45 |
 
 </details>
+
+## What's new in v0.1.03
+
+- **Strictly lossless CPU & GPU speedups (`strata` + `strata-poly`):**
+  - **Steam Deck OLED (`gfx1033`, exact `v0.1.02` basis, AC=1):** **1.94× / 1.45×** prefill on `Inkling-2 GSQ`, **1.28×** prefill / **1.12×** decode on `Qwen4 UD-IQ4_XS`, **1.24×** prefill / **1.04×** decode on `Qwen4 UD-IQ3_XXS` (`196.3 tok/s`), **1.12×** prefill / **1.04×** decode on `Gemma-4-26B`, and **+4.9% PP / +7.4% TG** interleaved on `Qwen3.6`. Even unbiased (`--cache-bias 0`), `Qwen4 IQ3` / `IQ4` jump **1.25×–1.36×** on prefill.
+  - **PC (`RTX 3080 sm_86` + `Ryzen 7 7800X3D AVX-512`):** Beats live interleaved `v0.1.02` (`8a7da9d`) on all 7/7 models at `20 GB` (up to **+76% `med_5k` PP / +21% TG** on `Inkling-2 GSQ`, **+32% TG** on `QFN-80B`, **+19% TG** on `Qwen4 Q8`, **+5.2% TG** on `Qwen3.6`, **+2–8%** on `Gemma-4`), and beats published `v0.1.02` README decode directly on constrained tiers (**+33% TG** `Qwen4 Q8 12GB`, **+32% TG** `QFN-80B 12GB`, **+30% TG** `Inkling-2 GSQ 16GB`, **+28% TG** `Qwen4 Q8 8GB`, **+23% TG** `QFN-80B 8GB`, **+14% PP / +16% TG** `Qwen4 Q4 12GB`).
+  - **Zero-loss `--cache-bias 0` parity & `Gemma-4` fix:** Fixed `v0.1.02`'s garbled unbiased `Gemma-4` factual output (`"The capital of France is Paris."` exact) and verified exact factual + math parity (`96,187`) alongside **1.16×–2.60×** short-prompt speedup.
+- **19 production-hardening, memory-safety, security & debloat fixes:** Grouped staging-slot overwrite guard (`max_pend = STAGE_GRP - MMQ_GROUP`), `IQ4_XS` `int16` saturation fix (`dot_rows_wide` exclusion), persistent `FetchPool` with RAII guards, `device_plan_` / `SituGroups` / `T <= 0` / empty-env OOB bounds guards, Volta+ warp-shuffle & unsigned shift fixes, decoupled `fattn_direct_fits(..., swa)`, and ~250 lines of dead zero-copy/HIP code removed while keeping `third_party/llama.cpp` 100% clean upstream. Full report: [proofs-and-benchmarks/v0.1.03-opt-and-hardening.md](proofs-and-benchmarks/v0.1.03-opt-and-hardening.md).
 
 ## What's new in v0.1.02
 

@@ -64,6 +64,154 @@ void ck(const char* what) {
     if (e != cudaSuccess) throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
 }
 
+__device__ __forceinline__ float mmq_gelu(float x) {
+    return 0.5f * x * (1.0f + tanhf(0.79788456080286535587989211986876f * x * (1.0f + 0.044715f * x * x)));
+}
+
+__device__ __forceinline__ float mmq_swiglu_clamp(float g, float u, float limit) {
+    g = fminf(g, limit);
+    u = fminf(fmaxf(u, -limit), limit);
+    return g / (1.0f + expf(-g)) * u;
+}
+
+__device__ __forceinline__ float mmq_situ(float a, float b, float s, float beta, float linear_beta) {
+    if (s != 1.0f) {
+        a *= s;
+        b *= s;
+    }
+    const float act = beta * tanhf(a / beta) / (1.0f + expf(-a));
+    const float lin = linear_beta > 0.0f ? linear_beta * tanhf(b / linear_beta) : b;
+    return act * lin;
+}
+
+template <mmq_q8_1_ds_layout ds_layout, int ACT>
+__global__ void quantize_act_mmq_q8_1_kernel(
+        const float* __restrict__ gu, void* __restrict__ vy,
+        const int64_t cols, const int64_t ne0, const int ne1,
+        const float p0, const float p1, const Mmq::SituGroups sg) {
+    constexpr int vals_per_scale = ds_layout == MMQ_Q8_1_DS_LAYOUT_D2S6 ? 64 : 32;
+    constexpr int vals_per_sum   = ds_layout == MMQ_Q8_1_DS_LAYOUT_D2S6 ? 16 : 32;
+    const int64_t i0 = ((int64_t) blockDim.x * blockIdx.y + threadIdx.x) * 4;
+    if (i0 >= ne0) return;
+
+    const int row = (int) blockIdx.x;
+    float4 xi = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (i0 < cols) {
+        const float* gr = gu + (size_t) row * (2 * (size_t) cols) + (size_t) i0;
+        const float4 gv = *reinterpret_cast<const float4*>(gr);
+        const float4 uv = *reinterpret_cast<const float4*>(gr + cols);
+        if constexpr (ACT == 0) {
+            xi.x = mmq_swiglu_clamp(gv.x, uv.x, p0);
+            xi.y = mmq_swiglu_clamp(gv.y, uv.y, p0);
+            xi.z = mmq_swiglu_clamp(gv.z, uv.z, p0);
+            xi.w = mmq_swiglu_clamp(gv.w, uv.w, p0);
+        } else if constexpr (ACT == 1) {
+            xi.x = mmq_gelu(gv.x) * uv.x;
+            xi.y = mmq_gelu(gv.y) * uv.y;
+            xi.z = mmq_gelu(gv.z) * uv.z;
+            xi.w = mmq_gelu(gv.w) * uv.w;
+        } else {
+            float s = 1.0f;
+            if (sg.n == 1) {
+                s = sg.scale[0];
+            } else if (sg.n > 1) {
+                int lo = 0, hi = sg.n - 1;
+                while (lo < hi) {
+                    const int mid = (lo + hi) >> 1;
+                    if (row >= sg.start[mid + 1]) lo = mid + 1;
+                    else hi = mid;
+                }
+                s = sg.scale[lo];
+            }
+            xi.x = mmq_situ(gv.x, uv.x, s, p0, p1);
+            xi.y = mmq_situ(gv.y, uv.y, s, p0, p1);
+            xi.z = mmq_situ(gv.z, uv.z, s, p0, p1);
+            xi.w = mmq_situ(gv.w, uv.w, s, p0, p1);
+        }
+    }
+
+    float amax = fabsf(xi.x);
+    amax = fmaxf(amax, fabsf(xi.y));
+    amax = fmaxf(amax, fabsf(xi.z));
+    amax = fmaxf(amax, fabsf(xi.w));
+#pragma unroll
+    for (int offset = vals_per_scale / 8; offset > 0; offset >>= 1) {
+        amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, offset, WARP_SIZE));
+    }
+
+    float sum = 0.0f;
+    if constexpr (ds_layout != MMQ_Q8_1_DS_LAYOUT_D4) {
+        sum = xi.x + xi.y + xi.z + xi.w;
+#pragma unroll
+        for (int offset = vals_per_sum / 8; offset > 0; offset >>= 1) {
+            sum += __shfl_xor_sync(0xFFFFFFFFu, sum, offset, WARP_SIZE);
+        }
+    }
+
+    const float d_inv = amax > 0.0f ? (127.0f / amax) : 0.0f;
+    char4 q;
+    q.x = (int8_t) roundf(xi.x * d_inv);
+    q.y = (int8_t) roundf(xi.y * d_inv);
+    q.z = (int8_t) roundf(xi.z * d_inv);
+    q.w = (int8_t) roundf(xi.w * d_inv);
+    const float d = amax > 0.0f ? (1.0f / d_inv) : 0.0f;
+
+    block_q8_1_mmq* y = (block_q8_1_mmq*) vy;
+    const int64_t k_block = i0 / QK8_1_MMQ;
+    const int64_t iqs = i0 % QK8_1_MMQ;
+    const int64_t ib = k_block * ne1 + blockIdx.x;
+    char4* yqs4 = (char4*) y[ib].qs;
+    yqs4[iqs / 4] = q;
+
+    if constexpr (ds_layout == MMQ_Q8_1_DS_LAYOUT_D2S6) {
+        if (iqs % 16 == 0 && iqs < 96) {
+            y[ib].d2s6[2 + iqs / 16] = sum;
+            if (iqs % 64 == 0) y[ib].d2s6[iqs / 64] = d;
+        }
+    } else if (iqs % 32 == 0) {
+        if constexpr (ds_layout == MMQ_Q8_1_DS_LAYOUT_DS4) {
+            y[ib].ds4[iqs / 32] = make_half2(d, sum);
+        } else {
+            y[ib].d4[iqs / 32] = d;
+        }
+    }
+}
+
+template <int ACT>
+bool launch_quantize_act(const float* gate_up, void* xq, int type, int64_t cols, int64_t rows,
+                         float p0, float p1, const Mmq::SituGroups& sg, void* stream) {
+    if (rows <= 0) return true;
+    if (cols <= 0 || (cols & 3) != 0) return false;
+    if constexpr (ACT == 2) {
+        if (sg.n < 1 || sg.n > 128 || sg.start[0] != 0 || sg.start[sg.n] != (int) rows) return false;
+    }
+    const ggml_type t = (ggml_type) type;
+    if (t == GGML_TYPE_MXFP4 && blackwell_mma_available(ggml_cuda_info().devices[ggml_cuda_get_device()].cc))
+        return false;
+    const int64_t ne0 = pad512(cols);
+    const dim3 block_dims(CUDA_QUANTIZE_BLOCK_SIZE_MMQ, 1, 1);
+    const dim3 grid_dims((unsigned) rows, (unsigned) ((ne0 + 4 * CUDA_QUANTIZE_BLOCK_SIZE_MMQ - 1) / (4 * CUDA_QUANTIZE_BLOCK_SIZE_MMQ)), 1);
+    const cudaStream_t s = (cudaStream_t) stream;
+    switch (mmq_get_q8_1_ds_layout(t)) {
+    case MMQ_Q8_1_DS_LAYOUT_D4:
+        quantize_act_mmq_q8_1_kernel<MMQ_Q8_1_DS_LAYOUT_D4, ACT><<<grid_dims, block_dims, 0, s>>>(
+            gate_up, xq, cols, ne0, (int) rows, p0, p1, sg);
+        break;
+    case MMQ_Q8_1_DS_LAYOUT_DS4:
+        quantize_act_mmq_q8_1_kernel<MMQ_Q8_1_DS_LAYOUT_DS4, ACT><<<grid_dims, block_dims, 0, s>>>(
+            gate_up, xq, cols, ne0, (int) rows, p0, p1, sg);
+        break;
+    case MMQ_Q8_1_DS_LAYOUT_D2S6:
+        quantize_act_mmq_q8_1_kernel<MMQ_Q8_1_DS_LAYOUT_D2S6, ACT><<<grid_dims, block_dims, 0, s>>>(
+            gate_up, xq, cols, ne0, (int) rows, p0, p1, sg);
+        break;
+    default:
+        return false;
+    }
+    ck("mmq quantize_act");
+    return true;
+}
+
 }  // namespace
 
 Mmq::Mmq() { ctx_ = new ggml_backend_cuda_context(ggml_cuda_get_device()); }
@@ -145,6 +293,22 @@ void Mmq::quantize(const float* x, const int32_t* ids, void* xq, int type, int64
                                (cudaStream_t) stream);
     }
     ck("mmq quantize");
+}
+
+bool Mmq::quantize_swiglu(const float* gate_up, void* xq, int type, int64_t cols, int64_t rows,
+                          float limit, void* stream) {
+    SituGroups sg{};
+    return launch_quantize_act<0>(gate_up, xq, type, cols, rows, limit, 0.0f, sg, stream);
+}
+
+bool Mmq::quantize_geglu(const float* gate_up, void* xq, int type, int64_t cols, int64_t rows, void* stream) {
+    SituGroups sg{};
+    return launch_quantize_act<1>(gate_up, xq, type, cols, rows, 0.0f, 0.0f, sg, stream);
+}
+
+bool Mmq::quantize_situ(const float* gate_up, void* xq, int type, int64_t cols, int64_t rows,
+                        const SituGroups& sg, float beta, float linear_beta, void* stream) {
+    return launch_quantize_act<2>(gate_up, xq, type, cols, rows, beta, linear_beta, sg, stream);
 }
 
 void Mmq::mul(const void* w, int type, int64_t w_rows, int64_t w_cols, size_t stride, int n, const void* xq,
