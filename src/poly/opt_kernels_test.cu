@@ -1264,6 +1264,142 @@ void test_round3_slots_grouped(cudaStream_t st, std::mt19937& rng) {
     if (!all_ok) ++g_fail;
 }
 
+// 14. Round 6 Inkling-2-Mini NVFP4 sub-warp8 (K=36 n_in=1152 & K=72 n_in=2304, slots + grouped up to 10 cols)
+//     bitwise parity vs 32-lane native_mmvq, plus F32 fused loop controllers (ctrl_down_f32 + ctrl_gate_f32) vs FP64.
+void test_round6_nvfp4_and_ctrl_f32(cudaStream_t st, std::mt19937& rng) {
+    std::normal_distribution<float> nd(0.f, 0.7f);
+    std::uniform_int_distribution<int> bd(0, 255);
+    bool nv_ok = true;
+#if !defined(__HIPCC__)
+    const int n_tok = 10, n_exp = 4, n_items = 16;
+    // Group sizes: 9 (>8!), 4, 2, 1
+    const int item_exp[16] = {0, 1, 0, 2, 0, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0};
+    const int item_tok[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 5};
+    struct NvCase { const char* name; int n_in; int n_out; };
+    const NvCase nvc[] = {
+        {"NVFP4_1152_K36", 1152, 512},
+        {"NVFP4_2304_K72", 2304, 512},
+    };
+    for (const NvCase& c : nvc) {
+        const size_t row_b = (size_t) (c.n_in / 64) * 36u;
+        const size_t exp_b = (size_t) c.n_out * row_b;
+        std::vector<uint8_t> hw((size_t) n_exp * exp_b);
+        for (uint8_t& b : hw) b = (uint8_t) bd(rng);
+        // Clamp UE4M3 scale bytes (first 4 bytes of each 36-byte block) to valid non-NaN range [0x10..0x7E]
+        for (size_t off = 0; off + 36 <= hw.size(); off += 36)
+            for (int s = 0; s < 4; ++s) hw[off + s] = (uint8_t) (0x10 + (hw[off + s] % 0x60));
+        std::vector<float> hx((size_t) n_tok * c.n_in);
+        for (float& v : hx) v = nd(rng);
+        uint8_t* dw = d_upload(hw);
+        float* dx = d_upload(hx);
+        const size_t xq_row = kernels::native_q8_1_bytes(c.n_in);
+        uint8_t* dxq = nullptr;
+        float *y_mmvq = nullptr, *y_slots = nullptr, *y_grp = nullptr;
+        cudaMalloc(&dxq, (size_t) n_tok * xq_row);
+        cudaMalloc(&y_mmvq, (size_t) n_items * c.n_out * sizeof(float));
+        cudaMalloc(&y_slots, (size_t) n_items * c.n_out * sizeof(float));
+        cudaMalloc(&y_grp, (size_t) n_items * c.n_out * sizeof(float));
+        kernels::native_quantize_q8_1(dx, dxq, c.n_in, n_tok, st);
+        // 32-lane single-matrix native_mmvq reference
+        for (int j = 0; j < n_items; ++j) {
+            kernels::native_mmvq(40, dw + (size_t) item_exp[j] * exp_b, dxq + (size_t) item_tok[j] * xq_row,
+                                 y_mmvq + (size_t) j * c.n_out, c.n_in, c.n_out, 1, st);
+        }
+        // Sub-warp8 slots
+        kernels::MmvqSlots slots{};
+        slots.lanes = true;
+        for (int j = 0; j < n_items; ++j) {
+            slots.w[j] = dw + (size_t) item_exp[j] * exp_b;
+            slots.x[j] = dxq + (size_t) item_tok[j] * xq_row;
+            slots.y[j] = y_slots + (size_t) j * c.n_out;
+        }
+        const bool r1 = kernels::native_mmvq_slots(40, slots, n_items, c.n_in, c.n_out, st);
+        // Sub-warp8 grouped
+        kernels::MmvqSlotsGrouped grp{};
+        grp.n_groups = n_exp;
+        grp.x_base = dxq; grp.x_stride = xq_row;
+        grp.y_base = y_grp; grp.y_stride = (size_t) c.n_out;
+        uint8_t cnt[n_exp] = {}, cur[n_exp] = {}, acc = 0;
+        for (int j = 0; j < n_items; ++j) ++cnt[item_exp[j]];
+        for (int g = 0; g < n_exp; ++g) { grp.w[g] = dw + (size_t) g * exp_b; grp.off[g] = cur[g] = acc; acc = (uint8_t) (acc + cnt[g]); }
+        grp.off[n_exp] = acc;
+        for (int j = 0; j < n_items; ++j) {
+            const int p = cur[item_exp[j]]++;
+            grp.x_idx[p] = (uint8_t) item_tok[j];
+            grp.y_idx[p] = (uint8_t) j;
+        }
+        const bool r2 = kernels::native_mmvq_slots_grouped(40, grp, c.n_in, c.n_out, st);
+        cudaStreamSynchronize(st);
+        const auto v_ref = d_read(y_mmvq, (size_t) n_items * c.n_out);
+        const auto v_sl = d_read(y_slots, (size_t) n_items * c.n_out);
+        const auto v_gr = d_read(y_grp, (size_t) n_items * c.n_out);
+        const float d_sl = max_abs_diff(v_ref, v_sl);
+        const float d_gr = max_abs_diff(v_ref, v_gr);
+        if (!r1 || !r2 || d_sl != 0.0f || d_gr != 0.0f) {
+            std::printf("FAIL %s: r1=%d r2=%d d_slots=%.3e d_grp=%.3e\n", c.name, r1, r2, d_sl, d_gr);
+            nv_ok = false;
+        }
+        cudaFree(dw); cudaFree(dx); cudaFree(dxq); cudaFree(y_mmvq); cudaFree(y_slots); cudaFree(y_grp);
+    }
+#endif
+    // F32 fused loop controllers (ctrl_down_f32 + ctrl_gate_f32) vs FP64 reference
+    const int E = 2304, R = 64, rows = 8, C = 3;
+    std::vector<float> hcur(C * rows * E), hmsg(rows * 4 * E), hwd(C * R * 2 * E), hwg(C * E * R), hwf(C * E * R);
+    for (auto* v : {&hcur, &hmsg, &hwd, &hwg, &hwf}) for (float& x : *v) x = nd(rng) * 0.25f;
+    float *dcur = d_upload(hcur), *dmsg = d_upload(hmsg), *dwd = d_upload(hwd), *dwg = d_upload(hwg), *dwf = d_upload(hwf);
+    float* dch = nullptr;
+    cudaMalloc(&dch, (size_t) C * rows * R * sizeof(float));
+    ink::CtrlDownSetF32 cd{}; ink::CtrlGateSetF32 cg{};
+    cd.count = cg.count = C;
+    for (int j = 0; j < C; ++j) {
+        cd.cur[j] = dcur + (size_t) j * rows * E; cd.cur_stride[j] = E;
+        cd.msg[j] = dmsg + (size_t) j * E; cd.msg_stride[j] = 4 * E;
+        cd.w[j] = dwd + (size_t) j * R * 2 * E;
+        cd.ch[j] = dch + (size_t) j * rows * R;
+        cg.cur[j] = dcur + (size_t) j * rows * E; cg.cur_stride[j] = E;
+        cg.msg[j] = dmsg + (size_t) j * E; cg.msg_stride[j] = 4 * E;
+        cg.ch[j] = cd.ch[j];
+        cg.gw[j] = dwg + (size_t) j * E * R;
+        cg.fw[j] = dwf + (size_t) j * E * R;
+    }
+    ink::ctrl_down_f32(cd, E, R, rows, st);
+    ink::ctrl_gate_f32(cg, E, R, rows, st);
+    cudaStreamSynchronize(st);
+    const auto got_cur = d_read(dcur, hcur.size());
+    double ctrl_err = 0.0;
+    for (int j = 0; j < C; ++j) {
+        for (int r = 0; r < rows; ++r) {
+            const float* cx = hcur.data() + (size_t) (j * rows + r) * E;
+            const float* mx = hmsg.data() + (size_t) r * 4 * E + (size_t) j * E;
+            double sa = 0.0, sb = 0.0;
+            for (int i = 0; i < E; ++i) { sa += double(cx[i]) * cx[i]; sb += double(mx[i]) * mx[i]; }
+            const double ia = 1.0 / std::sqrt(sa / E + 1e-6), ib = 1.0 / std::sqrt(sb / E + 1e-6);
+            std::vector<double> ch(R, 0.0);
+            for (int o = 0; o < R; ++o) {
+                const float* wl = hwd.data() + ((size_t) j * R + o) * 2 * E;
+                const float* wr = wl + E;
+                double s = 0.0;
+                for (int i = 0; i < E; ++i) s += double(wl[i]) * (cx[i] * ia) + double(wr[i]) * (mx[i] * ib);
+                ch[o] = s;
+            }
+            for (int i = 0; i < E; ++i) {
+                double gv = 0.0, fv = 0.0;
+                const float* gr = hwg.data() + ((size_t) j * E + i) * R;
+                const float* fr = hwf.data() + ((size_t) j * E + i) * R;
+                for (int o = 0; o < R; ++o) { gv += double(gr[o]) * ch[o]; fv += double(fr[o]) * ch[o]; }
+                const double ref = double(cx[i]) - std::tanh(fv) * double(cx[i]) + std::tanh(gv) * double(mx[i]);
+                ctrl_err = std::max(ctrl_err, std::fabs(double(got_cur[(size_t) (j * rows + r) * E + i]) - ref));
+            }
+        }
+    }
+    const bool ctrl_ok = ctrl_err < 1e-4;
+    cudaFree(dcur); cudaFree(dmsg); cudaFree(dwd); cudaFree(dwg); cudaFree(dwf); cudaFree(dch);
+    const bool ok = nv_ok && ctrl_ok;
+    std::printf("%s round6_inkling: nvfp4_sub8_k36_k72=%s ctrl_f32=%s (err=%.2e)\n",
+                ok ? "ok  " : "FAIL", nv_ok ? "bit-exact" : "DIFF", ctrl_ok ? "ok" : "DIFF", ctrl_err);
+    if (!ok) ++g_fail;
+}
+
 }  // namespace
 
 int main() {
@@ -1283,6 +1419,7 @@ int main() {
     test_round2_grouped_mmvq(st, rng);
     test_round2_dflash_and_snaps(st, rng);
     test_round3_slots_grouped(st, rng);
+    test_round6_nvfp4_and_ctrl_f32(st, rng);
     cudaStreamDestroy(st);
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) {
         std::printf("CUDA ERROR: %s\n", cudaGetErrorString(e));

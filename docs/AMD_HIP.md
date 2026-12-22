@@ -731,6 +731,8 @@ run it; the report below is from a community machine: an RX 6900 XT 16 GB (gfx10
 
 ## Steam Deck (gfx1033, Van Gogh APU): Pro-Strata
 
+For the full step-by-step setup guide (installing ROCm 10.2 "TheRock" wheels in `$HOME` with no `sudo` or container at runtime, launch flags, GTT safety, and building from source), see [STEAM_DECK.md](STEAM_DECK.md).
+
 Pro-Strata adds gfx1033 to the unvalidated list (`cmake/hip_backend.cmake`) and to the RDNA2 dot4 path
 (`include/strata/hip_compat/intrinsics.hpp`). Measured on a Steam Deck (SteamOS, 14.8 GiB of memory shared with the
 GPU), 6 to 9 November 2026:

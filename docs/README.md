@@ -1,8 +1,9 @@
 # Documents
 
 These are upstream's documents (Strata, PolyStrata and UnbiasedStrata), kept as they were written, apart from short
-notes marked "Pro-Strata". Pro-Strata's own sections are `AMD_HIP.md` ("Steam Deck"), `models/qwen38.md` ("Pro-Strata
-on a small machine") and the licence paragraph in `HOW_IT_WORKS.md`.
+notes marked "Pro-Strata". Pro-Strata's own documents and sections are `STEAM_DECK.md` (step-by-step Steam Deck
+setup), `AMD_HIP.md` ("Steam Deck"), `models/qwen38.md` ("Pro-Strata on a small machine") and the licence paragraph
+in `HOW_IT_WORKS.md`.
 
 Where a document tells you to run `setup.py`, a Python tool, a shell script or the Python server, it means upstream
 PolyStrata. None of those are in Pro-Strata (see the top-level `README.md`). The same goes for the engine messages and

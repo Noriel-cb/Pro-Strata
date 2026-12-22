@@ -335,22 +335,28 @@ fattn_core_kernel(const float* __restrict__ q, const void* __restrict__ kc, cons
             for (int nt = 0; nt < NT; ++nt) s[mt][nt][0] = s[mt][nt][1] = s[mt][nt][2] = s[mt][nt][3] = 0.f;
 
         // S = Q K^T in 256-dim halves (1 half for KD=256, 2 halves for KD=512 to keep register pressure low).
+        // Use uint2 (64-bit) when F16K==false (int8 KV) to save 16-32 registers/thread over uint4!
+        using KPack = typename std::conditional<F16K, uint4, uint2>::type;
 #pragma unroll
         for (int hk = 0; hk < kHalves; ++hk) {
-            uint4 kx[NT][8];
+            KPack kx[NT][8];
             uint4 ksc[NT][2] = {};
 #pragma unroll
             for (int nt = 0; nt < NT; ++nt) {
                 const long long key = tb + (8 * NT) * w + 8 * nt + g8;
                 const long long pk = key < r1 ? (SWA ? key % ring : key) : 0;
 #pragma unroll
-                for (int b = 0; b < 8; ++b)
-                    kx[nt][b] = key >= r1 ? make_uint4(kZeroK, kZeroK, kZeroK, kZeroK)
-                              : F16K
-                                  ? *reinterpret_cast<const uint4*>(
-                                        kg + (pk * width + 256 * hk + 32 * b + 8 * t) * EK)
-                                  : widen(*reinterpret_cast<const uint2*>(
-                                        kg + pk * width + 256 * hk + 32 * b + 8 * t));
+                for (int b = 0; b < 8; ++b) {
+                    if constexpr (F16K) {
+                        kx[nt][b] = key >= r1 ? make_uint4(kZeroK, kZeroK, kZeroK, kZeroK)
+                                              : *reinterpret_cast<const uint4*>(
+                                                    kg + (pk * width + 256 * hk + 32 * b + 8 * t) * EK);
+                    } else {
+                        kx[nt][b] = key >= r1 ? make_uint2(kZeroK, kZeroK)
+                                              : *reinterpret_cast<const uint2*>(
+                                                    kg + pk * width + 256 * hk + 32 * b + 8 * t);
+                    }
+                }
 #pragma unroll
                 for (int j = 0; j < 2; ++j) {
                     const long long k2 = tb + (8 * NT) * w + 8 * nt + 2 * t + j;
@@ -404,8 +410,10 @@ fattn_core_kernel(const float* __restrict__ q, const void* __restrict__ kc, cons
                     }
             }
         }
-        // Prefetch V for all 64 keys of the tile for this warp's 64 dimensions
-        uint4 vx[4][4];
+        // Prefetch V for all 64 keys of the tile for this warp's 64 dimensions.
+        // Use uint2 (64-bit) when F16V==false (int8 KV) to save 32 registers/thread over uint4!
+        using VPack = typename std::conditional<F16V, uint4, uint2>::type;
+        VPack vx[4][4];
         uint16_t vsc[4][4] = {};
 #pragma unroll
         for (int kk = 0; kk < 4; ++kk)
@@ -413,9 +421,13 @@ fattn_core_kernel(const float* __restrict__ q, const void* __restrict__ kc, cons
             for (int i = 0; i < 4; ++i) {
                 const long long key = tb + 16 * kk + 2 * t + (i & 1) + 8 * (i >> 1);
                 const long long pk = key < r1 ? (SWA ? key % ring : key) : 0;
-                vx[kk][i] = key >= r1 ? make_uint4(kZeroV, kZeroV, kZeroV, kZeroV)
-                          : F16V ? *reinterpret_cast<const uint4*>(vg + pk * width * EV)
-                                 : widen(*reinterpret_cast<const uint2*>(vg + pk * width));
+                if constexpr (F16V) {
+                    vx[kk][i] = key >= r1 ? make_uint4(kZeroV, kZeroV, kZeroV, kZeroV)
+                                          : *reinterpret_cast<const uint4*>(vg + pk * width * EV);
+                } else {
+                    vx[kk][i] = key >= r1 ? make_uint2(kZeroV, kZeroV)
+                                          : *reinterpret_cast<const uint2*>(vg + pk * width);
+                }
                 if (!F16V && key < r1) vsc[kk][i] = vsg[pk * swidth];
             }
         // Causal (+ optional sliding-window) mask, tile max across warps, online softmax rescale
@@ -708,14 +720,20 @@ bool run_dec(const float* q, const void* kc, const uint16_t* ks, const void* vc,
 
 template <int KD, bool F16K, bool F16V, int Group, bool SWA>
 bool run_direct(const float* q, const void* kc, const uint16_t* ks, const void* vc, const uint16_t* vs, int64_t pos,
-                int n, float* out, int n_head, int kv_heads, float scale, int window, int ring, void* stream) {
+                int n, float* out, int n_head, int kv_heads, float scale, int window, int ring, void* stream,
+                const long long* at = nullptr) {
     constexpr int kWarps = KD / 64;
-    constexpr int kTokPerTile = kDecRows / Group;   // 4 for Group=8, 16 for Group=2
-    const dim3 blocks(grid(n, kTokPerTile), kv_heads);
     const cudaStream_t s = (cudaStream_t) stream;
-    fattn_core_kernel<KD, 2, F16K, F16V, Group, false, SWA><<<blocks, kWarps * WARP_SIZE, 0, s>>>(
-        q, kc, ks, vc, vs, (long long) pos, nullptr, 0, n, n_head, kv_heads, scale, window, ring, nullptr, nullptr,
-        out);
+    if (n * Group <= 16) {
+        const dim3 blocks(1, kv_heads);
+        fattn_core_kernel<KD, 1, F16K, F16V, Group, false, SWA><<<blocks, kWarps * WARP_SIZE, 0, s>>>(
+            q, kc, ks, vc, vs, (long long) pos, at, 0, n, n_head, kv_heads, scale, window, ring, nullptr, nullptr, out);
+    } else {
+        constexpr int kTokPerTile = kDecRows / Group;   // 4 for Group=8, 16 for Group=2
+        const dim3 blocks(grid(n, kTokPerTile), kv_heads);
+        fattn_core_kernel<KD, 2, F16K, F16V, Group, false, SWA><<<blocks, kWarps * WARP_SIZE, 0, s>>>(
+            q, kc, ks, vc, vs, (long long) pos, at, 0, n, n_head, kv_heads, scale, window, ring, nullptr, nullptr, out);
+    }
     ck("direct attention");
     return true;
 }
@@ -774,7 +792,8 @@ bool fattn_direct_fits(int dim, int n_head, int kv_heads, bool swa) {
 }
 
 bool fattn_direct(const float* q, Kvq8 kq8, Kvq8 vq8, const uint16_t* keys, const uint16_t* vals, int64_t pos, int n,
-                  float* out, int dim, int n_head, int kv_heads, float scale, int window, int ring, void* stream) {
+                  float* out, int dim, int n_head, int kv_heads, float scale, int window, int ring, void* stream,
+                  const long long* at) {
     if (n <= 0 || !fattn_direct_fits(dim, n_head, kv_heads, window > 0 && ring > 0)) return false;
     const bool f16k = keys != nullptr, f16v = vals != nullptr;
     if ((!f16k && (!kq8.codes || !kq8.scales || kq8.q4)) || (!f16v && (!vq8.codes || !vq8.scales || vq8.q4)))
@@ -819,13 +838,13 @@ bool fattn_direct(const float* q, Kvq8 kq8, Kvq8 vq8, const uint16_t* keys, cons
     if (dim == 256 && n_head == 2 * kv_heads && window > 0 && ring > 0) {
         if (!f16k && !f16v)
             return run_direct<256, false, false, 2, true>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale,
-                                                          window, ring, stream);
+                                                          window, ring, stream, at);
         if (!f16k && f16v)
             return run_direct<256, false, true, 2, true>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale,
-                                                         window, ring, stream);
+                                                         window, ring, stream, at);
         if (f16k && f16v)
             return run_direct<256, true, true, 2, true>(q, kc, ks, vc, vs, pos, n, out, n_head, kv_heads, scale, window,
-                                                        ring, stream);
+                                                        ring, stream, at);
     }
     return false;
 }
@@ -854,7 +873,7 @@ bool fdec_mixed(const float*, Kvq8, const uint16_t*, int64_t, int, const long lo
 bool fattn_direct_fits(int, int, int, bool) { return false; }
 
 bool fattn_direct(const float*, Kvq8, Kvq8, const uint16_t*, const uint16_t*, int64_t, int, float*, int, int, int,
-                  float, int, int, void*) {
+                  float, int, int, void*, const long long*) {
     return false;
 }
 

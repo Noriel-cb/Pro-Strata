@@ -458,7 +458,7 @@ bool attn_v3_on() {
         const bool ok = cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
                         cudaDeviceGetAttribute(&mnr, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess;
         if (!ok) cudaGetLastError();
-        on[dev] = ok && strata::sm75_default(maj, mnr) ? 1 : -1;   // Turing only, with STRATA_SM75_PERF=1
+        on[dev] = ok && (strata::sm75_default(maj, mnr) || maj >= 8) ? 1 : -1;   // Turing (STRATA_SM75_PERF) + Ampere+ default on
     }
     return on[dev] > 0;
 }
@@ -927,13 +927,26 @@ int attn_kv_mode(const QsaAttnPools& p) {
 // STRATA_ATTN_MERGE_V2: 1 merges with attn_merge_v2_kernel, 0 with attn_merge_kernel.  Unset it follows
 // STRATA_ATTN_DAILY (the Daily had it on by default on NVIDIA), so upstream's merger stays the default.
 int attn_merge_v2() {
-    static const int on = [] {
-        int r = daily_attn() ? 1 : 0;
+    static const int env = [] {
         const char* v = std::getenv("STRATA_ATTN_MERGE_V2");
-        if (v != nullptr && *v != '\0') r = std::atoi(v) != 0 ? 1 : 0;
-        return r;
+        return (v != nullptr && *v != '\0') ? (std::atoi(v) != 0 ? 1 : 0) : -1;
     }();
-    return on;
+    if (env >= 0) return env;
+    if (daily_attn()) return 1;
+#if !defined(__HIPCC__)
+    static int sm80_ok[16] = {};
+    int dev = 0;
+    if (cudaGetDevice(&dev) == cudaSuccess && dev >= 0 && dev < 16) {
+        if (!sm80_ok[dev]) {
+            int maj = 0;
+            const bool ok = cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess;
+            if (!ok) cudaGetLastError();
+            sm80_ok[dev] = ok && maj >= 8 ? 2 : 1;
+        }
+        return sm80_ok[dev] == 2 ? 1 : 0;
+    }
+#endif
+    return 0;
 }
 
 // the merge of `n_q` queries' partials: v2 = 0 attn_merge_kernel, 1 attn_merge_v2_kernel (bitwise the same output)

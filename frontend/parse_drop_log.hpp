@@ -24,8 +24,13 @@ namespace strata_frontend {
 // Thread-local handoff from common_chat_peg_parse (frontend/chat.cpp) to task_result_state::update_chat_msg
 // (frontend/server-task.cpp) without changing the submodule's common/chat.h signatures.
 struct PegParseTail {
-    bool   has_trailing = false;
-    size_t tail_offset  = 0;   // byte offset into `input` (excluding generation_prompt) where result.end stopped
+    bool   is_peg            = false; // true when common_chat_peg_parse ran
+    bool   parse_failed      = false; // true when parser.parse(ctx) returned FAIL (partial fallback)
+    bool   has_trailing      = false;
+    size_t tail_offset       = 0;     // byte offset into `input` (excluding generation_prompt) where result.end stopped
+    size_t completed_tools   = 0;     // count of cleanly closed/committed tool calls in the AST
+    bool   has_inflight_tool = false; // true while an unclosed tool call (or its opener) is in-flight
+    size_t committed_end     = 0;     // byte offset into `input` of the end of committed (non-inflight) AST nodes
 };
 
 inline PegParseTail & last_peg_parse_tail() {
@@ -144,11 +149,46 @@ public:
                std::to_string(utf8_chars(text)) + " chars)";
     }
 
-    // Clear per-request text-mode state when the request finishes (!is_partial).
+    // Byte offset into generated_text up to which output has been cleanly committed (everything
+    // after this offset is the raw buffer of an in-flight tool call or partial delimiter).
+    size_t committed_end(const std::string & request) const {
+        std::lock_guard<std::mutex> lock(mu_);
+        auto it = committed_end_.find(request);
+        return it == committed_end_.end() ? 0 : it->second;
+    }
+
+    void set_committed_end(const std::string & request, size_t offset) {
+        std::lock_guard<std::mutex> lock(mu_);
+        auto it = committed_end_.find(request);
+        if (it == committed_end_.end()) {
+            while (committed_end_.size() >= MAX_TRACKED && !committed_end_order_.empty()) {
+                const std::string oldest = std::move(committed_end_order_.front());
+                committed_end_order_.pop_front();
+                committed_end_.erase(oldest);
+            }
+            if (committed_end_.size() >= MAX_TRACKED) {
+                committed_end_.clear();
+                committed_end_order_.clear();
+            }
+            committed_end_.emplace(request, offset);
+            committed_end_order_.push_back(request);
+            if (committed_end_order_.size() > MAX_TRACKED * 2) {
+                while (!committed_end_order_.empty() &&
+                       committed_end_.find(committed_end_order_.front()) == committed_end_.end()) {
+                    committed_end_order_.pop_front();
+                }
+            }
+        } else if (offset > it->second) {
+            it->second = offset;
+        }
+    }
+
+    // Clear per-request text-mode and buffer state when the request finishes (!is_partial).
     void finish_text_mode(const std::string & request) {
         std::lock_guard<std::mutex> lock(mu_);
         text_mode_.erase(request);
         partial_.erase(request);
+        committed_end_.erase(request);
     }
 
 private:
@@ -166,6 +206,8 @@ private:
     std::unordered_map<std::string, size_t> partial_;
     std::unordered_set<std::string> text_mode_;
     std::deque<std::string> text_mode_order_;
+    std::unordered_map<std::string, size_t> committed_end_;
+    std::deque<std::string> committed_end_order_;
 };
 
 }  // namespace strata_frontend

@@ -14,7 +14,7 @@ project(strata VERSION 0.1.0 LANGUAGES CXX)
 if(STRATA_ENABLE_SYCL)
   message(FATAL_ERROR "STRATA_ENABLE_SYCL: the Intel Arc (SYCL) port is not in Pro-Strata (it is in upstream PolyStrata)")
 endif()
-set(STRATA_VERSION_STRING "0.1.03")
+set(STRATA_VERSION_STRING "0.1.04")
 add_compile_definitions(STRATA_VERSION="${STRATA_VERSION_STRING}")
 # issue #31: release builds keep a PDB beside the exe (not shipped in it), so a minidump from a stalled engine can
 # be read back to the exact source line
@@ -2153,6 +2153,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
     add_executable(poly_gdn_mma_state_test src/poly/gdn_mma_state_test.cpp src/poly/engine.cpp src/poly/glm5next.cpp
                    src/poly/qwen35.cpp src/poly/gemma4.cpp src/poly/deepseek4.cpp src/poly/lfm2moe.cpp
                    src/poly/flint.cpp src/poly/kolibri1.cpp src/poly/inkling2.cpp src/poly/inkling2_kernels.cu
+                   src/poly/nemochonk.cpp src/poly/nemochonk_kernels.cu
                    src/poly/cpu_experts.cpp src/poly/kernels.cu
                    src/poly/kernels_dsv4.cu src/core/conversation_memory.cpp)
     target_include_directories(poly_gdn_mma_state_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
@@ -2163,6 +2164,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   add_executable(strata-poly src/poly/main.cpp src/poly/engine.cpp src/poly/glm5next.cpp src/poly/qwen35.cpp
                             src/poly/gemma4.cpp src/poly/deepseek4.cpp src/poly/lfm2moe.cpp src/poly/flint.cpp
                             src/poly/kolibri1.cpp src/poly/inkling2.cpp src/poly/inkling2_kernels.cu
+                            src/poly/nemochonk.cpp src/poly/nemochonk_kernels.cu
                             src/poly/cpu_experts.cpp src/poly/kernels.cu src/poly/kernels_dsv4.cu
                             src/poly/spill.cpp src/core/conversation_memory.cpp)
   target_include_directories(strata-poly PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${_strata_gpu_include_directories})
@@ -2209,6 +2211,7 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
                                       src/poly/qwen35.cpp src/poly/gemma4.cpp src/poly/deepseek4.cpp
                                       src/poly/lfm2moe.cpp src/poly/flint.cpp src/poly/kolibri1.cpp
                                       src/poly/inkling2.cpp src/poly/inkling2_kernels.cu
+                                      src/poly/nemochonk.cpp src/poly/nemochonk_kernels.cu
                                       src/poly/cpu_experts.cpp src/poly/kernels.cu src/poly/kernels_dsv4.cu
                                       src/core/conversation_memory.cpp)
   target_include_directories(poly_draft_race_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -2278,6 +2281,14 @@ if(STRATA_NATIVE_EXPERTS AND (STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP) AND NOT S
   target_link_libraries(poly_mmq_tiles_test PRIVATE strata_poly_mmq ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target})
   add_test(NAME poly_mmq_tiles_test COMMAND poly_mmq_tiles_test)
   set_tests_properties(poly_mmq_tiles_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  add_executable(poly_nemochonk_test src/poly/nemochonk_test.cu src/poly/nemochonk_kernels.cu
+                                     src/poly/kernels.cu src/poly/kernels_dsv4.cu)
+  target_include_directories(poly_nemochonk_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/src/poly
+                                                         ${_strata_gpu_include_directories})
+  target_link_libraries(poly_nemochonk_test PRIVATE strata_poly_mmq strata_kernels ${_strata_gpu_blas_target} ${_strata_gpu_runtime_target})
+  add_test(NAME poly_nemochonk_test COMMAND poly_nemochonk_test)
+  set_tests_properties(poly_nemochonk_test PROPERTIES SKIP_RETURN_CODE 77)
   # LFM2's short convolution against the same arithmetic on the host; needs a card, so it is run by hand
   add_executable(poly_shortconv_test src/poly/shortconv_test.cu src/poly/kernels.cu)
   target_include_directories(poly_shortconv_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -2445,15 +2456,16 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   # file stops here or fails `make test`.
   get_target_property(_strata_common_sources llama-common SOURCES)
   list(LENGTH _strata_common_sources _strata_common_n)
-  list(REMOVE_ITEM _strata_common_sources chat.cpp jinja/value.cpp)
+  list(REMOVE_ITEM _strata_common_sources chat.cpp jinja/value.cpp ${STRATA_GGML_DIR}/common/parsers/qwen3-coder.cpp)
   list(LENGTH _strata_common_sources _strata_common_left)
   math(EXPR _strata_common_removed "${_strata_common_n} - ${_strata_common_left}")
-  if(NOT _strata_common_removed EQUAL 2)
-    message(FATAL_ERROR "llama-common no longer lists chat.cpp and jinja/value.cpp as this file expects (removed "
-                        "${_strata_common_removed} of 2): redo frontend/chat.cpp and frontend/jinja-value.cpp for this pin")
+  if(NOT _strata_common_removed EQUAL 3)
+    message(FATAL_ERROR "llama-common no longer lists chat.cpp, jinja/value.cpp and parsers/qwen3-coder.cpp as this file expects (removed "
+                        "${_strata_common_removed} of 3): redo frontend/chat.cpp, frontend/jinja-value.cpp and frontend/qwen3-coder.cpp for this pin")
   endif()
   list(APPEND _strata_common_sources ${CMAKE_CURRENT_SOURCE_DIR}/frontend/chat.cpp
-       ${CMAKE_CURRENT_SOURCE_DIR}/frontend/jinja-value.cpp ${CMAKE_CURRENT_SOURCE_DIR}/frontend/chat-inkling.cpp)
+       ${CMAKE_CURRENT_SOURCE_DIR}/frontend/jinja-value.cpp ${CMAKE_CURRENT_SOURCE_DIR}/frontend/chat-inkling.cpp
+       ${CMAKE_CURRENT_SOURCE_DIR}/frontend/qwen3-coder.cpp)
   set_property(TARGET llama-common PROPERTY SOURCES ${_strata_common_sources})
 
   # Qwen4-35B-A3B pre-tokenizer ("qwen4"): build target `llama` from frontend/llama-vocab.cpp (marked copy of the
@@ -2576,6 +2588,15 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   add_executable(prompt_timing_test EXCLUDE_FROM_ALL frontend/tests/prompt_timing_test.cpp)
   target_include_directories(prompt_timing_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
   target_compile_features(prompt_timing_test PRIVATE cxx_std_20)
+  # Concurrent batch-slot scheduling policy (frontend/batch_policy.hpp). No model, no llama.cpp.
+  add_executable(batch_policy_test EXCLUDE_FROM_ALL frontend/tests/batch_policy_test.cpp)
+  target_include_directories(batch_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(batch_policy_test PRIVATE cxx_std_20)
+  # End-to-end parallel slot isolation & concurrency test against real `unbiased-strata` + `fake_engine` (synthetic GGUF, 0 VRAM).
+  add_executable(parallel_slots_test EXCLUDE_FROM_ALL frontend/tests/parallel_slots_test.cpp)
+  target_link_libraries(parallel_slots_test PRIVATE strata_llama_server)
+  target_include_directories(parallel_slots_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/frontend)
+  target_compile_features(parallel_slots_test PRIVATE cxx_std_20)
 
   # Windows (not built or run there yet; see UPSTREAM.md): these targets are defined outside llama.cpp's directory, so
   # they do not get its MSVC options. /utf-8 reads the sources as UTF-8, /bigobj takes llama.cpp's large server files;
@@ -2590,7 +2611,7 @@ if(STRATA_FRONTEND AND STRATA_NATIVE_EXPERTS)
   endif()
   foreach(_t engine_test fake_engine plan_test request_start_test os_rules_test literals_test picture_cache_test
           picture_placeholder_test route_test reasoning_cap_test parse_drop_log_test server_task_copy_test upstream_copy_test inkling_media_test chat_inkling_test chat_text_mode_test
-          prompt_timing_test)
+          prompt_timing_test batch_policy_test parallel_slots_test)
     if(MSVC)
       target_compile_options(${_t} PRIVATE /utf-8)
     endif()

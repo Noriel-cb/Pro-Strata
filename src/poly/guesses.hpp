@@ -105,9 +105,33 @@ public:
         ms_[t] = knows(t) ? ms_[t] + 0.1 * (ms - ms_[t]) : ms;
         at_[t] = round_;
         measured_ = true;
+        if (t == 1 || t == 2) {
+            // If lower-window latency dropped after caches warmed up, invalidate stale cold-stall higher-window
+            // measurements (adding 1 token to a window cannot legitimately cost more than a full separate t=1 round!).
+            for (int k = t + 1; k <= spec::DraftPolicy::kMaxT; ++k) {
+                if (knows(k) && (ms_[k] > 1.35 * (double) k * one_ ||
+                                 (knows(k - 1) && ms_[k] > ms_[k - 1] + 0.95 * one_))) {
+                    at_[k] = 0;
+                }
+            }
+        }
+        if (t == 1) {
+            if (!gate.pays) {
+                if (paused_t1_ <= 0.0) paused_t1_ = ms_[1];
+                else if (ms_[1] < 0.7 * paused_t1_) {
+                    gate = Gate{};
+                    paused_t1_ = 0.0;
+                }
+            } else {
+                paused_t1_ = 0.0;
+            }
+        }
         if (blocks_) gate.saw(asked_ > 0, wrote, ms);
         return ms;
     }
+
+    double diag_ask_ms() const { return ask_ms_; }
+    double diag_ms(int t) const { return (t >= 1 && t <= spec::DraftPolicy::kMaxT) ? ms_[t] : 0.0; }
 
 private:
     bool fresh(long long at) const { return at && round_ - at <= kFresh; }
@@ -125,6 +149,7 @@ private:
     bool blocks_ = false;
     int asked_ = 0;
     double one_ = 1.0, more_ = kUnmeasured, sure_ = 1.0, tokens_ = 1.0;
+    double paused_t1_ = 0.0;
 };
 
 }  // namespace strata::poly

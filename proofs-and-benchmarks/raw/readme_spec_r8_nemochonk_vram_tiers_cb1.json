@@ -1,0 +1,197 @@
+﻿{
+    "benchmark":  "Pro-Strata v0.1.04 README-Spec NemoChonk-Nano-95B-A7B MXFP4 4-Tier VRAM Matrix (RTX 3080 20/16/12/8 GB, q8_0 KV, cache-bias=1)",
+    "timestamp":  "2026-12-22T20:08:00.8640729+08:00",
+    "hardware":  {
+                     "gpu":  "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+                     "cpu":  "AMD Ryzen 7 7800X3D 8-Core Processor",
+                     "ram":  "32 GB DDR5",
+                     "storage":  "Samsung 990 PRO NVMe SSD",
+                     "os":  "Microsoft Windows NT 10.0.26300.0"
+                 },
+    "provenance":  {
+                       "opt_dir":  "\u003cREPO\u003e\\build-opt-win\\bin",
+                       "model":  "\u003cMODELS\u003e\\NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+                       "opt_sha256":  {
+                                          "strata_poly":  "2982A63FECCD44A84D1EFE47DEEF22753FC4AF56CED5ED302AC3FCEDB6D35400",
+                                          "unbiased_strata":  "0C3C875BF7BBC4F292C11408292672F4EE3EE4281F699242C4369AD64BDC0D65"
+                                      }
+                   },
+    "cells":  [
+                  {
+                      "id":  "nemochonk_20GB",
+                      "model_id":  "nemochonk",
+                      "model_name":  "NemoChonk-Nano-95B-A7B MXFP4",
+                      "engine":  "strata-poly",
+                      "tier":  "20GB",
+                      "ctx":  32768,
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "opt":  {
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  20.27,
+                                  "idle_vram_mib":  1204,
+                                  "load_vram_mib":  18208,
+                                  "peak_vram_mib":  18246,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  3911,
+                                                      "prompt_ms":  6359.1,
+                                                      "pp_tps":  615.03,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  4801.8,
+                                                      "tg_tps":  26.45,
+                                                      "wall_s":  11.19,
+                                                      "vram_mib":  18246,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides long benchmark sections. Question: \"Based on th"
+                                                  },
+                                                  {
+                                                      "name":  "full_29k",
+                                                      "prompt_n":  21966,
+                                                      "prompt_ms":  13400.4,
+                                                      "pp_tps":  1639.21,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  2335.7,
+                                                      "tg_tps":  54.37,
+                                                      "wall_s":  15.85,
+                                                      "vram_mib":  18240,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides huge benchmark sections. Question: \"Based on th"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "nemochonk_16GB",
+                      "model_id":  "nemochonk",
+                      "model_name":  "NemoChonk-Nano-95B-A7B MXFP4",
+                      "engine":  "strata-poly",
+                      "tier":  "16GB",
+                      "ctx":  32768,
+                      "reserve_mib":  5120,
+                      "kv":  "q8_0",
+                      "opt":  {
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  18.15,
+                                  "idle_vram_mib":  1289,
+                                  "load_vram_mib":  15587,
+                                  "peak_vram_mib":  15683,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  3911,
+                                                      "prompt_ms":  7083.3,
+                                                      "pp_tps":  552.14,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  4896.1,
+                                                      "tg_tps":  25.94,
+                                                      "wall_s":  12,
+                                                      "vram_mib":  15683,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides long benchmark sections. Question: \"Based on th"
+                                                  },
+                                                  {
+                                                      "name":  "full_29k",
+                                                      "prompt_n":  21966,
+                                                      "prompt_ms":  13630.1,
+                                                      "pp_tps":  1611.58,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  2389.4,
+                                                      "tg_tps":  53.15,
+                                                      "wall_s":  16.13,
+                                                      "vram_mib":  15680,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides huge benchmark sections. Question: \"Based on th"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "nemochonk_12GB",
+                      "model_id":  "nemochonk",
+                      "model_name":  "NemoChonk-Nano-95B-A7B MXFP4",
+                      "engine":  "strata-poly",
+                      "tier":  "12GB",
+                      "ctx":  32768,
+                      "reserve_mib":  8896,
+                      "kv":  "q8_0",
+                      "opt":  {
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  14.66,
+                                  "idle_vram_mib":  1281,
+                                  "load_vram_mib":  11808,
+                                  "peak_vram_mib":  11908,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  3911,
+                                                      "prompt_ms":  7828.5,
+                                                      "pp_tps":  499.58,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  6389.4,
+                                                      "tg_tps":  19.88,
+                                                      "wall_s":  14.24,
+                                                      "vram_mib":  11908,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides long benchmark sections. Question: \"Based on th"
+                                                  },
+                                                  {
+                                                      "name":  "long_15k",
+                                                      "prompt_n":  11264,
+                                                      "prompt_ms":  8893.3,
+                                                      "pp_tps":  1266.56,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  5221.9,
+                                                      "tg_tps":  24.32,
+                                                      "wall_s":  14.16,
+                                                      "vram_mib":  11829,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides long benchmark sections. Question: \"Based on th"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "nemochonk_8GB",
+                      "model_id":  "nemochonk",
+                      "model_name":  "NemoChonk-Nano-95B-A7B MXFP4",
+                      "engine":  "strata-poly",
+                      "tier":  "8GB",
+                      "ctx":  16384,
+                      "reserve_mib":  12588,
+                      "kv":  "q8_0",
+                      "opt":  {
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  13.61,
+                                  "idle_vram_mib":  1260,
+                                  "load_vram_mib":  11157,
+                                  "peak_vram_mib":  11313,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  3911,
+                                                      "prompt_ms":  7910.4,
+                                                      "pp_tps":  494.41,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  7392.5,
+                                                      "tg_tps":  17.18,
+                                                      "wall_s":  15.33,
+                                                      "vram_mib":  11253,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides long benchmark sections. Question: \"Based on th"
+                                                  },
+                                                  {
+                                                      "name":  "long_15k",
+                                                      "prompt_n":  11264,
+                                                      "prompt_ms":  8923.6,
+                                                      "pp_tps":  1262.27,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  6790.1,
+                                                      "tg_tps":  18.7,
+                                                      "wall_s":  15.77,
+                                                      "vram_mib":  11313,
+                                                      "reply_head":  "[thinking] I need respond to user. Should carefully parse. User provides huge benchmark sections. Question: \"Based on th"
+                                                  }
+                                              ]
+                              }
+                  }
+              ]
+}

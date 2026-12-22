@@ -2682,10 +2682,10 @@ int main(int argc, char** argv) {
                     {"STRATA_GR_UP75", "1"},
                     {"STRATA_QSA_ROWS", "1"},
                     {"STRATA_LFUSE", "1"},
-                    {"STRATA_PF_FUSED_KQ", "1"},
                     {"STRATA_HC_UPMIX", "1"},
                     {"STRATA_EXPDEC", "1"},
-                    {"STRATA_GDN_SPLIT", "1"},
+                    {"STRATA_QSA_SPLIT_ATTN", "1"},
+                    {"STRATA_ATTN_V3", "1"},
                     {"STRATA_QIL", "1"},
                     {"STRATA_FUSE_HITS", "1"},
                     {"STRATA_FUSE_HEAD_GR", "1"},
@@ -7953,12 +7953,13 @@ int main(int argc, char** argv) {
                 strata::core::detail::HostMemory hm;
                 if (strata::core::detail::host_available_memory(hm)) {
 #ifdef _WIN32
-                    // Windows WDDM caps total page-locked (cudaHostAlloc) memory to ~25-30% of physical RAM
-                    // (~9-10 GiB on a 32 GB PC). Cap auto-budget at 8 GiB with >= 6 GiB RAM and >= 6 GiB commit
-                    // headroom so runtime pinned staging (fill_slot_queued, tok_up) never hits WDDM pinned OOM.
-                    constexpr uint64_t kPhysKeep = 6ull << 30;
+                    // Windows WDDM caps total page-locked (cudaHostAlloc/cudaHostRegister) memory to ~25-30% of
+                    // physical RAM (~9-10 GiB on a 32 GB PC). FileExpertSource pins only the hottest <= 7.0 GiB
+                    // prefix on Windows and keeps the remainder in ordinary pageable DDR5 RAM, so we can safely
+                    // expand up to 12 GiB while strictly preserving >= 6 GiB physical RAM and >= 6 GiB commit.
+                    constexpr uint64_t kPhysKeep = 7ull << 30;
                     constexpr uint64_t kCommitKeep = 6ull << 30;
-                    constexpr uint64_t kMaxAuto = 8ull << 30;
+                    constexpr uint64_t kMaxAuto = 12ull << 30;
 #else
                     constexpr uint64_t kPhysKeep = 6ull << 30;
                     constexpr uint64_t kCommitKeep = 4ull << 30;
@@ -10980,27 +10981,84 @@ int main(int argc, char** argv) {
             const char* pw_env = std::getenv("STRATA_LEND_BACKUP_PREWARM");
             if (!(lb_env != nullptr && lb_env[0] == '0') && !(pw_env != nullptr && pw_env[0] == '0') &&
                 lend_backups[0]->is_discrete(pf_parts[0].dev)) {
-                const int64_t pre_chunk = std::min<int64_t>(o.prefill_chunk, 4096);
+                const int64_t pre_chunk = std::min<int64_t>(o.prefill_chunk, 16384);
                 const int64_t pre_slots = part_slots(pf_parts[0], pre_chunk);
                 if (pre_slots > 0 && pre_slots < pf_parts[0].cache->slots()) {
                     const uint64_t want_b = std::min<uint64_t>(
                         part_bytes(pf_parts[0], (int32_t) (pf_parts[0].cache->slots() - pre_slots)),
-                        512ull << 20);
+                        2048ull << 20);
                     const strata::core::OnDevice on(pf_parts[0].dev);
                     strata::core::detail::HostMemory hm;
-                    constexpr uint64_t kPreKeep = 5120ull << 20;
+                    constexpr uint64_t kPreKeep = 4096ull << 20;
                     if (strata::core::detail::host_available_memory(hm) && hm.available > kPreKeep + (256ull << 20) &&
                         (hm.commit == ~uint64_t{0} || hm.commit > kPreKeep + (256ull << 20))) {
                         uint64_t room = hm.available - kPreKeep;
                         if (hm.commit != ~uint64_t{0}) room = std::min(room, hm.commit - kPreKeep);
-                        const size_t sz = (size_t) ((std::min(want_b, room) + (16ull << 20) - 1) & ~((16ull << 20) - 1));
+                        const size_t sz = (size_t) (std::min(want_b, room) & ~((16ull << 20) - 1));
                         if (sz >= (256ull << 20)) {
                             const auto tp = Clock::now();
-                            if (lend_backups[0]->add_slab(sz, kPreKeep, kPreKeep) && trace)
-                                std::fprintf(stderr, "strata trace: pre-warmed lend backup %.2f GiB (%s) in %.1f ms\n",
-                                             (double) sz / 1073741824.0,
-                                             lend_backups[0]->slabs.back().pinned ? "pinned" : "pageable",
-                                             std::chrono::duration<double, std::milli>(Clock::now() - tp).count());
+                            if (lend_backups[0]->add_slab(sz, kPreKeep, kPreKeep)) {
+                                // Pre-populate the pre-warmed slab with the top lendable transient VRAM slots (highest
+                                // slot index first, which every prompt size lends first) so the first prompt's lend()
+                                // hits 100% in O(1) with 0 ms D2H stall and 0 cudaDeviceSynchronize().
+                                LendBackup& lb = *lend_backups[0];
+                                PfPart& p = pf_parts[0];
+                                lb.ensure_table((size_t) g.n_layers * (size_t) g.n_expert);
+                                const int32_t pre_first = (int32_t) (p.cache->slots() - pre_slots);
+                                struct PreSlot { int32_t slot, l, ex; size_t nb; };
+                                std::vector<PreSlot> cands;
+                                cands.reserve((size_t) pre_slots);
+                                for (int64_t l = p.lb; l < p.le; ++l)
+                                    for (int64_t ex = 0; ex < g.n_expert; ++ex) {
+                                        const int32_t sl = host_res[(size_t) (l * g.n_expert + ex)];
+                                        if (sl >= pre_first && src.transient((int32_t) l, (int32_t) ex))
+                                            cands.push_back({sl, (int32_t) l, (int32_t) ex,
+                                                             (size_t) strata::kernels::cpu::expert_layout().blob_bytes((int32_t) l)});
+                                    }
+                                // Highest slot indices are lent first by every prompt size; pack them into the pre-warmed slab.
+                                std::sort(cands.begin(), cands.end(),
+                                          [](const PreSlot& a, const PreSlot& b) { return a.slot > b.slot; });
+                                struct PrePick { PreSlot ps; int32_t entry_idx; };
+                                std::vector<PrePick> picks;
+                                picks.reserve(cands.size());
+                                size_t used_b = 0;
+                                const size_t slab_cap = lb.slabs.back().cap;
+                                for (const PreSlot& ps : cands) {
+                                    const size_t need = (ps.nb + 255ull) & ~255ull;
+                                    if (used_b + need > slab_cap) break;
+                                    const int32_t idx = lb.reserve_slot(ps.nb, {});
+                                    if (idx < 0) break;
+                                    picks.push_back({ps, idx});
+                                    used_b += need;
+                                }
+                                if (!picks.empty()) {
+                                    bool d2h_ok = true;
+                                    for (size_t k = 0; k < picks.size(); ++k) {
+                                        const PrePick& pk = picks[k];
+                                        if (cudaMemcpyAsync(lb.entries[(size_t) pk.entry_idx].ptr,
+                                                            p.cache->device_slot(pk.ps.slot), pk.ps.nb,
+                                                            cudaMemcpyDeviceToHost, (cudaStream_t) 0) != cudaSuccess) {
+                                            (void) cudaGetLastError();
+                                            d2h_ok = false;
+                                            break;
+                                        }
+                                    }
+                                    if (d2h_ok && cudaStreamSynchronize((cudaStream_t) 0) == cudaSuccess) {
+                                        for (const PrePick& pk : picks)
+                                            lb.commit_slot(pk.entry_idx, (int64_t) pk.ps.l * g.n_expert + pk.ps.ex);
+                                    } else {
+                                        if (d2h_ok) (void) cudaGetLastError();
+                                        for (const PrePick& pk : picks) lb.release_reserved(pk.entry_idx);
+                                        picks.clear();
+                                    }
+                                }
+                                if (trace)
+                                    std::fprintf(stderr, "strata trace: pre-warmed lend backup %.2f GiB (%s, %zu slots pre-backed) in %.1f ms\n",
+                                                 (double) sz / 1073741824.0,
+                                                 lb.slabs.back().pinned ? "pinned" : "pageable",
+                                                 picks.size(),
+                                                 std::chrono::duration<double, std::milli>(Clock::now() - tp).count());
+                            }
                         }
                     }
                 }

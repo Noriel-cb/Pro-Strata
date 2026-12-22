@@ -75,6 +75,76 @@ static inline void dot_bf16_x4(int n, const uint16_t* w0, const uint16_t* w1, co
     out[2] = r2;
     out[3] = r3;
 }
+
+// Multi-token AVX2+FMA MXFP4 (type 39) x Q8_0 row kernel: decodes each 17-byte MXFP4 block ONCE and multiplies
+// across NT tokens simultaneously, cutting DDR5 weight bandwidth by up to 4x on speculative decode windows.
+// Matches ggml_vec_dot_mxfp4_q8_0 math identically (kvalues_mxfp4, e8m0_half, Q8_0 scales).
+static inline float mxfp4_e8m0_half(uint8_t e) {
+    const uint32_t bits = (e < 2) ? (0x00200000u << e) : (uint32_t(e - 1) << 23);
+    float f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+template <int NT>
+static void mxfp4_avx2_rows_nt(const uint8_t* w, size_t row_bytes, int n_cols, const void* const* acts,
+                               float* const* outs, int r0, int r1) {
+    static constexpr int8_t kLut[16] = {0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12};
+    const __m128i lut128 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(kLut));
+    const __m128i m4b = _mm_set1_epi8(0x0f);
+    const __m256i mone = _mm256_set1_epi16(1);
+    const int nb = n_cols / 32;
+    const uint8_t* actp[NT];
+    for (int t = 0; t < NT; ++t) actp[t] = reinterpret_cast<const uint8_t*>(acts[t]);
+
+    for (int r = r0; r < r1; ++r) {
+        const uint8_t* wr = w + (size_t) r * row_bytes;
+        __m256 acc[NT];
+        for (int t = 0; t < NT; ++t) acc[t] = _mm256_setzero_ps();
+        for (int ib = 0; ib < nb; ++ib) {
+            const uint8_t* xb = wr + (size_t) ib * 17;
+            const float dw = mxfp4_e8m0_half(xb[0]);
+            const __m128i qs = _mm_loadu_si128(reinterpret_cast<const __m128i*>(xb + 1));
+            const __m128i lo = _mm_shuffle_epi8(lut128, _mm_and_si128(qs, m4b));
+            const __m128i hi = _mm_shuffle_epi8(lut128, _mm_and_si128(_mm_srli_epi16(qs, 4), m4b));
+            const __m256i q4b = _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1);
+            // q4b values are in [-12, +12], so abs_epi8 is exact unsigned [0, 12]
+            const __m256i aq4 = _mm256_abs_epi8(q4b);
+            for (int t = 0; t < NT; ++t) {
+                const uint8_t* yb = actp[t] + (size_t) ib * 34;
+                uint16_t d16;
+                std::memcpy(&d16, yb, 2);
+                const float dy = ggml_fp16_to_fp32(d16);
+                const __m256i q8b = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(yb + 2));
+                const __m256i sq8 = _mm256_sign_epi8(q8b, q4b);
+                const __m256i p16 = _mm256_maddubs_epi16(aq4, sq8);
+                const __m256i p32 = _mm256_madd_epi16(p16, mone);
+                acc[t] = _mm256_fmadd_ps(_mm256_set1_ps(dw * dy), _mm256_cvtepi32_ps(p32), acc[t]);
+            }
+        }
+        for (int t = 0; t < NT; ++t) outs[t][r] = hsum256_ps(acc[t]);
+    }
+}
+
+static void mxfp4_avx2_rows(const uint8_t* w, size_t row_bytes, int n_cols, const void* const* acts, int nt,
+                            float* const* outs, int r0, int r1) {
+    for (int t0 = 0; t0 < nt;) {
+        const int rem = nt - t0;
+        if (rem >= 4) {
+            mxfp4_avx2_rows_nt<4>(w, row_bytes, n_cols, acts + t0, outs + t0, r0, r1);
+            t0 += 4;
+        } else if (rem == 3) {
+            mxfp4_avx2_rows_nt<3>(w, row_bytes, n_cols, acts + t0, outs + t0, r0, r1);
+            t0 += 3;
+        } else if (rem == 2) {
+            mxfp4_avx2_rows_nt<2>(w, row_bytes, n_cols, acts + t0, outs + t0, r0, r1);
+            t0 += 2;
+        } else {
+            mxfp4_avx2_rows_nt<1>(w, row_bytes, n_cols, acts + t0, outs + t0, r0, r1);
+            t0 += 1;
+        }
+    }
+}
 #endif
 // About a millisecond of pause instructions before a worker sleeps; STRATA_WORKER_SPINS=N for another count (a
 // laptop whose CPU is not the lane that matters cools down with a few hundred).
@@ -205,7 +275,7 @@ bool cpu_expert_types_ok(int gu_type, int d_type, int n_embd, int n_ff, std::str
 void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, int gu_type, int u_type, int d_type,
                  int n_embd, int n_ff, const float* x, float limit, bool gelu, float* out,
                  const std::function<void()>* meanwhile, const uint8_t* late, const std::function<void(int)>* wait,
-                 const ExpertSitu* situ) {
+                 const ExpertSitu* situ, bool no_gate, float relu_sqr_clamp) {
     init_once();
     const ggml_type_traits_cpu* tg = traits(gu_type);
     const ggml_type_traits_cpu* tu = traits(u_type);
@@ -216,7 +286,7 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     const size_t a_bytes = ggml_row_size(tg->vec_dot_type, n_embd);
     const size_t au_bytes = ggml_row_size(tu->vec_dot_type, n_embd);
     const size_t h_bytes = ggml_row_size(td->vec_dot_type, n_ff);
-    const bool own_act = tu->vec_dot_type != tg->vec_dot_type;   // up's dot product takes another quantization
+    const bool own_act = !no_gate && tu->vec_dot_type != tg->vec_dot_type;   // up's dot product takes another quantization
 
     // The workers get these through the pointers below: a thread_local named in their code would be their own.
     static thread_local std::vector<uint8_t> act, act_u, hq;
@@ -255,10 +325,24 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         if (is_iq256x(t) && (n_cols % 256) == 0) return (cpu_avx512 || t == 29) ? 2 : 8;
         if (t == 23 && (n_cols % 256) == 0) return cpu_avx512 ? 2 : 8;
         if (t == 20 && (n_cols % 32) == 0) return cpu_avx512 ? 2 : 8;
+        if (cpu_avx512 && t == GGML_TYPE_MXFP4 && (n_cols % 32) == 0) return 1;
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+        if (t == GGML_TYPE_MXFP4 && (n_cols % 32) == 0) return 2;
+#endif
         return 999999;
     };
     auto mt_rows = [&](int t, const uint8_t* w, size_t row_bytes, int n_cols, const void* const* acts, int nt,
                        float* const* outs, int r0, int r1) {
+        if (cpu_avx512 && t == GGML_TYPE_MXFP4) {
+            strata::kernels::cpu::mxfp4_avx512_rows(w, row_bytes, n_cols, acts, nt, outs, r0, r1);
+            return;
+        }
+#if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+        if (t == GGML_TYPE_MXFP4) {
+            mxfp4_avx2_rows(w, row_bytes, n_cols, acts, nt, outs, r0, r1);
+            return;
+        }
+#endif
         if (cpu_avx512 && is_iq512x(t)) {
             strata::kernels::cpu::iq512x_rows(t, w, row_bytes, n_cols, acts, nt, outs, r0, r1);
         } else if (cpu_avx512 && is_kq512(t)) {
@@ -337,10 +421,16 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     const int* byp = by.data();
     const int* runp = run.data();
     const int* orderp = order.data();
-    const int gu_tasks = (n_ff + kRowsPerTask - 1) / kRowsPerTask;
+    // For large no_gate MXFP4 experts (NemoChonk n_ff=4096), widen task block to 64 rows (2 Q8_0 blocks)
+    // and quantize Q8_0 directly inside each worker task from L1-hot gtile, eliminating hp DRAM traffic and
+    // the trailing single-threaded quant_row bottleneck!
+    const int rows_per_task = (no_gate && td_act_type == GGML_TYPE_Q8_0 && (n_ff % 32) == 0 && n_ff >= 2048) ? 64 : kRowsPerTask;
+    const bool direct_q8_0 = no_gate && td_act_type == GGML_TYPE_Q8_0 && (n_ff % 32) == 0 &&
+                             (rows_per_task % 32) == 0 && rows_per_task <= 64;
+    const int gu_tasks = (n_ff + rows_per_task - 1) / rows_per_task;
     const int first = meanwhile ? 1 : 0;   // task 0, so it is taken at once
-    const bool bf16_gu = gu_type == GGML_TYPE_BF16 && u_type == GGML_TYPE_BF16 && tg->vec_dot_type == GGML_TYPE_BF16 &&
-                         tu->vec_dot_type == GGML_TYPE_BF16;
+    const bool bf16_gu = !no_gate && gu_type == GGML_TYPE_BF16 && u_type == GGML_TYPE_BF16 &&
+                         tg->vec_dot_type == GGML_TYPE_BF16 && tu->vec_dot_type == GGML_TYPE_BF16;
     const bool bf16_d = d_type == GGML_TYPE_BF16 && td->vec_dot_type == GGML_TYPE_BF16;
     // Fuse intermediate hq quantization onto whichever worker completes the last row chunk of each expert run,
     // eliminating an entire thread-pool barrier per layer and keeping hp hot in L1/L2 cache.
@@ -354,6 +444,12 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
     }
     for (int u = 0; u < n_run; ++u) run_left[u].store(gu_tasks, std::memory_order_relaxed);
     auto apply_act = [&](float g, float u, float gu_scale) -> float {
+        if (no_gate) {
+            if (gu_scale != 1.f) g *= gu_scale;
+            if (g <= 0.f) return 0.f;
+            const float y = relu_sqr_clamp > 0.f ? relu_sqr_clamp * std::tanh(g * (1.f / relu_sqr_clamp)) : g;
+            return y * y;
+        }
         if (gu_scale != 1.f) {
             g *= gu_scale;
             u *= gu_scale;
@@ -374,7 +470,7 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         const int u = orderp[t / gu_tasks], i0 = runp[u], i1 = runp[u + 1];
         if (late && late[byp[i0]]) (*wait)(byp[i0]);
         const CpuExpert& e = experts[byp[i0]];
-        const int r0 = (t % gu_tasks) * kRowsPerTask, r1 = std::min(n_ff, r0 + kRowsPerTask);
+        const int r0 = (t % gu_tasks) * rows_per_task, r1 = std::min(n_ff, r0 + rows_per_task);
         int r = r0;
 #if defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
         if (bf16_gu) {
@@ -403,12 +499,13 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
         (void) bf16_gu;
 #endif
         const int nt_run = i1 - i0;
-        const bool run_gu_simd = r < r1 && (nt_run >= min_g || nt_run >= min_u);
+        const bool run_gu_simd = r < r1 && (nt_run >= min_g || (!no_gate && nt_run >= min_u));
         if (run_gu_simd) {
             constexpr int kMtMax = 8;
+            constexpr int kTileMax = 64;
             const int mr = r1 - r;
-            alignas(64) float gtile[kMtMax][kRowsPerTask];
-            alignas(64) float utile[kMtMax][kRowsPerTask];
+            alignas(64) float gtile[kMtMax][kTileMax];
+            alignas(64) float utile[kMtMax][kTileMax];
             for (int c0 = i0; c0 < i1; c0 += kMtMax) {
                 const int m = std::min(kMtMax, i1 - c0);
                 const void* ga[kMtMax];
@@ -430,37 +527,49 @@ void cpu_experts(Workers& workers, const CpuExpert* experts, int n, int rows, in
                         for (int k = 0; k < m; ++k) tg->vec_dot(n_embd, &gtile[k][q], 0, gate, 0, ga[k], 0, 1);
                     }
                 }
-                if (m >= min_u) {
-                    mt_rows(u_type, e.up + (size_t) r * u_row, u_row, n_embd, ua, m, up, 0, mr);
-                } else {
-                    for (int q = 0; q < mr; ++q) {
-                        const uint8_t* upw = e.up + (size_t) (r + q) * u_row;
-                        for (int k = 0; k < m; ++k) tu->vec_dot(n_embd, &utile[k][q], 0, upw, 0, ua[k], 0, 1);
+                if (!no_gate) {
+                    if (m >= min_u) {
+                        mt_rows(u_type, e.up + (size_t) r * u_row, u_row, n_embd, ua, m, up, 0, mr);
+                    } else {
+                        for (int q = 0; q < mr; ++q) {
+                            const uint8_t* upw = e.up + (size_t) (r + q) * u_row;
+                            for (int k = 0; k < m; ++k) tu->vec_dot(n_embd, &utile[k][q], 0, upw, 0, ua[k], 0, 1);
+                        }
                     }
                 }
                 for (int k = 0; k < m; ++k) {
                     const int j = byp[c0 + k];
                     const float sc = experts[j].gu_scale;
-                    float* dst = hp + (size_t) j * (size_t) n_ff + r;
-                    for (int q = 0; q < mr; ++q) dst[q] = apply_act(gtile[k][q], utile[k][q], sc);
+                    if (direct_q8_0 && (mr % 32) == 0 && (r % 32) == 0) {
+                        for (int q = 0; q < mr; ++q) gtile[k][q] = apply_act(gtile[k][q], 0.f, sc);
+                        hq_from(gtile[k], hqp + (size_t) j * h_bytes + (size_t) (r / 32) * 34, mr);
+                    } else {
+                        float* dst = hp + (size_t) j * (size_t) n_ff + r;
+                        for (int q = 0; q < mr; ++q) dst[q] = apply_act(gtile[k][q], no_gate ? 0.f : utile[k][q], sc);
+                    }
                 }
             }
             r = r1;
         }
         for (; r < r1; ++r) {
             const uint8_t* gate = e.gate + (size_t) r * gu_row;
-            const uint8_t* up = e.up + (size_t) r * u_row;
+            const uint8_t* up = no_gate ? nullptr : e.up + (size_t) r * u_row;
             for (int i = i0; i < i1; ++i) {
                 const int j = byp[i];
                 const uint8_t* a = actp + (size_t) experts[j].row * a_bytes;
                 const uint8_t* au = actup + (size_t) experts[j].row * au_step;
                 float g = 0.f, uv = 0.f;
                 tg->vec_dot(n_embd, &g, 0, gate, 0, a, 0, 1);
-                tu->vec_dot(n_embd, &uv, 0, up, 0, au, 0, 1);
+                if (!no_gate) tu->vec_dot(n_embd, &uv, 0, up, 0, au, 0, 1);
                 hp[(size_t) j * n_ff + r] = apply_act(g, uv, experts[j].gu_scale);
             }
         }
-        if (run_left[(size_t) u].fetch_sub(1, std::memory_order_acq_rel) == 1) {
+        if (direct_q8_0 && !run_gu_simd && ((r1 - r0) % 32) == 0 && (r0 % 32) == 0) {
+            for (int i = i0; i < i1; ++i) {
+                const int j = byp[i];
+                hq_from(hp + (size_t) j * n_ff + r0, hqp + (size_t) j * h_bytes + (size_t) (r0 / 32) * 34, r1 - r0);
+            }
+        } else if (!direct_q8_0 && run_left[(size_t) u].fetch_sub(1, std::memory_order_acq_rel) == 1) {
             for (int i = i0; i < i1; ++i) {
                 const int j = byp[i];
                 quant_row(td_act_type, hq_from, hp + (size_t) j * n_ff, hqp + (size_t) j * h_bytes, n_ff);

@@ -556,8 +556,22 @@ static int64_t pf_switch_min_t() {   // S23: STRATA_PF_SWITCH_MIN_T=N - the roun
     return v;
 }
 inline bool hc_upmix() {
-    static const bool v = [] { const char* e = std::getenv("STRATA_HC_UPMIX"); return e != nullptr && e[0] == '1'; }();
-    return v;
+    static const int env = [] { const char* e = std::getenv("STRATA_HC_UPMIX"); return e != nullptr ? (e[0] == '1' ? 1 : 0) : -1; }();
+    if (env >= 0) return env != 0;
+#if !defined(__HIPCC__)
+    static int sm80_ok[64] = {};
+    int dev = 0;
+    if (cudaGetDevice(&dev) == cudaSuccess && dev >= 0 && dev < 64) {
+        if (!sm80_ok[dev]) {
+            int maj = 0;
+            const bool ok = cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess;
+            if (!ok) cudaGetLastError();
+            sm80_ok[dev] = ok && maj >= 8 ? 2 : 1;
+        }
+        return sm80_ok[dev] == 2;
+    }
+#endif
+    return false;
 }
 // CUDA: the fused read only on chunks of 33+ tokens - below that cuBLAS's up GEMM takes another kernel, rounding-level
 // apart, so short chunks keep the default pair
@@ -771,12 +785,15 @@ struct Stager {
         }
     }
     int claim(uint32_t g, int want, int& k) {
+        const int nt = std::max(1, (int) threads.size());
         uint64_t cur = head.load(std::memory_order_acquire);
         for (;;) {
             if ((uint32_t) (cur >> 32) != g) return -1;
             const int n = (int) ((cur >> 16) & 0xffff), j = (int) (cur & 0xffff);
             if (j >= n) return -1;
-            k = std::min(want, n - j);
+            const int rem = n - j;
+            const int guided = rem < want * nt ? std::max(1, (rem + nt - 1) / nt) : want;
+            k = std::min(guided, rem);
             if (head.compare_exchange_weak(cur, cur + (uint64_t) k, std::memory_order_acq_rel, std::memory_order_acquire))
                 return j;
         }
@@ -1887,9 +1904,9 @@ bool Prefill::draft_kv(core::MtpDrafter& mtp, const float* R_rows, const int32_t
     }
     // y[rows, n_out] = x[rows, k] . w^T for a Q8_0 matrix: MMQ from the FP32 rows (bounds slot 0: rows, 1: rows*hc)
     auto proj = [&](const float* x, const uint16_t* x16, const void* w, float* y, int64_t rows, int64_t n_out,
-                    int64_t k, int slot) {
+                    int64_t k, int slot, bool reuse_xq = false) {
         if (!q8) { m.gemm.native(x16, kQ8_0, w, y, rows, n_out, k); return; }
-        mmq::quantize(x, nullptr, xq, kQ8_0, k, k, rows, m.cs);
+        if (!reuse_xq) mmq::quantize(x, nullptr, xq, kQ8_0, k, k, rows, m.cs);
         mmq::Product p;
         p.w = w; p.type = kQ8_0; p.w_rows = n_out; p.w_cols = k; p.expert_bytes = mmq::matrix_bytes(kQ8_0, n_out, k);
         p.n = 1; p.xq = xq; p.bounds = bnd + 2 * slot; p.ids = ident; p.total_rows = rows; p.max_rows = rows;
@@ -1939,9 +1956,9 @@ bool Prefill::draft_kv(core::MtpDrafter& mtp, const float* R_rows, const int32_t
         gr_silu(lo, lo16, nb, m.cs);
         m.gemm.bf16(lo16, w_up, gated, nb, HCN, LR);
         gr_mix_r(Rm, grs, w_hn, gated, mixed, nullptr, nb, m.cs, mixed_h);
-        // K and V into the drafter's cache, as the prompt path's QSA layers append theirs
-        proj(mixed, mixed_h, w_k, Kc, nb, KV, Nn, 0);
-        proj(mixed, mixed_h, w_v, Vc, nb, KV, Nn, 0);
+        // K and V into the drafter's cache, as the prompt path's QSA layers append theirs (V reuses K's q8_1 xq)
+        proj(mixed, mixed_h, w_k, Kc, nb, KV, Nn, 0, false);
+        proj(mixed, mixed_h, w_v, Vc, nb, KV, Nn, 0, true);
         rms_rows(Kc, w_kn, nb * g.n_head_kv, g.head_dim, g.head_dim, EPS, m.cs);
         rope(Kc, nb, g.n_head_kv, g.head_dim, KV, c0, strata::kernels::rope_scaling(), m.cs);
         if (st.kv_rot) {   // rotated as the drafter's own decode stores them (mtp.cpp)
@@ -2506,7 +2523,8 @@ const core::WeightRef* need(const core::LayerView& v, const char* suffix, std::s
     return r;
 }
 bool native_proj(Gemm& gm, const core::WeightRef* w, const uint16_t* X, float* Y, int64_t T, const std::string& name,
-                 std::string& err, int64_t ldy = 0, int64_t ldx = 0, const uint16_t* X_bf16 = nullptr) {
+                 std::string& err, int64_t ldy = 0, int64_t ldx = 0, const uint16_t* X_bf16 = nullptr,
+                 bool reuse_xq = false) {
     if (!w->native_data) {
         if (w->kind == core::WeightKind::Bf16InF32 && w->data) {
             if (X_bf16 != nullptr) {
@@ -2519,7 +2537,7 @@ bool native_proj(Gemm& gm, const core::WeightRef* w, const uint16_t* X, float* Y
         err = "prefill: " + name + " has no native GGUF blocks (run with --native)";
         return false;
     }
-    gm.native(X, w->native_type, w->native_data, Y, T, w->ne1, w->ne0, ldy, 0.0f, ldx);
+    gm.native(X, w->native_type, w->native_data, Y, T, w->ne1, w->ne0, ldy, 0.0f, ldx, reuse_xq);
     return true;
 }
 bool bf16_proj(Gemm& gm, const core::WeightRef* w, const uint16_t* X, float* Y, int64_t T, const std::string& name,
@@ -3369,8 +3387,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         const uint16_t* mbf = m.mixed_bf + t0 * N;
                         const uint16_t* mbflo = m.mixed_bf_lo ? m.mixed_bf_lo + t0 * N : nullptr;
                         pt.mark(kPfGdn, cs);
-                        if (!native_proj(m.gemm, wqkv, mh, m.qkv, nb, v.name("attn_qkv.weight"), err, 0, 0, mbf)) return false;
-                        if (!native_proj(m.gemm, wg, mh, m.z, nb, v.name("attn_gate.weight"), err, 0, 0, mbf)) return false;
+                        if (!native_proj(m.gemm, wqkv, mh, m.qkv, nb, v.name("attn_qkv.weight"), err, 0, 0, mbf, false)) return false;
+                        if (!native_proj(m.gemm, wg, mh, m.z, nb, v.name("attn_gate.weight"), err, 0, 0, mbf, true)) return false;
                         if (!bf16_proj(m.gemm, wa, mbf, m.ab, nb, v.name("ssm_alpha.weight"), err, 2 * HV, mbflo)) return false;
                         if (!bf16_proj(m.gemm, wb, mbf, m.ab + HV, nb, v.name("ssm_beta.weight"), err, 2 * HV, mbflo)) return false;
                         pt.mark(kPfGdnConv, cs);   // "gdn" is the projections in; the rest on their own lines
@@ -3435,9 +3453,9 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                         const uint16_t* mbf = m.mixed_bf + q0 * N;
                         const uint16_t* mbflo = m.mixed_bf_lo ? m.mixed_bf_lo + q0 * N : nullptr;
                         pt.mark(kPfQsa, cs);
-                        if (!native_proj(m.gemm, wk, mh, m.Kc, qn, v.name("attn_k.weight"), err, 0, 0, mbf)) return false;
-                        if (!native_proj(m.gemm, wv, mh, m.Vc, qn, v.name("attn_v.weight"), err, 0, 0, mbf)) return false;
-                        if (!native_proj(m.gemm, wq, mh, m.Qf, qn, v.name("attn_q.weight"), err, 0, 0, mbf)) return false;
+                        if (!native_proj(m.gemm, wk, mh, m.Kc, qn, v.name("attn_k.weight"), err, 0, 0, mbf, false)) return false;
+                        if (!native_proj(m.gemm, wv, mh, m.Vc, qn, v.name("attn_v.weight"), err, 0, 0, mbf, true)) return false;
+                        if (!native_proj(m.gemm, wq, mh, m.Qf, qn, v.name("attn_q.weight"), err, 0, 0, mbf, true)) return false;
                         if (!bf16_proj(m.gemm, wik, mbf, m.idx_raw, qn, v.name("indexer.k_proj.weight"), err, 0, mbflo)) return false;
                         if (!bf16_proj(m.gemm, wiq, mbf, m.q_idx, qn, v.name("indexer.q_proj.weight"), err, 0, mbflo)) return false;
                         rms_rows(m.Kc, (const float*) wkn->data, qn * 2, 256, 256, EPS, m.cs);
@@ -3709,8 +3727,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                     }
                     // the shared expert and its scalar gate
                     auto shared_expert = [&]() -> bool {
-                        if (!native_proj(m.gemm, wsg, m.mixed_h, m.sgate, T, v.name("ffn_gate_shexp.weight"), err, 0, 0, m.mixed_bf)) return false;
-                        if (!native_proj(m.gemm, wsu, m.mixed_h, m.sup, T, v.name("ffn_up_shexp.weight"), err, 0, 0, m.mixed_bf)) return false;
+                        if (!native_proj(m.gemm, wsg, m.mixed_h, m.sgate, T, v.name("ffn_gate_shexp.weight"), err, 0, 0, m.mixed_bf, false)) return false;
+                        if (!native_proj(m.gemm, wsu, m.mixed_h, m.sup, T, v.name("ffn_up_shexp.weight"), err, 0, 0, m.mixed_bf, true)) return false;
                         swiglu_pair(m.sgate, m.sup, m.sh_h, T, m.cs);
                         if (!native_proj(m.gemm, wsd, m.sh_h, m.shared, T, v.name("ffn_down_shexp.weight"), err)) return false;
                         if (wgi->kind != core::WeightKind::Bf16InF32) { err = "prefill: shared gate is not BF16"; return false; }

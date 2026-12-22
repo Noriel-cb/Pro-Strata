@@ -996,7 +996,7 @@ bool gdn_keyhead_ok() {
     }
     return known[dev] == 1;
 }
-constexpr int64_t kGdnChunkedMin = 128;
+constexpr int64_t kGdnChunkedMin = 512;
 constexpr int GCH = 32;            // tokens per chunk (the prep's solve is a lane per token)
 constexpr int GSB = 2048;          // tokens per super-block: the prep's scratch is GSB / GCH chunks of T, P and gamma
 constexpr int GDV = 16;            // value columns per scan block

@@ -4,6 +4,10 @@
 // Every change sits in a marked block; frontend/tests/upstream_copy_test.cpp checks it against the submodule's file.
 // PRO-STRATA END
 #include "llama-vocab.h"
+// PRO-STRATA BEGIN: NemoChonk pre-tokenizer ("tekken-num3")
+static constexpr llama_vocab_pre_type PRO_STRATA_VOCAB_PRE_TYPE_TEKKEN_NUM3 =
+    static_cast<llama_vocab_pre_type>(63);
+// PRO-STRATA END
 
 #include "ggml.h"
 #include "gguf.h"
@@ -426,6 +430,14 @@ struct llm_tokenizer_bpe : llm_tokenizer {
                     "[^\\r\\n\\p{L}\\p{N}]?((?=[\\p{L}])([^a-z]))*((?=[\\p{L}])([^A-Z]))+|[^\\r\\n\\p{L}\\p{N}]?((?=[\\p{L}])([^a-z]))+((?=[\\p{L}])([^A-Z]))*|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
                 };
                 break;
+// PRO-STRATA BEGIN: NemoChonk pre-tokenizer ("tekken-num3")
+            case PRO_STRATA_VOCAB_PRE_TYPE_TEKKEN_NUM3:
+                // same as tekken, but numbers are split into right-aligned groups of 3 digits
+                regex_exprs = {
+                    "[^\\r\\n\\p{L}\\p{N}]?((?=[\\p{L}\\p{M}])([^a-z]))*((?=[\\p{L}\\p{M}])([^A-Z]))+|[^\\r\\n\\p{L}\\p{N}]?((?=[\\p{L}\\p{M}])([^a-z]))+((?=[\\p{L}\\p{M}])([^A-Z]))*|\\p{N}{1,3}(?=(?:\\p{N}{3})*(?!\\p{N}))|\\p{N}{1,2}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n/]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+",
+                };
+                break;
+// PRO-STRATA END
             case LLAMA_VOCAB_PRE_TYPE_CHAMELEON:
                 // Note: in theory, the special token (sentinel and image token) regex_exprs below
                 // are unnecessary, as they are split in `tokenizer_st_partition` anyway.
@@ -2312,6 +2324,14 @@ void llama_vocab::impl::load(llama_model_loader & ml, const LLM_KV & kv) {
                 clean_spaces = false;
                 ignore_merges = true;
                 add_bos = true;
+// PRO-STRATA BEGIN: NemoChonk pre-tokenizer ("tekken-num3")
+            } else if (
+                tokenizer_pre == "tekken-num3") {
+                pre_type = PRO_STRATA_VOCAB_PRE_TYPE_TEKKEN_NUM3;
+                clean_spaces = false;
+                ignore_merges = true;
+                add_bos = true;
+// PRO-STRATA END
             } else if (
                 tokenizer_pre == "smollm") {
                 pre_type = LLAMA_VOCAB_PRE_TYPE_SMOLLM;

@@ -97,7 +97,9 @@ void usage() {
         "                         models as STRATA_ROUTE_TAIL_SKIP, STRATA_ROUTE_PRIOR and its own --vram-reserve-mib\n"
         "  -- --resident-budget-gib N   for a model `strata` runs whose experts are read from the disk: up to N GiB\n"
         "                         of the most used kept in RAM, in place of 2; 0 asks for none (the file cache's reads)\n"
-        "  tuning for strata: --tail-skip --cache-bias --vram-reserve-mib --resident-budget-gib\n"
+        "  -- --batch N           concurrent parallel sessions (same model, up to 8 per GPU; alias --slots N; also -np N)\n"
+        "  -- --batch-mtp         with --batch N on `strata` + MTP: verify 1 MTP draft token per active batch slot\n"
+        "  tuning for strata: --tail-skip --cache-bias --vram-reserve-mib --resident-budget-gib --batch --batch-mtp\n"
         "  a request's reasoning_budget_tokens (and reasoning_budget_message) caps its thinking, for either engine: when\n"
         "                         the count runs out the engine is stopped and the reply goes on after the message and\n"
         "                         the end tag, as llama-server's own cap does\n"
@@ -792,6 +794,21 @@ int main(int argc, char ** argv) {
     // then the HTTP thread, which answers /health with 503 while the engine loads
     ctx_server.init_routes(ctx_http);
 
+    // llama-server's -np / --parallel N (when explicitly > 1) forwards to the engine's --batch N unless already set
+    if (params.n_parallel > 1) {
+        bool has_batch = false;
+        for (const std::string & a : engine_args) {
+            if (a == "--batch" || a == "--slots") {
+                has_batch = true;
+                break;
+            }
+        }
+        if (!has_batch) {
+            engine_args.push_back("--batch");
+            engine_args.push_back(std::to_string(params.n_parallel));
+        }
+    }
+
     // the engine for this model (engine_route.hpp): a model only `strata` runs, given to strata-poly, goes to the
     // `strata` beside it, with its pack made first if it is missing
     std::string err;
@@ -811,6 +828,9 @@ int main(int argc, char ** argv) {
     if (const char * pd = std::getenv("STRATA_PROMPT_DIRECT")) {   // the operator's, kept (engine_route.hpp)
         facts.prompt_direct_set = true;
         facts.prompt_direct_env = pd;
+    }
+    if (std::getenv("STRATA_BATCH_GDN_GROUPS") != nullptr) {
+        facts.batch_gdn_groups_set = true;
     }
     for (size_t i = 0; i + 1 < engine_args.size(); ++i) {
         if (engine_args[i] == "--model") {

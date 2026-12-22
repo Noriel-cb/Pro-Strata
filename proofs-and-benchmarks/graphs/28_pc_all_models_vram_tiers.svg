@@ -1,130 +1,159 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="670" viewBox="0 0 1360 670">
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="690" viewBox="0 0 1420 690">
   <style>
     text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
     .title { font-size: 19.5px; font-weight: 700; fill: #f8fafc; }
     .meta { font-size: 11px; fill: #94a3b8; }
     .axis { font-size: 10.5px; fill: #cbd5e1; }
-    .val { font-size: 9.8px; font-weight: 700; fill: #f8fafc; }
-    .subval { font-size: 8.8px; fill: #94a3b8; }
+    .val { font-size: 9.5px; font-weight: 700; fill: #f8fafc; }
+    .subval { font-size: 8.6px; fill: #94a3b8; }
   </style>
-  <rect width="1360" height="670" fill="#0f172a" rx="10"/>
-  <rect x="18" y="14" width="66" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
-  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.03</text>
-  <text x="96" y="33" class="title">PC Cross-Model Prefill &amp; Decode Across 4 VRAM Tiers (All 5 Supported Models, 8-bit KV, --cache-bias 1)</text>
-  <text x="74" y="54" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86, Driver 616.56) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | OS: Windows 11 x64</text>
+  <rect width="1420" height="690" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="76" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="56" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.04</text>
+  <text x="106" y="33" class="title">PC Cross-Model Prefill &amp; Decode Across 4 VRAM Tiers (All 8 Models, 8-bit KV, Vision+MTP, --cache-bias 1)</text>
+  <text x="74" y="54" class="meta">Hardware: NVIDIA GeForce RTX 3080 20 GB (sm_86) | AMD Ryzen 7 7800X3D | 32 GB DDR5 | Samsung 990 PRO NVMe | Windows 11 x64 | Exact README v0.1.02 spec</text>
   <rect x="74" y="68" width="12" height="12" rx="2" fill="#f59e0b"/>
   <text x="91" y="78" class="axis">Qwen4-35B-A3B UD-Q4_K_XL (Vision+Embedded MTP, strata)</text>
-  <rect x="695" y="68" width="12" height="12" rx="2" fill="#ec4899"/>
-  <text x="712" y="78" class="axis">Qwen4-35B-A3B UD-Q8_K_XL (Vision+Embedded MTP, strata)</text>
-  <rect x="74" y="86" width="12" height="12" rx="2" fill="#3b82f6"/>
-  <text x="91" y="96" class="axis">Qwen3.8-Flash-Next 80B UD-IQ3_XXS (Vision+MTP, strata)</text>
-  <rect x="695" y="86" width="12" height="12" rx="2" fill="#8b5cf6"/>
-  <text x="712" y="96" class="axis">Qwen3.6-35B-A3B UD-IQ3_XXS (strata-poly)</text>
-  <rect x="74" y="104" width="12" height="12" rx="2" fill="#10b981"/>
-  <text x="91" y="114" class="axis">Gemma-4-26B-A4B QAT-UD-Q4_K_XL (Vision+MTP, strata-poly)</text>
-  <rect x="695" y="104" width="12" height="12" rx="2" fill="#06b6d4"/>
-  <text x="712" y="114" class="axis">Inkling-2-Mini GSQ-RCO IQ3_S (Vision+DSpark, strata-poly)</text>
-  <line x1="74" y1="562" x2="1326" y2="562" stroke="#1e293b"/>
-  <text x="66" y="566" text-anchor="end" class="axis">0</text>
-  <line x1="74" y1="501.1" x2="1326" y2="501.1" stroke="#1e293b"/>
-  <text x="66" y="505.1" text-anchor="end" class="axis">600</text>
-  <line x1="74" y1="440.3" x2="1326" y2="440.3" stroke="#1e293b"/>
-  <text x="66" y="444.3" text-anchor="end" class="axis">1200</text>
-  <line x1="74" y1="379.4" x2="1326" y2="379.4" stroke="#1e293b"/>
-  <text x="66" y="383.4" text-anchor="end" class="axis">1800</text>
-  <line x1="74" y1="318.6" x2="1326" y2="318.6" stroke="#1e293b"/>
-  <text x="66" y="322.6" text-anchor="end" class="axis">2400</text>
-  <line x1="74" y1="257.7" x2="1326" y2="257.7" stroke="#1e293b"/>
-  <text x="66" y="261.7" text-anchor="end" class="axis">3000</text>
-  <line x1="74" y1="196.9" x2="1326" y2="196.9" stroke="#1e293b"/>
-  <text x="66" y="200.9" text-anchor="end" class="axis">3600</text>
-  <line x1="74" y1="136" x2="1326" y2="136" stroke="#1e293b"/>
-  <text x="66" y="140" text-anchor="end" class="axis">4200</text>
-  <text x="20" y="350" transform="rotate(-90 20 350)" text-anchor="middle" class="axis" font-weight="600">End-to-End Prefill Throughput (tok/s)</text>
-  <line x1="74" y1="409.9" x2="1326" y2="409.9" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="6,5"/>
-  <text x="1322" y="403.9" text-anchor="end" font-size="10" font-weight="700" fill="#fca5a5">1,500 tok/s Reference</text>
-  <rect x="101.5" y="225" width="38.0" height="337" rx="3" fill="#f59e0b"/>
-  <text x="120.5" y="210" text-anchor="middle" class="val">3322</text>
-  <text x="120.5" y="221" text-anchor="middle" class="subval">tg 127</text>
-  <rect x="145.5" y="271.5" width="38.0" height="290.5" rx="3" fill="#ec4899"/>
-  <text x="164.5" y="256.5" text-anchor="middle" class="val">2864</text>
-  <text x="164.5" y="267.5" text-anchor="middle" class="subval">tg 47</text>
-  <rect x="189.5" y="369.8" width="38.0" height="192.2" rx="3" fill="#3b82f6"/>
-  <text x="208.5" y="354.8" text-anchor="middle" class="val">1895</text>
-  <text x="208.5" y="365.8" text-anchor="middle" class="subval">tg 48</text>
-  <rect x="233.5" y="245.5" width="38.0" height="316.5" rx="3" fill="#8b5cf6"/>
-  <text x="252.5" y="230.5" text-anchor="middle" class="val">3120</text>
-  <text x="252.5" y="241.5" text-anchor="middle" class="subval">tg 185</text>
-  <rect x="277.5" y="247.2" width="38.0" height="314.8" rx="3" fill="#10b981"/>
-  <text x="296.5" y="232.2" text-anchor="middle" class="val">3104</text>
-  <text x="296.5" y="243.2" text-anchor="middle" class="subval">tg 146</text>
-  <rect x="321.5" y="413" width="38.0" height="149" rx="3" fill="#06b6d4"/>
-  <text x="340.5" y="398" text-anchor="middle" class="val">1469</text>
-  <text x="340.5" y="409" text-anchor="middle" class="subval">tg 60</text>
-  <text x="230.5" y="584" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">20GB Tier</text>
-  <text x="230.5" y="601" text-anchor="middle" class="meta">32K ctx (29k-32k tok)</text>
-  <line x1="387" y1="136" x2="387" y2="562" stroke="#334155" stroke-dasharray="4,4"/>
-  <rect x="414.5" y="330.4" width="38.0" height="231.6" rx="3" fill="#f59e0b"/>
-  <text x="433.5" y="315.4" text-anchor="middle" class="val">2283</text>
-  <text x="433.5" y="326.4" text-anchor="middle" class="subval">tg 90</text>
-  <rect x="458.5" y="247.2" width="38.0" height="314.8" rx="3" fill="#ec4899"/>
-  <text x="477.5" y="232.2" text-anchor="middle" class="val">3103</text>
-  <text x="477.5" y="243.2" text-anchor="middle" class="subval">tg 60</text>
-  <rect x="502.5" y="340.4" width="38.0" height="221.6" rx="3" fill="#3b82f6"/>
-  <text x="521.5" y="325.4" text-anchor="middle" class="val">2185</text>
-  <text x="521.5" y="336.4" text-anchor="middle" class="subval">tg 62</text>
-  <rect x="546.5" y="322.7" width="38.0" height="239.3" rx="3" fill="#8b5cf6"/>
-  <text x="565.5" y="307.7" text-anchor="middle" class="val">2359</text>
-  <text x="565.5" y="318.7" text-anchor="middle" class="subval">tg 80</text>
-  <rect x="590.5" y="329.1" width="38.0" height="232.9" rx="3" fill="#10b981"/>
-  <text x="609.5" y="314.1" text-anchor="middle" class="val">2296</text>
-  <text x="609.5" y="325.1" text-anchor="middle" class="subval">tg 67</text>
-  <rect x="634.5" y="418.3" width="38.0" height="143.7" rx="3" fill="#06b6d4"/>
-  <text x="653.5" y="403.3" text-anchor="middle" class="val">1417</text>
-  <text x="653.5" y="414.3" text-anchor="middle" class="subval">tg 58</text>
-  <text x="543.5" y="584" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">16GB Tier</text>
-  <text x="543.5" y="601" text-anchor="middle" class="meta">32K ctx (29k-32k tok)</text>
-  <line x1="700" y1="136" x2="700" y2="562" stroke="#334155" stroke-dasharray="4,4"/>
-  <rect x="727.5" y="292.9" width="38.0" height="269.1" rx="3" fill="#f59e0b"/>
-  <text x="746.5" y="277.9" text-anchor="middle" class="val">2653</text>
-  <text x="746.5" y="288.9" text-anchor="middle" class="subval">tg 106</text>
-  <rect x="771.5" y="297.8" width="38.0" height="264.2" rx="3" fill="#ec4899"/>
-  <text x="790.5" y="282.8" text-anchor="middle" class="val">2605</text>
-  <text x="790.5" y="293.8" text-anchor="middle" class="subval">tg 70</text>
-  <rect x="815.5" y="407.6" width="38.0" height="154.4" rx="3" fill="#3b82f6"/>
-  <text x="834.5" y="392.6" text-anchor="middle" class="val">1522</text>
-  <text x="834.5" y="403.6" text-anchor="middle" class="subval">tg 40</text>
-  <rect x="859.5" y="376.8" width="38.0" height="185.2" rx="3" fill="#8b5cf6"/>
-  <text x="878.5" y="361.8" text-anchor="middle" class="val">1826</text>
-  <text x="878.5" y="372.8" text-anchor="middle" class="subval">tg 76</text>
-  <rect x="903.5" y="413" width="38.0" height="149" rx="3" fill="#10b981"/>
-  <text x="922.5" y="398" text-anchor="middle" class="val">1469</text>
-  <text x="922.5" y="409" text-anchor="middle" class="subval">tg 66</text>
-  <rect x="947.5" y="445.9" width="38.0" height="116.1" rx="3" fill="#06b6d4"/>
-  <text x="966.5" y="430.9" text-anchor="middle" class="val">1145</text>
-  <text x="966.5" y="441.9" text-anchor="middle" class="subval">tg 30</text>
-  <text x="856.5" y="584" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">12GB Tier</text>
-  <text x="856.5" y="601" text-anchor="middle" class="meta">32K ctx (15k-16k tok)</text>
-  <line x1="1013" y1="136" x2="1013" y2="562" stroke="#334155" stroke-dasharray="4,4"/>
-  <rect x="1040.5" y="277.4" width="38.0" height="284.6" rx="3" fill="#f59e0b"/>
-  <text x="1059.5" y="262.4" text-anchor="middle" class="val">2806</text>
-  <text x="1059.5" y="273.4" text-anchor="middle" class="subval">tg 94</text>
-  <rect x="1084.5" y="346.1" width="38.0" height="215.9" rx="3" fill="#ec4899"/>
-  <text x="1103.5" y="331.1" text-anchor="middle" class="val">2129</text>
-  <text x="1103.5" y="342.1" text-anchor="middle" class="subval">tg 43</text>
-  <rect x="1128.5" y="532.6" width="38.0" height="29.4" rx="3" fill="#3b82f6"/>
-  <text x="1147.5" y="517.6" text-anchor="middle" class="val">290</text>
-  <text x="1147.5" y="528.6" text-anchor="middle" class="subval">tg 18</text>
-  <rect x="1172.5" y="414.8" width="38.0" height="147.2" rx="3" fill="#8b5cf6"/>
-  <text x="1191.5" y="399.8" text-anchor="middle" class="val">1451</text>
-  <text x="1191.5" y="410.8" text-anchor="middle" class="subval">tg 77</text>
-  <rect x="1216.5" y="414.1" width="38.0" height="147.9" rx="3" fill="#10b981"/>
-  <text x="1235.5" y="399.1" text-anchor="middle" class="val">1458</text>
-  <text x="1235.5" y="410.1" text-anchor="middle" class="subval">tg 46</text>
-  <rect x="1260.5" y="489.9" width="38.0" height="72.1" rx="3" fill="#06b6d4"/>
-  <text x="1279.5" y="474.9" text-anchor="middle" class="val">711</text>
-  <text x="1279.5" y="485.9" text-anchor="middle" class="subval">tg 21</text>
-  <text x="1169.5" y="584" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">8GB Tier</text>
-  <text x="1169.5" y="601" text-anchor="middle" class="meta">16K ctx (14.4k-15.9k tok)</text>
-  <text x="74" y="648" class="meta">Bar labels show prefill tok/s (top) and decode tok/s (&quot;tg&quot;, bottom). Simulated VRAM tiers via --vram-reserve-mib (0 / 5120 / 8896 / 12588 MiB). Qwen4-35B UD-Q4_K_XL leads 20 GB (3,323 tok/s), 12 GB (2,653 tok/s), and 8 GB (2,806 tok/s) prefill; UD-Q8_K_XL leads 16 GB (3,103 tok/s).</text>
+  <rect x="735" y="68" width="12" height="12" rx="2" fill="#ec4899"/>
+  <text x="752" y="78" class="axis">Qwen4-35B-A3B UD-Q8_K_XL (Vision+Embedded MTP, strata)</text>
+  <rect x="74" y="85" width="12" height="12" rx="2" fill="#3b82f6"/>
+  <text x="91" y="95" class="axis">Qwen3.8-Flash-Next 80B UD-IQ3_XXS (Vision+MTP, strata)</text>
+  <rect x="735" y="85" width="12" height="12" rx="2" fill="#8b5cf6"/>
+  <text x="752" y="95" class="axis">Qwen3.6-35B-A3B UD-IQ3_XXS (strata-poly)</text>
+  <rect x="74" y="102" width="12" height="12" rx="2" fill="#10b981"/>
+  <text x="91" y="112" class="axis">Gemma-4-26B-A4B UD-Q4_K_XL (Vision+MTP, strata-poly)</text>
+  <rect x="735" y="102" width="12" height="12" rx="2" fill="#06b6d4"/>
+  <text x="752" y="112" class="axis">Inkling-2-Mini GSQ-RCO IQ3_S (Vision+DSpark, strata-poly)</text>
+  <rect x="74" y="119" width="12" height="12" rx="2" fill="#f97316"/>
+  <text x="91" y="129" class="axis">Inkling-2-Mini UD-Q4_K_XL (Vision+DSpark, strata-poly)</text>
+  <rect x="735" y="119" width="12" height="12" rx="2" fill="#84cc16"/>
+  <text x="752" y="129" class="axis">NemoChonk-Nano-95B-A7B MXFP4 (strata-poly, >=12 GB VRAM)</text>
+  <line x1="74" y1="582.0" x2="1386" y2="582.0" stroke="#1e293b"/>
+  <text x="66" y="586.0" text-anchor="end" class="axis">0</text>
+  <line x1="74" y1="520.6" x2="1386" y2="520.6" stroke="#1e293b"/>
+  <text x="66" y="524.6" text-anchor="end" class="axis">600</text>
+  <line x1="74" y1="459.1" x2="1386" y2="459.1" stroke="#1e293b"/>
+  <text x="66" y="463.1" text-anchor="end" class="axis">1200</text>
+  <line x1="74" y1="397.7" x2="1386" y2="397.7" stroke="#1e293b"/>
+  <text x="66" y="401.7" text-anchor="end" class="axis">1800</text>
+  <line x1="74" y1="336.3" x2="1386" y2="336.3" stroke="#1e293b"/>
+  <text x="66" y="340.3" text-anchor="end" class="axis">2400</text>
+  <line x1="74" y1="274.9" x2="1386" y2="274.9" stroke="#1e293b"/>
+  <text x="66" y="278.9" text-anchor="end" class="axis">3000</text>
+  <line x1="74" y1="213.4" x2="1386" y2="213.4" stroke="#1e293b"/>
+  <text x="66" y="217.4" text-anchor="end" class="axis">3600</text>
+  <line x1="74" y1="152.0" x2="1386" y2="152.0" stroke="#1e293b"/>
+  <text x="66" y="156.0" text-anchor="end" class="axis">4200</text>
+  <text x="20" y="370" transform="rotate(-90 20 370)" text-anchor="middle" class="axis" font-weight="600">End-to-End Prefill Throughput (tok/s)</text>
+  <line x1="74" y1="428.4" x2="1386" y2="428.4" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="6,5"/>
+  <text x="1382" y="422.4" text-anchor="end" font-size="10" font-weight="700" fill="#fca5a5">1,500 tok/s Reference</text>
+  <rect x="97.0" y="180.7" width="30.0" height="401.3" rx="3" fill="#f59e0b"/>
+  <text x="112.0" y="165.7" text-anchor="middle" class="val">3920</text>
+  <text x="112.0" y="176.7" text-anchor="middle" class="subval">tg 160</text>
+  <rect x="133.0" y="219.5" width="30.0" height="362.5" rx="3" fill="#ec4899"/>
+  <text x="148.0" y="204.5" text-anchor="middle" class="val">3540</text>
+  <text x="148.0" y="215.5" text-anchor="middle" class="subval">tg 87</text>
+  <rect x="169.0" y="360.2" width="30.0" height="221.8" rx="3" fill="#3b82f6"/>
+  <text x="184.0" y="345.2" text-anchor="middle" class="val">2167</text>
+  <text x="184.0" y="356.2" text-anchor="middle" class="subval">tg 90</text>
+  <rect x="205.0" y="178.9" width="30.0" height="403.1" rx="3" fill="#8b5cf6"/>
+  <text x="220.0" y="163.9" text-anchor="middle" class="val">3937</text>
+  <text x="220.0" y="174.9" text-anchor="middle" class="subval">tg 192</text>
+  <rect x="241.0" y="270.3" width="30.0" height="311.7" rx="3" fill="#10b981"/>
+  <text x="256.0" y="255.3" text-anchor="middle" class="val">3044</text>
+  <text x="256.0" y="266.3" text-anchor="middle" class="subval">tg 144</text>
+  <rect x="277.0" y="368.6" width="30.0" height="213.4" rx="3" fill="#06b6d4"/>
+  <text x="292.0" y="353.6" text-anchor="middle" class="val">2084</text>
+  <text x="292.0" y="364.6" text-anchor="middle" class="subval">tg 77</text>
+  <rect x="313.0" y="419.5" width="30.0" height="162.5" rx="3" fill="#f97316"/>
+  <text x="328.0" y="404.5" text-anchor="middle" class="val">1587</text>
+  <text x="328.0" y="415.5" text-anchor="middle" class="subval">tg 75</text>
+  <rect x="349.0" y="414.2" width="30.0" height="167.8" rx="3" fill="#84cc16"/>
+  <text x="364.0" y="399.2" text-anchor="middle" class="val">1639</text>
+  <text x="364.0" y="410.2" text-anchor="middle" class="subval">tg 54</text>
+  <text x="238.0" y="604" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">20GB Tier</text>
+  <text x="238.0" y="621" text-anchor="middle" class="meta">32K ctx (~29k tok)</text>
+  <line x1="402.0" y1="152.0" x2="402.0" y2="582.0" stroke="#334155" stroke-dasharray="4,4"/>
+  <rect x="425.0" y="184.2" width="30.0" height="397.8" rx="3" fill="#f59e0b"/>
+  <text x="440.0" y="169.2" text-anchor="middle" class="val">3885</text>
+  <text x="440.0" y="180.2" text-anchor="middle" class="subval">tg 146</text>
+  <rect x="461.0" y="210.3" width="30.0" height="371.7" rx="3" fill="#ec4899"/>
+  <text x="476.0" y="195.3" text-anchor="middle" class="val">3630</text>
+  <text x="476.0" y="206.3" text-anchor="middle" class="subval">tg 94</text>
+  <rect x="497.0" y="363.2" width="30.0" height="218.8" rx="3" fill="#3b82f6"/>
+  <text x="512.0" y="348.2" text-anchor="middle" class="val">2137</text>
+  <text x="512.0" y="359.2" text-anchor="middle" class="subval">tg 85</text>
+  <rect x="533.0" y="179.5" width="30.0" height="402.5" rx="3" fill="#8b5cf6"/>
+  <text x="548.0" y="164.5" text-anchor="middle" class="val">3931</text>
+  <text x="548.0" y="175.5" text-anchor="middle" class="subval">tg 167</text>
+  <rect x="569.0" y="260.0" width="30.0" height="322.0" rx="3" fill="#10b981"/>
+  <text x="584.0" y="245.0" text-anchor="middle" class="val">3145</text>
+  <text x="584.0" y="256.0" text-anchor="middle" class="subval">tg 168</text>
+  <rect x="605.0" y="364.6" width="30.0" height="217.4" rx="3" fill="#06b6d4"/>
+  <text x="620.0" y="349.6" text-anchor="middle" class="val">2123</text>
+  <text x="620.0" y="360.6" text-anchor="middle" class="subval">tg 92</text>
+  <rect x="641.0" y="455.9" width="30.0" height="126.1" rx="3" fill="#f97316"/>
+  <text x="656.0" y="440.9" text-anchor="middle" class="val">1231</text>
+  <text x="656.0" y="451.9" text-anchor="middle" class="subval">tg 62</text>
+  <rect x="677.0" y="417.0" width="30.0" height="165.0" rx="3" fill="#84cc16"/>
+  <text x="692.0" y="402.0" text-anchor="middle" class="val">1612</text>
+  <text x="692.0" y="413.0" text-anchor="middle" class="subval">tg 53</text>
+  <text x="566.0" y="604" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">16GB Tier</text>
+  <text x="566.0" y="621" text-anchor="middle" class="meta">32K ctx (~29k tok)</text>
+  <line x1="730.0" y1="152.0" x2="730.0" y2="582.0" stroke="#334155" stroke-dasharray="4,4"/>
+  <rect x="753.0" y="201.7" width="30.0" height="380.3" rx="3" fill="#f59e0b"/>
+  <text x="768.0" y="186.7" text-anchor="middle" class="val">3714</text>
+  <text x="768.0" y="197.7" text-anchor="middle" class="subval">tg 130</text>
+  <rect x="789.0" y="220.0" width="30.0" height="362.0" rx="3" fill="#ec4899"/>
+  <text x="804.0" y="205.0" text-anchor="middle" class="val">3536</text>
+  <text x="804.0" y="216.0" text-anchor="middle" class="subval">tg 87</text>
+  <rect x="825.0" y="392.4" width="30.0" height="189.6" rx="3" fill="#3b82f6"/>
+  <text x="840.0" y="377.4" text-anchor="middle" class="val">1852</text>
+  <text x="840.0" y="388.4" text-anchor="middle" class="subval">tg 55</text>
+  <rect x="861.0" y="240.9" width="30.0" height="341.1" rx="3" fill="#8b5cf6"/>
+  <text x="876.0" y="225.9" text-anchor="middle" class="val">3331</text>
+  <text x="876.0" y="236.9" text-anchor="middle" class="subval">tg 165</text>
+  <rect x="897.0" y="284.2" width="30.0" height="297.8" rx="3" fill="#10b981"/>
+  <text x="912.0" y="269.2" text-anchor="middle" class="val">2908</text>
+  <text x="912.0" y="280.2" text-anchor="middle" class="subval">tg 157</text>
+  <rect x="933.0" y="419.1" width="30.0" height="162.9" rx="3" fill="#06b6d4"/>
+  <text x="948.0" y="404.1" text-anchor="middle" class="val">1591</text>
+  <text x="948.0" y="415.1" text-anchor="middle" class="subval">tg 95</text>
+  <rect x="969.0" y="455.8" width="30.0" height="126.2" rx="3" fill="#f97316"/>
+  <text x="984.0" y="440.8" text-anchor="middle" class="val">1232</text>
+  <text x="984.0" y="451.8" text-anchor="middle" class="subval">tg 67</text>
+  <rect x="1005.0" y="452.3" width="30.0" height="129.7" rx="3" fill="#84cc16"/>
+  <text x="1020.0" y="437.3" text-anchor="middle" class="val">1267</text>
+  <text x="1020.0" y="448.3" text-anchor="middle" class="subval">tg 24</text>
+  <text x="894.0" y="604" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">12GB Tier</text>
+  <text x="894.0" y="621" text-anchor="middle" class="meta">32K ctx (~15k tok)</text>
+  <line x1="1058.0" y1="152.0" x2="1058.0" y2="582.0" stroke="#334155" stroke-dasharray="4,4"/>
+  <rect x="1081.0" y="191.4" width="30.0" height="390.6" rx="3" fill="#f59e0b"/>
+  <text x="1096.0" y="176.4" text-anchor="middle" class="val">3815</text>
+  <text x="1096.0" y="187.4" text-anchor="middle" class="subval">tg 122</text>
+  <rect x="1117.0" y="282.1" width="30.0" height="299.9" rx="3" fill="#ec4899"/>
+  <text x="1132.0" y="267.1" text-anchor="middle" class="val">2930</text>
+  <text x="1132.0" y="278.1" text-anchor="middle" class="subval">tg 57</text>
+  <rect x="1153.0" y="534.9" width="30.0" height="47.1" rx="3" fill="#3b82f6"/>
+  <text x="1168.0" y="519.9" text-anchor="middle" class="val">460</text>
+  <text x="1168.0" y="530.9" text-anchor="middle" class="subval">tg 28</text>
+  <rect x="1189.0" y="292.5" width="30.0" height="289.5" rx="3" fill="#8b5cf6"/>
+  <text x="1204.0" y="277.5" text-anchor="middle" class="val">2828</text>
+  <text x="1204.0" y="288.5" text-anchor="middle" class="subval">tg 170</text>
+  <rect x="1225.0" y="281.5" width="30.0" height="300.5" rx="3" fill="#10b981"/>
+  <text x="1240.0" y="266.5" text-anchor="middle" class="val">2935</text>
+  <text x="1240.0" y="277.5" text-anchor="middle" class="subval">tg 134</text>
+  <rect x="1261.0" y="437.0" width="30.0" height="145.0" rx="3" fill="#06b6d4"/>
+  <text x="1276.0" y="422.0" text-anchor="middle" class="val">1416</text>
+  <text x="1276.0" y="433.0" text-anchor="middle" class="subval">tg 80</text>
+  <rect x="1297.0" y="455.5" width="30.0" height="126.5" rx="3" fill="#f97316"/>
+  <text x="1312.0" y="440.5" text-anchor="middle" class="val">1235</text>
+  <text x="1312.0" y="451.5" text-anchor="middle" class="subval">tg 54</text>
+  <rect x="1333.0" y="564.0" width="30.0" height="18.0" rx="3" fill="none" stroke="#475569" stroke-dasharray="3,2"/>
+  <text x="1348.0" y="553.0" text-anchor="middle" class="subval" fill="#94a3b8">N/A</text>
+  <text x="1348.0" y="576.0" text-anchor="middle" class="subval">&gt;11G</text>
+  <text x="1222.0" y="604" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">8GB Tier</text>
+  <text x="1222.0" y="621" text-anchor="middle" class="meta">16K ctx (~15k tok)</text>
+  <text x="74" y="668" class="meta">Bar labels show Long prefill tok/s (top) and decode tok/s ("tg", bottom). NemoChonk-95B requires >=12 GB VRAM (~11.0 GiB dense floor; 12/16/20 GB clean). 7-model A/B vs v0.1.02: +4.4% PP / +8.9% TG geomean.</text>
 </svg>
+

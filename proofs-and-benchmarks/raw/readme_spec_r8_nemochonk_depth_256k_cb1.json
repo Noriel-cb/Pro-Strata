@@ -1,0 +1,100 @@
+﻿{
+    "benchmark":  "Pro-Strata v0.1.04 README-Spec NemoChonk-Nano-95B-A7B MXFP4 5K-\u003e256K Filled-KV Depth (RTX 3080 20 GB, q8_0 KV, cache-bias=1)",
+    "timestamp":  "2026-12-22T20:11:15.8669394+08:00",
+    "hardware":  {
+                     "gpu":  "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+                     "cpu":  "AMD Ryzen 7 7800X3D 8-Core Processor",
+                     "ram":  "32 GB DDR5",
+                     "storage":  "Samsung 990 PRO NVMe SSD",
+                     "os":  "Microsoft Windows NT 10.0.26300.0"
+                 },
+    "provenance":  {
+                       "opt_dir":  "\u003cREPO\u003e\\build-opt-win\\bin",
+                       "model":  "\u003cMODELS\u003e\\NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+                       "opt_sha256":  {
+                                          "strata_poly":  "2982A63FECCD44A84D1EFE47DEEF22753FC4AF56CED5ED302AC3FCEDB6D35400",
+                                          "unbiased_strata":  "0C3C875BF7BBC4F292C11408292672F4EE3EE4281F699242C4369AD64BDC0D65"
+                                      }
+                   },
+    "model_id":  "nemochonk",
+    "model_name":  "NemoChonk-Nano-95B-A7B MXFP4",
+    "engine":  "strata-poly",
+    "kv":  "q8_0",
+    "ctx":  262144,
+    "ok":  true,
+    "error":  null,
+    "load_s":  22.18,
+    "vram_load_mib":  18117,
+    "steps":  [
+                  {
+                      "depth":  "5K",
+                      "total_tokens":  3754,
+                      "cache_n":  0,
+                      "prompt_n":  3754,
+                      "prompt_ms":  6149.7,
+                      "pp_tps":  610.43,
+                      "predicted_n":  128,
+                      "predicted_ms":  4543.3,
+                      "tg_tps":  27.95,
+                      "wall_s":  10.71,
+                      "vram_mib":  18218,
+                      "reply_head":  ""
+                  },
+                  {
+                      "depth":  "32K",
+                      "total_tokens":  22619,
+                      "cache_n":  2048,
+                      "prompt_n":  20571,
+                      "prompt_ms":  13195.7,
+                      "pp_tps":  1558.92,
+                      "predicted_n":  128,
+                      "predicted_ms":  2194.3,
+                      "tg_tps":  57.88,
+                      "wall_s":  15.49,
+                      "vram_mib":  18213,
+                      "reply_head":  ""
+                  },
+                  {
+                      "depth":  "64K",
+                      "total_tokens":  46426,
+                      "cache_n":  22528,
+                      "prompt_n":  23898,
+                      "prompt_ms":  16357.7,
+                      "pp_tps":  1460.97,
+                      "predicted_n":  128,
+                      "predicted_ms":  2200.8,
+                      "tg_tps":  57.71,
+                      "wall_s":  18.78,
+                      "vram_mib":  18220,
+                      "reply_head":  ""
+                  },
+                  {
+                      "depth":  "128K",
+                      "total_tokens":  94556,
+                      "cache_n":  45056,
+                      "prompt_n":  49500,
+                      "prompt_ms":  38391.8,
+                      "pp_tps":  1289.34,
+                      "predicted_n":  128,
+                      "predicted_ms":  2312.1,
+                      "tg_tps":  54.93,
+                      "wall_s":  41.11,
+                      "vram_mib":  18226,
+                      "reply_head":  ""
+                  },
+                  {
+                      "depth":  "256K",
+                      "total_tokens":  187532,
+                      "cache_n":  94208,
+                      "prompt_n":  93324,
+                      "prompt_ms":  81433.1,
+                      "pp_tps":  1146.02,
+                      "predicted_n":  128,
+                      "predicted_ms":  2636,
+                      "tg_tps":  48.18,
+                      "wall_s":  84.89,
+                      "vram_mib":  18208,
+                      "reply_head":  ""
+                  }
+              ]
+}

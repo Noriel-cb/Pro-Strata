@@ -58,9 +58,10 @@ bool fdec_mixed(const float* q, Kvq8 kq8, const uint16_t* vals, int64_t pos, int
 /// full causal (dim=512 G=8, dim=256 G=8/16) and SWA causal ring (dim=256 G=2) on Ampere or later.
 bool fattn_direct_fits(int dim, int n_head, int kv_heads, bool swa = false);
 
-/// Direct prompt attention over int8 (kq8/vq8), int8k (kq8 + vals), or fp16 (keys + vals) caches.
-/// window > 0 enables sliding-window attention over a ring of `ring` rows.
+/// Direct prompt/SWA-decode attention over int8 (kq8/vq8), int8k (kq8 + vals), or fp16 (keys + vals) caches.
+/// window > 0 enables sliding-window attention over a ring of `ring` rows; `at` supplies device position in graphs.
 bool fattn_direct(const float* q, Kvq8 kq8, Kvq8 vq8, const uint16_t* keys, const uint16_t* vals, int64_t pos, int n,
-                  float* out, int dim, int n_head, int kv_heads, float scale, int window, int ring, void* stream);
+                  float* out, int dim, int n_head, int kv_heads, float scale, int window, int ring, void* stream,
+                  const long long* at = nullptr);
 
 }  // namespace strata::poly

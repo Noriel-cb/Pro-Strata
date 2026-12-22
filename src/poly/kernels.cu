@@ -1260,6 +1260,27 @@ __global__ void geglu_rows_q8_kernel(const float* __restrict__ gate_up, float* _
     q8_put_k(q8, idx, h);
 }
 
+__device__ __forceinline__ float relu_sqr_clamp_val(float x, float limit) {
+    if (x <= 0.0f) return 0.0f;
+    const float y = limit > 0.0f ? limit * tanhf(x * (1.0f / limit)) : x;
+    return y * y;
+}
+
+__global__ void relu_sqr_clamp_kernel(const float* __restrict__ x, float* __restrict__ out, int64_t n, float limit) {
+    const int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = relu_sqr_clamp_val(x[i], limit);
+}
+
+__global__ void relu_sqr_clamp_q8_kernel(const float* __restrict__ x, float* __restrict__ out,
+                                         Q81Blk* __restrict__ q8, int n, float limit) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const size_t idx = size_t(blockIdx.y) * n + i;
+    const float h = relu_sqr_clamp_val(x[idx], limit);
+    if (out) out[idx] = h;
+    q8_put_k(q8, idx, h);
+}
+
 __global__ void geglu_q8_kernel(const float* __restrict__ gate, const float* __restrict__ up,
                                 Q81Blk* __restrict__ q8, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -2920,6 +2941,163 @@ gdn_state_reg_kernel(const float* __restrict__ qkv, const float* __restrict__ de
     for (int k = 0; k < PER; ++k) col[lane + k * WARP] = c[k];
 }
 
+#if defined(__HIPCC__)
+// Wave32 Chunked FP32 WY-GDN Prefill Kernel (C=16, dim=128, 8 warps = 256 threads/WG, 8 columns/WG).
+// Exact algebraic FP32 WY block recurrence: computes A=(b*D*(K.K^T)), M=(I+A)^-1, KQ=(D*(Q.K^T)) once per
+// 16-token chunk in LDS, then updates 8 state columns in parallel with zero per-token serial warp_sum stall.
+__global__ void __launch_bounds__(256)
+gdn_wy_hip_kernel(const float* __restrict__ qkv, const float* __restrict__ decay, const float* __restrict__ share,
+                  float* __restrict__ s, float* __restrict__ out, int n_head, int k_heads, int rows) {
+    constexpr int C = 16;
+    constexpr int DIM = 128;
+    __shared__ float sK[C][DIM];
+    __shared__ float sQ[C][DIM];
+    __shared__ float sD[C][C];
+    __shared__ float sA[C][C];
+    __shared__ float sM[C][C];
+    __shared__ float sKQ[C][C];
+    __shared__ float sDm[C];
+    __shared__ float sDec[C];
+    __shared__ float sB[C];
+    __shared__ float sRhs[8][C];
+    __shared__ float sSq[8][C];
+    __shared__ float sDelta[8][C];
+
+    const int h = (int) blockIdx.x;
+    const int hk = h % k_heads;
+    const int col_base = (int) blockIdx.y * 8;
+    const int tid = (int) threadIdx.x;
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
+    const int j = col_base + warp;
+    const size_t keys = (size_t) DIM * k_heads;
+    const size_t d_inner = (size_t) DIM * n_head;
+    const size_t row_n = 2 * keys + d_inner;
+    float* col = s + ((size_t) h * DIM + j) * DIM;
+
+    float c[4];
+#pragma unroll
+    for (int k = 0; k < 4; ++k) c[k] = col[lane + k * 32];
+
+    for (int t0 = 0; t0 < rows; t0 += C) {
+        const int L = min(C, rows - t0);
+        // 1. Load K, Q, decay, share for this chunk
+        for (int idx = tid; idx < L * DIM; idx += 256) {
+            const int t = idx >> 7;
+            const int d = idx & 127;
+            const float* x = qkv + (size_t) (t0 + t) * row_n;
+            sQ[t][d] = x[(size_t) hk * DIM + d];
+            sK[t][d] = x[keys + (size_t) hk * DIM + d];
+        }
+        if (tid < L) {
+            sDec[tid] = decay[(size_t) (t0 + tid) * n_head + h];
+            sB[tid] = share[(size_t) (t0 + tid) * n_head + h];
+        }
+        __syncthreads();
+
+        // 2. Pairwise cumulative decay sD[t][u] = prod_{r=u+1..t} sDec[r] (u <= t) and sDm[t] = prod_{r=0..t} sDec[r]
+        if (tid < L) {
+            const int t = tid;
+            float p = 1.0f;
+            sD[t][t] = 1.0f;
+            for (int u = t - 1; u >= 0; --u) {
+                p *= sDec[u + 1];
+                sD[t][u] = p;
+            }
+            sDm[t] = p * sDec[0];
+            for (int u = t + 1; u < L; ++u) sD[t][u] = 0.0f;
+        }
+        __syncthreads();
+
+        // 3. Compute A[t][u] = b[t]*D[t][u]*(K[t].K[u]) (u<t) and KQ[t][u] = D[t][u]*(Q[t].K[u]) (u<=t)
+        const int pairs = L * (L + 1) / 2;
+        for (int p = warp; p < pairs; p += 8) {
+            // Map triangular index p -> (t, u) with 0 <= u <= t < L
+            int t = 0;
+            while ((t + 1) * (t + 2) / 2 <= p) ++t;
+            const int u = p - t * (t + 1) / 2;
+            float dkk = 0.0f, dqk = 0.0f;
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                const int d = lane + k * 32;
+                const float ku = sK[u][d];
+                dkk = fmaf(sK[t][d], ku, dkk);
+                dqk = fmaf(sQ[t][d], ku, dqk);
+            }
+            dkk = warp_sum(dkk);
+            dqk = warp_sum(dqk);
+            if (lane == 0) {
+                const float dtu = sD[t][u];
+                sA[t][u] = (u < t) ? (sB[t] * dtu * dkk) : 0.0f;
+                sKQ[t][u] = dtu * dqk;
+            }
+        }
+        __syncthreads();
+
+        // 4. Invert (I + A) -> sM (unit lower-triangular, 16 rows in parallel across 16 lanes of warp 0)
+        if (warp == 0 && lane < L) {
+            const int t = lane;
+            sM[t][t] = 1.0f;
+            for (int u = t - 1; u >= 0; --u) {
+                float acc = 0.0f;
+                for (int r = u + 1; r <= t; ++r) acc = fmaf(sM[t][r], sA[r][u], acc);
+                sM[t][u] = -acc;
+            }
+            for (int u = t + 1; u < L; ++u) sM[t][u] = 0.0f;
+        }
+        __syncthreads();
+
+        // 5. Each warp projects its state column S[j, :] against K[0..L-1] and Q[0..L-1]
+        for (int t = 0; t < L; ++t) {
+            float sk = 0.0f, sq = 0.0f;
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                const int d = lane + k * 32;
+                sk = fmaf(c[k], sK[t][d], sk);
+                sq = fmaf(c[k], sQ[t][d], sq);
+            }
+            sk = warp_sum(sk);
+            sq = warp_sum(sq);
+            if (lane == 0) {
+                const float vtj = qkv[(size_t) (t0 + t) * row_n + 2 * keys + (size_t) h * DIM + j];
+                sRhs[warp][t] = sB[t] * (vtj - sDm[t] * sk);
+                sSq[warp][t] = sq;
+            }
+        }
+        __syncthreads();
+
+        // 6. Solve delta[t] = sum_{u<=t} M[t][u]*rhs[u] and emit out[t][j] in parallel across lanes 0..L-1
+        if (lane < L) {
+            const int t = lane;
+            float dt = 0.0f;
+            for (int u = 0; u <= t; ++u) dt = fmaf(sM[t][u], sRhs[warp][u], dt);
+            sDelta[warp][t] = dt;
+        }
+        __syncthreads();
+        if (lane < L) {
+            const int t = lane;
+            float o = sDm[t] * sSq[warp][t];
+            for (int u = 0; u <= t; ++u) o = fmaf(sKQ[t][u], sDelta[warp][u], o);
+            out[(size_t) (t0 + t) * d_inner + (size_t) h * DIM + j] = o;
+        }
+
+        // 7. Block rank-L state update in registers (zero warp_sum!)
+        const float d_end = sDm[L - 1];
+#pragma unroll
+        for (int k = 0; k < 4; ++k) c[k] *= d_end;
+        for (int u = 0; u < L; ++u) {
+            const float dw = sD[L - 1][u] * sDelta[warp][u];
+#pragma unroll
+            for (int k = 0; k < 4; ++k) c[k] = fmaf(dw, sK[u][lane + k * 32], c[k]);
+        }
+        __syncthreads();
+    }
+
+#pragma unroll
+    for (int k = 0; k < 4; ++k) col[lane + k * 32] = c[k];
+}
+#endif
+
 // One block a token and value head: the output's norm, its weights and the gate.
 __global__ void gdn_out_kernel(float* __restrict__ out, const float* __restrict__ z,
                                const float* __restrict__ o_norm, int dim, float norm_eps) {
@@ -3625,6 +3803,17 @@ void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, 
     if (rows <= 0) return;
     if ((n & 31) != 0) throw std::invalid_argument("geglu_rows_q8: n is not a multiple of 32");
     geglu_rows_q8_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(gate_up, out, (Q81Blk*) q8, n);
+}
+
+void relu_sqr_clamp(const float* x, float* out, int64_t n, float limit, void* stream) {
+    if (n <= 0) return;
+    relu_sqr_clamp_kernel<<<(unsigned) ((n + 255) / 256), 256, 0, cs(stream)>>>(x, out, n, limit);
+}
+
+void relu_sqr_clamp_q8(const float* x, float* out, void* q8, int n, int rows, float limit, void* stream) {
+    if (rows <= 0) return;
+    if ((n & 31) != 0) throw std::invalid_argument("relu_sqr_clamp_q8: n is not a multiple of 32");
+    relu_sqr_clamp_q8_kernel<<<dim3(grid(n, 256), rows), 256, 0, cs(stream)>>>(x, out, (Q81Blk*) q8, n, limit);
 }
 
 void gemma4_tail(const float* fo, const float* post_moe, const float* mlp, const float* post_ffn, float* r,
@@ -4809,6 +4998,18 @@ void gdn_step(float* qkv, float* alpha, float* beta, const float* dt, const floa
     gdn_gates_kernel<<<grid(gates, 256), 256, 0, cs(stream)>>>(alpha, beta, dt, a, n_head, gates);
     const int blocks = n_head * ((dim + columns - 1) / columns), threads = columns * WARP;
     const unsigned sn = snap ? snaps : 0u;
+#if defined(__HIPCC__)
+    static const bool hip_wy = [] {
+        const char* v = std::getenv("STRATA_HIP_GDN_WY");
+        return !v || v[0] != '0';
+    }();
+    if (hip_wy && dim == 128 && rows >= 32 && !snap) {
+        gdn_wy_hip_kernel<<<dim3((unsigned) n_head, 16u), 256, 0, cs(stream)>>>(
+            qkv, alpha, beta, s, out, n_head, k_heads, rows);
+        gdn_out_kernel<<<rows * n_head, dim, 0, cs(stream)>>>(out, z, o_norm, dim, norm_eps);
+        return;
+    }
+#endif
     switch (dim / WARP) {
     case 1: gdn_state_reg_kernel<1><<<blocks, threads, 0, cs(stream)>>>(qkv, alpha, beta, s, out, dim, n_head, k_heads,
                                                                           rows, snap, stride, sn); break;

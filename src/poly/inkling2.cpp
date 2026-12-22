@@ -918,38 +918,66 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
         ink::mix_norm(states(B.ip, false), fp(B.attn_res_query), fp(B.attn_norm), ain_, nullptr, e, n, rms_eps_, st_);
     } else {
         if (B.attn_nq) ink::mix(states(B.ip, false), fp(B.attn_res_query), B.attn_nq, mixo_, e, n, st_);
-        const bool fused_ctrl = msgs && n < kStageRows &&
-                                B.ctrl_down[0].type == kTypeBF16 && B.ctrl_down[1].type == kTypeBF16 &&
-                                B.ctrl_down[2].type == kTypeBF16 && B.ctrl_gain[0].type == kTypeBF16 &&
-                                B.ctrl_gain[1].type == kTypeBF16 && B.ctrl_gain[2].type == kTypeBF16 &&
-                                B.ctrl_forget[0].type == kTypeBF16 && B.ctrl_forget[1].type == kTypeBF16 &&
-                                B.ctrl_forget[2].type == kTypeBF16;
-        if (fused_ctrl) {
-            ink::CtrlDownSet cd{};
-            ink::CtrlGateSet cg{};
-            cd.count = cg.count = 3;
-            for (int j = 0; j < 3; ++j) {
-                float* dst = ain_ + (size_t) j * n * e;
-                const float* src = B.attn_nq ? mixo_ + (size_t) (B.swa ? 0 : j) * e : cur;
-                const int src_stride = B.attn_nq ? B.attn_nq * e : S;
-                ink::copy_rows(src, src_stride, dst, e, e, n, st_);
-                cd.cur[j] = dst, cd.cur_stride[j] = e;
-                cd.msg[j] = msg_ + (size_t) j * e, cd.msg_stride[j] = 4 * e;
-                cd.w[j] = (const uint16_t*) B.ctrl_down[j].p;
-                cd.ch[j] = cg_ + (size_t) j * n * rank_;
-                cg.cur[j] = dst, cg.cur_stride[j] = e;
-                cg.msg[j] = msg_ + (size_t) j * e, cg.msg_stride[j] = 4 * e;
-                cg.ch[j] = cd.ch[j];
-                cg.gw[j] = (const uint16_t*) B.ctrl_gain[j].p;
-                cg.fw[j] = (const uint16_t*) B.ctrl_forget[j].p;
+        const bool fused_ctrl_bf16 = msgs && n < kStageRows &&
+                                     B.ctrl_down[0].type == kTypeBF16 && B.ctrl_down[1].type == kTypeBF16 &&
+                                     B.ctrl_down[2].type == kTypeBF16 && B.ctrl_gain[0].type == kTypeBF16 &&
+                                     B.ctrl_gain[1].type == kTypeBF16 && B.ctrl_gain[2].type == kTypeBF16 &&
+                                     B.ctrl_forget[0].type == kTypeBF16 && B.ctrl_forget[1].type == kTypeBF16 &&
+                                     B.ctrl_forget[2].type == kTypeBF16;
+        const bool fused_ctrl_f32 = msgs && n < kStageRows &&
+                                    B.ctrl_down[0].type == kTypeF32 && B.ctrl_down[1].type == kTypeF32 &&
+                                    B.ctrl_down[2].type == kTypeF32 && B.ctrl_gain[0].type == kTypeF32 &&
+                                    B.ctrl_gain[1].type == kTypeF32 && B.ctrl_gain[2].type == kTypeF32 &&
+                                    B.ctrl_forget[0].type == kTypeF32 && B.ctrl_forget[1].type == kTypeF32 &&
+                                    B.ctrl_forget[2].type == kTypeF32;
+        if (fused_ctrl_bf16 || fused_ctrl_f32) {
+            if (fused_ctrl_f32) {
+                ink::CtrlDownSetF32 cd{};
+                ink::CtrlGateSetF32 cg{};
+                cd.count = cg.count = 3;
+                for (int j = 0; j < 3; ++j) {
+                    float* dst = ain_ + (size_t) j * n * e;
+                    const float* src = B.attn_nq ? mixo_ + (size_t) (B.swa ? 0 : j) * e : cur;
+                    const int src_stride = B.attn_nq ? B.attn_nq * e : S;
+                    cd.cur[j] = src, cd.cur_stride[j] = src_stride;
+                    cd.msg[j] = msg_ + (size_t) j * e, cd.msg_stride[j] = 4 * e;
+                    cd.w[j] = fp(B.ctrl_down[j]);
+                    cd.ch[j] = cg_ + (size_t) j * n * rank_;
+                    cg.cur[j] = dst, cg.cur_stride[j] = e;
+                    cg.src[j] = src, cg.src_stride[j] = src_stride;
+                    cg.msg[j] = msg_ + (size_t) j * e, cg.msg_stride[j] = 4 * e;
+                    cg.ch[j] = cd.ch[j];
+                    cg.gw[j] = fp(B.ctrl_gain[j]);
+                    cg.fw[j] = fp(B.ctrl_forget[j]);
+                }
+                ink::ctrl_down_f32(cd, e, rank_, n, st_);
+                ink::ctrl_gate_f32(cg, e, rank_, n, st_);
+            } else {
+                ink::CtrlDownSet cd{};
+                ink::CtrlGateSet cg{};
+                cd.count = cg.count = 3;
+                for (int j = 0; j < 3; ++j) {
+                    float* dst = ain_ + (size_t) j * n * e;
+                    const float* src = B.attn_nq ? mixo_ + (size_t) (B.swa ? 0 : j) * e : cur;
+                    const int src_stride = B.attn_nq ? B.attn_nq * e : S;
+                    cd.cur[j] = src, cd.cur_stride[j] = src_stride;
+                    cd.msg[j] = msg_ + (size_t) j * e, cd.msg_stride[j] = 4 * e;
+                    cd.w[j] = (const uint16_t*) B.ctrl_down[j].p;
+                    cd.ch[j] = cg_ + (size_t) j * n * rank_;
+                    cg.cur[j] = dst, cg.cur_stride[j] = e;
+                    cg.src[j] = src, cg.src_stride[j] = src_stride;
+                    cg.msg[j] = msg_ + (size_t) j * e, cg.msg_stride[j] = 4 * e;
+                    cg.ch[j] = cd.ch[j];
+                    cg.gw[j] = (const uint16_t*) B.ctrl_gain[j].p;
+                    cg.fw[j] = (const uint16_t*) B.ctrl_forget[j].p;
+                }
+                ink::ctrl_down_bf16(cd, e, rank_, n, st_);
+                ink::ctrl_gate_bf16(cg, e, rank_, n, st_);
             }
-            ink::ctrl_down_bf16(cd, e, rank_, n, st_);
-            ink::ctrl_gate_bf16(cg, e, rank_, n, st_);
-            for (int j = 0; j < 3; ++j) {
-                float* dst = ain_ + (size_t) j * n * e;
-                const Dev& w = B.swa ? B.attn_norm : j == 0 ? B.q_inp_norm : j == 1 ? B.k_inp_norm : B.v_inp_norm;
-                ink::norm_rows(dst, e, fp(w), dst, e, e, n, rms_eps_, st_);
-            }
+            const float* w0 = fp(B.swa ? B.attn_norm : B.q_inp_norm);
+            const float* w1 = fp(B.swa ? B.attn_norm : B.k_inp_norm);
+            const float* w2 = fp(B.swa ? B.attn_norm : B.v_inp_norm);
+            ink::norm_rows_3(ain_, ain_ + (size_t) n * e, ain_ + (size_t) 2 * n * e, w0, w1, w2, e, n, rms_eps_, st_);
         } else {
             for (int j = 0; j < (three ? 3 : 1); ++j) {
                 float* dst = ain_ + (size_t) j * n * e;
@@ -997,15 +1025,14 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     if (!proj_done && n == 1 && (!three || rows_ >= 2) &&
         B.wq.type != kTypeF32 && B.wq.type != kTypeBF16 && B.wk.type != kTypeF32 && B.wk.type != kTypeBF16 &&
         B.wv.type != kTypeF32 && B.wv.type != kTypeBF16 && B.wrel.type != kTypeF32 && B.wrel.type != kTypeBF16 &&
-        B.wgate.type != kTypeF32 && B.wgate.type != kTypeBF16 && B.wsink.type != kTypeF32 && B.wsink.type != kTypeBF16 &&
-        (B.swa || (B.wkcp.type != kTypeF32 && B.wkcp.type != kTypeBF16 && B.wvcp.type != kTypeF32 &&
-                   B.wvcp.type != kTypeBF16))) {
+        B.wgate.type != kTypeF32 && B.wgate.type != kTypeBF16) {
         const size_t qstep = kernels::native_q8_1_bytes(e);
         void* qx0 = q8_;
         void* qx1 = three ? (uint8_t*) q8_ + qstep : q8_;
         void* qx2 = three ? (uint8_t*) q8_ + 2 * qstep : q8_;
         kernels::NativeMmvqMany m{};
         int types[8] = {};
+        auto is_q = [](const Dev& w) { return w.type != kTypeF32 && w.type != kTypeBF16; };
         auto add_q = [&](const Dev& w, const void* qx, float* y) {
             const int k = m.count++;
             types[k] = (int) w.type;
@@ -1019,11 +1046,12 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
         add_q(B.wv, qx2, v_);
         add_q(B.wrel, qx0, rr_);
         add_q(B.wgate, qx0, gt_);
-        add_q(B.wsink, qx0, sk_);
-        if (!B.swa) {
-            add_q(B.wkcp, qx1, dk_);
-            add_q(B.wvcp, qx2, dv_);
-        }
+        const bool q_sink = is_q(B.wsink);
+        if (q_sink) add_q(B.wsink, qx0, sk_);
+        const bool q_kcp = !B.swa && is_q(B.wkcp);
+        const bool q_vcp = !B.swa && is_q(B.wvcp);
+        if (q_kcp) add_q(B.wkcp, qx1, dk_);
+        if (q_vcp) add_q(B.wvcp, qx2, dv_);
         bool same_t = true;
         for (int k = 1; k < m.count; ++k) same_t = same_t && (types[k] == types[0]);
         const bool can_many = same_t && kernels::native_mmvq_many_fits(types[0], m, e);
@@ -1049,6 +1077,11 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
                 proj_done = kernels::native_mmvq_mixed(types, m, e, st_);
             }
 #endif
+            if (proj_done) {
+                if (!q_sink) lin(B.wsink, in0, sk_, 1);
+                if (!B.swa && !q_kcp) lin(B.wkcp, in1, dk_, 1);
+                if (!B.swa && !q_vcp) lin(B.wvcp, in2, dv_, 1);
+            }
         }
     }
     if (!proj_done) {
@@ -1140,8 +1173,24 @@ void Inkling2::layer_head(Layer& L, int il, int n) {
     } else {
         ink::mix(states(B.ip, true), fp(B.ffn_res_query), 1, xmix_, e, n, st_);
         if (msgs) {
-            if (n <= 8 && B.ctrl_down[3].type == kTypeBF16 && B.ctrl_gain[3].type == kTypeBF16 &&
-                B.ctrl_forget[3].type == kTypeBF16) {
+            if (n <= 8 && B.ctrl_down[3].type == kTypeF32 && B.ctrl_gain[3].type == kTypeF32 &&
+                B.ctrl_forget[3].type == kTypeF32) {
+                ink::CtrlDownSetF32 cd{};
+                ink::CtrlGateSetF32 cg{};
+                cd.count = cg.count = 1;
+                cd.cur[0] = xmix_, cd.cur_stride[0] = e;
+                cd.msg[0] = msg_ + (size_t) 3 * e, cd.msg_stride[0] = 4 * e;
+                cd.w[0] = fp(B.ctrl_down[3]), cd.ch[0] = cg_;
+                cg.cur[0] = xmix_, cg.cur_stride[0] = e;
+                cg.msg[0] = msg_ + (size_t) 3 * e, cg.msg_stride[0] = 4 * e;
+                cg.ch[0] = cg_;
+                cg.gw[0] = fp(B.ctrl_gain[3]);
+                cg.fw[0] = fp(B.ctrl_forget[3]);
+                ink::ctrl_down_f32(cd, e, rank_, n, st_);
+                ink::ctrl_gate_f32(cg, e, rank_, n, st_);
+                ink::norm_rows(xmix_, e, fp(L.ffn_norm), xn_, e, e, n, rms_eps_, st_);
+            } else if (n <= 8 && B.ctrl_down[3].type == kTypeBF16 && B.ctrl_gain[3].type == kTypeBF16 &&
+                       B.ctrl_forget[3].type == kTypeBF16) {
                 ink::CtrlDownSet cd{};
                 ink::CtrlGateSet cg{};
                 cd.count = cg.count = 1;

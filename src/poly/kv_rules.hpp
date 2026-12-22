@@ -57,7 +57,8 @@ inline bool arch_inkling(const std::string& name) { return name == "inkling2" ||
 /// added to make() is added here, or Engine::open refuses it before make() is reached.
 inline bool arch_runs(const std::string& name) {
     return arch_qwen35(name) || name == "glm5-next" || name == "glm5next" || name == "gemma4" || name == "deepseek4" ||
-           name == "lfm2moe" || name == "flint" || name == "kolibri1" || name == "inkling2" || name == "inkling2_loop";
+           name == "lfm2moe" || name == "flint" || name == "kolibri1" || name == "inkling2" || name == "inkling2_loop" ||
+           name == "nemochonk";
 }
 
 /// What Engine::open says of a model it has no engine for.
@@ -68,21 +69,22 @@ inline std::string arch_refusal(const std::string& model, const std::string& nam
 /// Engine::open's refusals by model type, word for word and in its order: "" when a model of this type takes the
 /// format and the bias.  The format's fit to the model's heads is kv_shape_refusal's.
 inline std::string kv_type_refusal(const std::string& name, KvFmt fmt, float cache_bias, bool metal) {
-    const bool qwen35 = arch_qwen35(name), inkling = arch_inkling(name);
-    if (fmt == KvFmt::kQ8_0 && !qwen35 && !inkling && name != "kolibri1" && name != "flint" && name != "lfm2moe")
-        return "--kv q8_0 is supported for qwen35moe, inkling2, kolibri1, flint and lfm2moe models in v1; "
+    const bool qwen35 = arch_qwen35(name), inkling = arch_inkling(name), nemochonk = (name == "nemochonk");
+    if (fmt == KvFmt::kQ8_0 && !qwen35 && !inkling && !nemochonk && name != "kolibri1" && name != "flint" && name != "lfm2moe")
+        return "--kv q8_0 is supported for qwen35moe, inkling2, nemochonk, kolibri1, flint and lfm2moe models in v1; "
                "this is a '" + name + "' model";
     if (metal && inkling && kv_blocks(fmt))
         return std::string("--kv ") + kv_name(fmt) + " is not built for Metal for Inkling 2; use fp16";
+    if (metal && nemochonk && kv_blocks(fmt))
+        return std::string("--kv ") + kv_name(fmt) + " is not built for Metal for NemoChonk; use fp16";
     // int8 and int8k are Gemma 4's: their readers are not the arithmetic q8_0's are, so a model takes one
     // family or the other rather than a choice between them.
     if (name != "gemma4" && (fmt == KvFmt::kInt8 || fmt == KvFmt::kInt8K))
         return "--kv int8 and --kv int8k are Gemma 4's; for a qwen35moe or kolibri1 model use "
                "--kv q8_0 (this is a '" + name + "' model)";
-    // q4_0 and k8v4 are read only by Qwen35's attention (heads of 256 values: the rotation's size, checked when the
-    // geometry is read) and Inkling 2's; every other architecture would read their blocks as fp16
-    if ((fmt == KvFmt::kQ4_0 || fmt == KvFmt::kK8V4) && !qwen35 && !inkling)
-        return std::string("--kv ") + kv_name(fmt) + " is supported for qwen35moe and inkling2 models; "
+    // q4_0 and k8v4 are read only by Qwen35's, Inkling 2's, and NemoChonk's attention
+    if ((fmt == KvFmt::kQ4_0 || fmt == KvFmt::kK8V4) && !qwen35 && !inkling && !nemochonk)
+        return std::string("--kv ") + kv_name(fmt) + " is supported for qwen35moe, inkling2 and nemochonk models; "
                "this is a '" + name + "' model (q8_0 halves the cache for kolibri1, flint and "
                "lfm2moe, int8 for gemma4)";
     if (metal && (fmt == KvFmt::kQ4_0 || fmt == KvFmt::kK8V4))
@@ -104,7 +106,7 @@ struct KvShape {
 /// (qwen35.cpp, kolibri1.cpp, lfm2moe.cpp, gemma4.cpp): "" when they can.  Flint requires heads of a multiple of 32
 /// values whatever the cache, so q8_0 always fits it; GLM 5.3 Flash and DeepSeek keep fp16 only (kv_type_refusal).
 inline std::string kv_shape_refusal(const std::string& name, KvFmt fmt, const KvShape& s) {
-    if (arch_qwen35(name)) {
+    if (arch_qwen35(name) || name == "nemochonk") {
         if (fmt == KvFmt::kQ8_0 && (s.kv_heads * s.head) % 32 != 0)
             return "--kv q8_0 needs n_kv*head_dim to be a multiple of 32 (ggml QK8_0); this model "
                    "has " + std::to_string(s.kv_heads * s.head);
@@ -177,6 +179,7 @@ inline std::vector<std::string> kv_plan_lines(const std::string& model, const st
     out.push_back(std::string("plan: cache-bias ") + (p.cache_bias ? "yes" : "no"));
     // the draft files it takes (a key a reader that does not know it ignores); absent where it takes none
     if (p.dflash) out.push_back("plan: draft dflash");
+    if (arch_runs(name)) out.push_back("plan: batch 8");
     std::string why = kv_refusal(model, name, s, fmt, cache_bias, metal);
     for (char& c : why)
         if (c == '\n' || c == '\r') c = ' ';

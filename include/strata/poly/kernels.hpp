@@ -234,6 +234,10 @@ void geglu_q8(const float* gate, const float* up, void* q8, int n, void* stream)
 void geglu_rows(const float* gate_up, float* out, int n, int rows, void* stream);
 /// geglu_rows fused with Q8_1 quantization (writes q8 directly; n must be a multiple of 32).
 void geglu_rows_q8(const float* gate_up, float* out, void* q8, int n, int rows, void* stream);
+/// out = relu(limit * tanh(x / limit))^2 (or relu(x)^2 when limit <= 0).
+void relu_sqr_clamp(const float* x, float* out, int64_t n, float limit, void* stream);
+/// relu_sqr_clamp over [rows, n] fused with Q8_1 quantization (writes q8 directly; n must be a multiple of 32).
+void relu_sqr_clamp_q8(const float* x, float* out, void* q8, int n, int rows, float limit, void* stream);
 /// Gemma 4 fused layer tail: r = (r + rms_norm(rms_norm(fo, post_moe) + mlp, post_ffn)) * out_scale.
 /// Replaces 5 sequential elementwise/norm launches with 1 kernel per layer.
 void gemma4_tail(const float* fo, const float* post_moe, const float* mlp, const float* post_ffn, float* r,

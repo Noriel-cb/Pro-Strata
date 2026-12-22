@@ -354,6 +354,78 @@ int main(int argc, char ** argv) {
         e.quit();
     }
 
+    // 12: batch wire protocol (INFO batch_slots, BGEN, BADM, interleaved BT, BSTOP, BDONE)
+    {
+        ++cases;
+        Engine e;
+        CHECK(start(e, script, {{"FAKE_BATCH_SLOTS", "2"}, {"FAKE_DELAY_MS", "2"}}));
+        CHECK(e.batch_slots() == 2);
+        // Admit slot 0 (tokens 11, 12, 13, 14) and slot 1 (tokens 21, 22, 23, 24)
+        CHECK(e.send_bgen("BGEN 0 4", {11, 12, 13, 14}));
+        std::vector<int32_t> s0, s1;
+        bool badm0 = false, badm1 = false, done0 = false, done1 = false;
+        std::string fin0, fin1;
+        EngineLine l;
+        const int64_t deadline = Engine::now_ms() + 10000;
+        while ((!badm0 || !badm1 || !done0 || !done1) && Engine::now_ms() < deadline) {
+            if (!e.next_line(l, 50)) continue;
+            if (l.kind == EngineLine::TOKEN) {
+                if (!badm0) s0.push_back(l.token);
+                else s1.push_back(l.token);
+            } else if (l.kind == EngineLine::BADM) {
+                if (l.slot == 0) {
+                    badm0 = true;
+                    CHECK(l.badm_continues);
+                    CHECK(e.send_bgen("BGEN 1 4", {21, 22, 23, 24}));
+                } else if (l.slot == 1) {
+                    badm1 = true;
+                    CHECK(l.badm_continues);
+                    CHECK(e.bstop(1));   // stop slot 1 early while slot 0 finishes normally
+                }
+            } else if (l.kind == EngineLine::BTOKEN) {
+                if (l.slot == 0) s0.push_back(l.token);
+                else if (l.slot == 1) s1.push_back(l.token);
+            } else if (l.kind == EngineLine::BDONE) {
+                if (l.slot == 0) { done0 = true; fin0 = l.finish; }
+                else if (l.slot == 1) { done1 = true; fin1 = l.finish; }
+            }
+        }
+        CHECK(badm0 && badm1 && done0 && done1);
+        CHECK((s0 == std::vector<int32_t>{11, 12, 13, 14}));
+        CHECK(fin0 == "length");
+        CHECK(!s1.empty() && s1.size() <= 4 && s1[0] == 21);
+        CHECK(fin1 == "cancel" || fin1 == "length");
+        e.quit();
+    }
+
+    // 13: BYIELD -> YIELDED -> DONE cancel -> BADM 0
+    {
+        ++cases;
+        Engine e;
+        CHECK(start(e, script, {{"FAKE_BATCH_SLOTS", "2"}, {"FAKE_YIELD_STEPS", "4"}, {"FAKE_DELAY_MS", "20"}}));
+        CHECK(e.send_bgen("BGEN 0 4", {1, 2, 3, 4, 5, 6, 7, 8}));
+        bool got_pp = false, got_yielded = false, got_done = false, got_badm0 = false;
+        long long y_at = -1;
+        EngineLine l;
+        const int64_t deadline = Engine::now_ms() + 10000;
+        while (!got_badm0 && Engine::now_ms() < deadline) {
+            if (!e.next_line(l, 50)) continue;
+            if (l.kind == EngineLine::PP && !got_pp) {
+                got_pp = true;
+                CHECK(e.byield(0));
+            } else if (l.kind == EngineLine::YIELDED) {
+                got_yielded = (l.slot == 0);
+                y_at = l.yielded_at;
+            } else if (l.kind == EngineLine::DONE) {
+                got_done = (l.finish == "cancel");
+            } else if (l.kind == EngineLine::BADM) {
+                got_badm0 = (l.slot == 0 && !l.badm_continues);
+            }
+        }
+        CHECK(got_pp && got_yielded && y_at > 0 && got_done && got_badm0);
+        e.quit();
+    }
+
     if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     std::printf("engine_test: %d cases passed\n", cases);
     return 0;

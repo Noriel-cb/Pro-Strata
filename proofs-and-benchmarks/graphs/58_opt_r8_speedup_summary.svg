@@ -1,0 +1,105 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="630" viewBox="0 0 1400 630">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 18.5px; font-weight: 700; fill: #f8fafc; }
+    .meta { font-size: 11px; fill: #94a3b8; }
+    .panel-title { font-size: 13.5px; font-weight: 700; fill: #e2e8f0; }
+    .axis { font-size: 10.5px; fill: #cbd5e1; }
+    .val { font-size: 10.5px; font-weight: 700; fill: #f8fafc; }
+    .ok { font-size: 11px; font-weight: 700; fill: #34d399; }
+    .card-k { font-size: 10.5px; fill: #94a3b8; }
+    .card-v { font-size: 19px; font-weight: 700; fill: #f8fafc; }
+  </style>
+  <rect width="1400" height="630" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="90" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="63" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="#ecfdf5">Round 8</text>
+  <text x="120" y="32" class="title">Pro-Strata Round 8 (v0.1.04) vs v0.1.02 Speedup Summary (--cache-bias 1 Perf + --cache-bias 0 Lossless Proof)</text>
+  <text x="20" y="54" class="meta">Canonical README-spec scripts | Vision (mmproj) + MTP/DSpark verified | 28/28 PC + 35/35 256K + NemoChonk-95B + 5/5 Deck | 0 test failures</text>
+  <rect x="20"   y="70" width="325" height="66" rx="8" fill="#111c33" stroke="#10b981" stroke-width="1.3"/>
+  <text x="34"   y="92" class="card-k">Steam Deck Prefill GeoMean (5 Models, cb=1)</text>
+  <text x="34"  y="122" class="card-v" fill="#10b981">1.25x (+25.1%)</text>
+  <rect x="365"  y="70" width="325" height="66" rx="8" fill="#111c33" stroke="#ea580c" stroke-width="1.3"/>
+  <text x="379"  y="92" class="card-k">PC 5K-&gt;256K Depth Decode GeoMean (35 pts)</text>
+  <text x="379" y="122" class="card-v" fill="#fb923c">1.10x (+9.6%)</text>
+  <rect x="710"  y="70" width="325" height="66" rx="8" fill="#111c33" stroke="#3b82f6" stroke-width="1.3"/>
+  <text x="724"  y="92" class="card-k">PC 28-Cell Decode GeoMean (cb=1, 28/28 ok)</text>
+  <text x="724" y="122" class="card-v" fill="#60a5fa">1.09x (+8.9%)</text>
+  <rect x="1055" y="70" width="325" height="66" rx="8" fill="#111c33" stroke="#06b6d4" stroke-width="1.3"/>
+  <text x="1069" y="92" class="card-k">PC 28-Cell Prefill GeoMean (cb=1, 28/28 ok)</text>
+  <text x="1069" y="122" class="card-v" fill="#22d3ee">1.04x (+4.4%)</text>
+  <rect x="20" y="152" width="820" height="456" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="36" y="176" class="panel-title">PC Peak Speedup by Model Across Tiers &amp; 256K Depth (Prefill vs Decode)</text>
+  <line x1="465.0" y1="190" x2="465.0" y2="584" stroke="#ef4444" stroke-width="1.4" stroke-dasharray="5,4"/>
+  <text x="465.0" y="597" text-anchor="middle" font-size="9.5" fill="#fca5a5">1.00x Baseline</text>
+  <text x="176" y="216" text-anchor="end" class="val">Qwen4-35B Q4</text>
+  <text x="176" y="230" text-anchor="end" class="meta">strata</text>
+  <rect x="185" y="202" width="313.8" height="14" rx="3" fill="#fcd34d" opacity="0.80"/>
+  <text x="504.8" y="213" class="axis">PP 1.12x (8GB 15K)</text>
+  <rect x="185" y="219" width="340.1" height="14" rx="3" fill="#f59e0b"/>
+  <text x="531.1" y="230" class="val">TG 1.21x (20GB 5K)</text>
+  <text x="176" y="264" text-anchor="end" class="val">Qwen4-35B Q8</text>
+  <text x="176" y="278" text-anchor="end" class="meta">strata</text>
+  <rect x="185" y="250" width="319.8" height="14" rx="3" fill="#f9a8d4" opacity="0.80"/>
+  <text x="510.8" y="261" class="axis">PP 1.14x (8GB 15K)</text>
+  <rect x="185" y="267" width="443.6" height="14" rx="3" fill="#ec4899"/>
+  <text x="634.6" y="278" class="val">TG 1.58x (8GB 15K)</text>
+  <text x="176" y="312" text-anchor="end" class="val">QFN-80B IQ3</text>
+  <text x="176" y="326" text-anchor="end" class="meta">strata</text>
+  <rect x="185" y="298" width="299.8" height="14" rx="3" fill="#93c5fd" opacity="0.80"/>
+  <text x="490.8" y="309" class="axis">PP 1.07x (12GB 5K)</text>
+  <rect x="185" y="315" width="442.2" height="14" rx="3" fill="#3b82f6"/>
+  <text x="633.2" y="326" class="val">TG 1.58x (8GB 5K)</text>
+  <text x="176" y="360" text-anchor="end" class="val">Qwen3.6 IQ3</text>
+  <text x="176" y="374" text-anchor="end" class="meta">strata-poly</text>
+  <rect x="185" y="346" width="338.6" height="14" rx="3" fill="#c4b5fd" opacity="0.80"/>
+  <text x="529.6" y="357" class="axis">PP 1.21x (12GB 15K)</text>
+  <rect x="185" y="363" width="379.0" height="14" rx="3" fill="#8b5cf6"/>
+  <text x="570.0" y="374" class="val">TG 1.35x (20GB 256K)</text>
+  <text x="176" y="408" text-anchor="end" class="val">Gemma4-26B Q4</text>
+  <text x="176" y="422" text-anchor="end" class="meta">strata-poly</text>
+  <rect x="185" y="394" width="372.6" height="14" rx="3" fill="#6ee7b7" opacity="0.80"/>
+  <text x="563.6" y="405" class="axis">PP 1.33x (16GB 29K)</text>
+  <rect x="185" y="411" width="385.1" height="14" rx="3" fill="#10b981"/>
+  <text x="576.1" y="422" class="val">TG 1.38x (16GB 29K)</text>
+  <text x="176" y="456" text-anchor="end" class="val">Ink2 GSQ IQ3</text>
+  <text x="176" y="470" text-anchor="end" class="meta">strata-poly</text>
+  <rect x="185" y="442" width="335.0" height="14" rx="3" fill="#67e8f9" opacity="0.80"/>
+  <text x="526.0" y="453" class="axis">PP 1.20x (20GB 5K)</text>
+  <rect x="185" y="459" width="387.0" height="14" rx="3" fill="#06b6d4"/>
+  <text x="578.0" y="470" class="val">TG 1.38x (20GB 256K)</text>
+  <text x="176" y="504" text-anchor="end" class="val">Ink2 UD-Q4_K_XL</text>
+  <text x="176" y="518" text-anchor="end" class="meta">strata-poly</text>
+  <rect x="185" y="490" width="323.6" height="14" rx="3" fill="#fdba74" opacity="0.80"/>
+  <text x="514.6" y="501" class="axis">PP 1.16x (8GB 15K)</text>
+  <rect x="185" y="507" width="369.5" height="14" rx="3" fill="#ea580c"/>
+  <text x="560.5" y="518" class="val">TG 1.32x (20GB 5K)</text>
+  <text x="176" y="552" text-anchor="end" class="val">NemoChonk 95B</text>
+  <text x="176" y="566" text-anchor="end" class="meta">strata-poly (vs R7)</text>
+  <rect x="185" y="538" width="289.8" height="14" rx="3" fill="#a7f3d0" opacity="0.80"/>
+  <text x="480.8" y="549" class="axis">PP 1.04x (20GB 5K)</text>
+  <rect x="185" y="555" width="310.8" height="14" rx="3" fill="#14b8a6"/>
+  <text x="501.8" y="566" class="val">TG 1.11x (20GB 2K)</text>
+  <rect x="860" y="152" width="520" height="456" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="878" y="176" class="panel-title">Strictly Lossless Verification &amp; Round 8 Highlights</text>
+  <text x="878" y="204" class="val">PC CUDA sm_86 &amp; Steam Deck gfx1033 Tests</text>
+  <text x="878" y="219" class="ok">17/17 PC + 8/8 Deck suites PASS (0 failures)</text>
+  <text x="878" y="243" class="val">PC 28-Cell + 35-Pt 256K Depth Completion</text>
+  <text x="878" y="258" class="ok">28/28 VRAM cells + 35/35 depth pts clean (cb=1 &amp; cb=0)</text>
+  <text x="878" y="282" class="val">Split-K Inkling-2 Flash-Decode (CUDA + HIP)</text>
+  <text x="878" y="297" class="ok">Ink2 256K decode +38% (41.5 tok/s); Deck Ink2 2.87x PP / 1.50x TG</text>
+  <text x="878" y="321" class="val">whole_layers 82% + Generalized primo_defer</text>
+  <text x="878" y="336" class="ok">Qwen3.6 12GB 0.63x -&gt; 1.23x-1.28x TG &amp; 1.21x PP; Gemma4 16GB 1.38x</text>
+  <text x="878" y="360" class="val">Gemma-4 1-Pass SWA Decode + fattn Reg Shrink</text>
+  <text x="878" y="375" class="ok">Saves 48-64 regs/thr; Qwen3.6 256K TG 1.35x; Gemma4 16GB PP 1.33x</text>
+  <text x="878" y="399" class="val">Strata sm_86 Defaults (EXPDEC, QSA_SPLIT, ATTN_V3)</text>
+  <text x="878" y="414" class="ok">QFN-80B 12GB/8GB TG 1.25x-1.58x; Qwen4-Q4 20GB 5K 0.81x -&gt; 1.10x</text>
+  <text x="878" y="438" class="val">IQ3_XXS/IQ3_S SMEM Grid + HIP reuse_xq &amp; IQ4_XS</text>
+  <text x="878" y="453" class="ok">Deck Qwen4 IQ3 1.36x PP / 1.29x TG; Qwen4 IQ4 1.26x PP (1.54x cb=0)</text>
+  <text x="878" y="477" class="val">NemoChonk-Nano-95B Early-Route Draft Overlap</text>
+  <text x="878" y="492" class="ok">+9.8% to +11.0% decode (46.6 tok/s), +3.5% prefill (cb=0 lossless)</text>
+  <text x="878" y="516" class="val">Zero-Copy CtrlGateSet + Batched norm_rows_3</text>
+  <text x="878" y="531" class="ok">Cuts 5 kernels/looped-layer; Ink2 GSQ 5K TG 1.34x (116.9 tok/s)</text>
+  <text x="878" y="555" class="val">Upstream llama.cpp Submodule</text>
+  <text x="878" y="570" class="ok">0 lines modified (git status --short empty; upstream_copy_test PASS)</text>
+</svg>
+

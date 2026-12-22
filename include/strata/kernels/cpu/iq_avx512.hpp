@@ -30,4 +30,9 @@ void kq512_gu_rows(int ggml_type, const uint8_t* blob, size_t gu_row, size_t up_
 void kq512_rows(int ggml_type, const uint8_t* w, size_t row_bytes, int n, const void* const* act, int nt,
                 float* const* out, int r0, int r1);
 
+/// AVX-512 VNNI multi-token kernel for MXFP4 (39) x Q8_0 (64 elements / 2 blocks per ZMM iter, nt >= 1).
+/// Caller checks cpu_avx512_ok().
+void mxfp4_avx512_rows(const uint8_t* w, size_t row_bytes, int n, const void* const* act, int nt,
+                       float* const* out, int r0, int r1);
+
 }  // namespace strata::kernels::cpu

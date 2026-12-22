@@ -145,7 +145,8 @@ int main(int argc, char ** argv) {
     {
         const Ran r = run(front, {"--engine", u8(poly), "-m", u8(q4), "--plan"});
         const std::vector<std::string> want = {"plan: model qwen4exp strata", "plan: kv fp16 int8 q4_0 k8v4",
-                                               "plan: kv8 int8", "plan: cache-bias yes"};
+                                               "plan: kv8 int8", "plan: cache-bias yes",
+                                               "plan: batch 8", "plan: batch-mtp yes"};
         CHECK(r.lines == want);
         CHECK(r.code == 0);
         CHECK(!has_line(r, "plan: model fake strata-poly"));

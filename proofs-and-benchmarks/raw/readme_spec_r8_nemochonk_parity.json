@@ -1,0 +1,116 @@
+{
+    "mode":  "parity",
+    "exact":  false,
+    "base":  {
+                 "arm":  "BASE",
+                 "exe":  "<PRE_R8_BIN>\\strata-poly.exe",
+                 "sha256":  "47CE8437290E967ED5860EBDC11D39578BFDD72F5B0A1F7859A8519485628D96",
+                 "ok":  true,
+                 "error":  null,
+                 "load_s":  21.76,
+                 "loaded_info":  {
+                                     "vram_experts":  2270,
+                                     "total_experts":  14336,
+                                     "vram_exp_gib":  7.1,
+                                     "cpu_threads":  11
+                                 },
+                 "idle_gpu":  {
+                                  "vram_mib":  1084,
+                                  "clk_mhz":  210,
+                                  "mclk_mhz":  405,
+                                  "pwr_w":  30.08,
+                                  "temp_c":  38
+                              },
+                 "load_gpu":  {
+                                  "vram_mib":  18015,
+                                  "clk_mhz":  1710,
+                                  "mclk_mhz":  9368,
+                                  "pwr_w":  41.49,
+                                  "temp_c":  41
+                              },
+                 "peak_vram_mib":  18065,
+                 "prompts":  [
+                                 {
+                                     "name":  "short_256",
+                                     "prompt_n":  271,
+                                     "prompt_ms":  3901.2,
+                                     "pp_tps":  69.47,
+                                     "predicted_n":  64,
+                                     "predicted_ms":  3885.6,
+                                     "tg_tps":  16.21,
+                                     "wall_s":  7.8,
+                                     "vram_mib":  18060,
+                                     "reply":  "[thinking] I need respond based on brief. Should carefully parse. User asks: \"Session benchmark identifier: PARITY-FIXED-001-S. Read carefully and answer the final question accurately.\n\nSection 1 [ref-PARITY-FIXED-001-S-113]: In subsystem node 1, sparse mixture-of"
+                                 },
+                                 {
+                                     "name":  "med_2k",
+                                     "prompt_n":  2468,
+                                     "prompt_ms":  5569.3,
+                                     "pp_tps":  443.15,
+                                     "predicted_n":  64,
+                                     "predicted_ms":  2738.5,
+                                     "tg_tps":  23.01,
+                                     "wall_s":  8.32,
+                                     "vram_mib":  18065,
+                                     "reply":  "[thinking] I need respond to user. Should carefully parse. User provides long benchmark sections. Question: \"Based on the brief above, name the two primary bottlenecks addressed by expert residency and fused activation quantization, and compute 19 * 24.\"\n\nShould identify two primary bottlenecks addressed by expert residency and"
+                                 }
+                             ],
+                 "err_log":  "<TEMP>\\strata_nemochonk_bench_logs\\BASE_03a3e0.err"
+             },
+    "opt":  {
+                "arm":  "OPT",
+                "exe":  "<OPT_BIN>\\strata-poly.exe",
+                "sha256":  "9EEE8D87C705D6F04381D8F6F93496F406ED79F7F0D7B090E12CA8E559A68A5C",
+                "ok":  true,
+                "error":  null,
+                "load_s":  21.16,
+                "loaded_info":  {
+                                    "vram_experts":  2270,
+                                    "total_experts":  14336,
+                                    "vram_exp_gib":  7.1,
+                                    "cpu_threads":  11
+                                },
+                "idle_gpu":  {
+                                 "vram_mib":  1121,
+                                 "clk_mhz":  1830,
+                                 "mclk_mhz":  9618,
+                                 "pwr_w":  114.01,
+                                 "temp_c":  47
+                             },
+                "load_gpu":  {
+                                 "vram_mib":  17983,
+                                 "clk_mhz":  210,
+                                 "mclk_mhz":  405,
+                                 "pwr_w":  29.83,
+                                 "temp_c":  42
+                             },
+                "peak_vram_mib":  18049,
+                "prompts":  [
+                                {
+                                    "name":  "short_256",
+                                    "prompt_n":  271,
+                                    "prompt_ms":  4097.9,
+                                    "pp_tps":  66.13,
+                                    "predicted_n":  64,
+                                    "predicted_ms":  3801.3,
+                                    "tg_tps":  16.57,
+                                    "wall_s":  7.91,
+                                    "vram_mib":  18047,
+                                    "reply":  "[thinking] I need respond to user. Should carefully parse. User provides benchmark identifier and sections. Question: \"Based on the brief above, name the two primary bottlenecks addressed by expert residency and fused activation quantization, and compute 19 * 24.\"\n\nShould infer two primary bottlenecks addressed by expert residency"
+                                },
+                                {
+                                    "name":  "med_2k",
+                                    "prompt_n":  2468,
+                                    "prompt_ms":  5460.2,
+                                    "pp_tps":  451.99,
+                                    "predicted_n":  64,
+                                    "predicted_ms":  2212.1,
+                                    "tg_tps":  28.48,
+                                    "wall_s":  7.68,
+                                    "vram_mib":  18049,
+                                    "reply":  "[thinking] I need respond to user. Should carefully parse. User provides long benchmark sections. Question: \"Based on the brief above, name the two primary bottlenecks addressed by expert residency and fused activation quantization, and compute 19 * 24.\"\n\nShould identify two primary bottlenecks addressed by expert residency and"
+                                }
+                            ],
+                "err_log":  "<TEMP>\\strata_nemochonk_bench_logs\\OPT_f8656c.err"
+            }
+}

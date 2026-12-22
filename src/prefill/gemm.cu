@@ -609,6 +609,7 @@ void Gemm::rebind(uint16_t* scratch, int64_t scratch_elems, void* workspace, siz
     scratch_ = scratch;
     scratch_elems_ = scratch_elems;
     workspace_ = workspace;
+    mmq_last_x_ = nullptr;
     cublasSetWorkspace((cublasHandle_t) handle_, workspace_, ws_bytes);
 #if defined(__HIPCC__) && defined(STRATA_HIPBLASLT_AVAILABLE)
     if (hipblaslt_state_) {
@@ -1154,7 +1155,7 @@ void Gemm::f16(const uint16_t* X, const uint16_t* W, float* Y, int64_t T, int64_
 
 #if defined(STRATA_PREFILL_MMQ) && defined(__HIPCC__)
 bool Gemm::native_mmq(const uint16_t* X, int type, const void* W, float* Y, int64_t T, int64_t N, int64_t K,
-                      int64_t ldy) {
+                      int64_t ldy, bool reuse_xq) {
     namespace mmq = strata::prefill::mmq;
     constexpr int64_t kRows = 1024, kMaxK = 8192;
     static const bool enabled = [] {
@@ -1194,11 +1195,15 @@ bool Gemm::native_mmq(const uint16_t* X, int type, const void* W, float* Y, int6
     float* xf = (float*) scratch_;
     auto* ctx = static_cast<mmq::Context*>(mmq_ctx_);
 
+    const bool can_reuse = reuse_xq && T <= R && mmq_last_x_ == X && mmq_last_t_ == T && mmq_last_k_ == K &&
+                           mmq_last_type_ == type;
     for (int64_t r0 = 0; r0 < T; r0 += R) {
         const int64_t rows = (T - r0 < R) ? T - r0 : R;
-        mmq::f16_to_f32(X + r0 * K, xf, rows * K, stream_);
-        mmq::quantize(xf, nullptr, xq, type, K, K, rows, stream_);
-        mmq::set_bounds(bounds, (int32_t) rows, stream_);
+        if (!can_reuse) {
+            mmq::f16_to_f32(X + r0 * K, xf, rows * K, stream_);
+            mmq::quantize(xf, nullptr, xq, type, K, K, rows, stream_);
+            mmq::set_bounds(bounds, (int32_t) rows, stream_);
+        }
         mmq::Product p;
         p.w = W;
         p.type = type;
@@ -1214,6 +1219,14 @@ bool Gemm::native_mmq(const uint16_t* X, int type, const void* W, float* Y, int6
         p.dst = Y + r0 * ldy;
         p.ld_dst = ldy;
         ctx->run(p, stream_);
+    }
+    if (T <= R) {
+        mmq_last_x_ = X;
+        mmq_last_t_ = T;
+        mmq_last_k_ = K;
+        mmq_last_type_ = type;
+    } else {
+        mmq_last_x_ = nullptr;
     }
     return true;
 }
@@ -1248,7 +1261,7 @@ void Gemm::f16_inplace(const uint16_t* X, const uint16_t* W, float* Y, int64_t T
 }
 
 void Gemm::native(const uint16_t* X, int ggml_type, const void* W_blocks, float* Y, int64_t T, int64_t N, int64_t K,
-                  int64_t ldy, float beta, int64_t ldx) {
+                  int64_t ldy, float beta, int64_t ldx, bool reuse_xq) {
 #ifdef STRATA_USE_HIP
     // S23 (opt-in STRATA_PF_PAD=1, with STRATA_PF_GEMM=1 on chunks of STRATA_PF_SWITCH_MIN_T+ tokens): the weight
     // dequantized into the scratch with row stride K + 64 halves, so no 4 KB-multiple stride camps on the memory
@@ -1283,7 +1296,9 @@ void Gemm::native(const uint16_t* X, int ggml_type, const void* W_blocks, float*
         std::exit(1);
     }
 #if defined(STRATA_PREFILL_MMQ) && defined(__HIPCC__)
-    if (beta == 0.0f && (ldx == 0 || ldx == K) && native_mmq(X, ggml_type, W_blocks, Y, T, N, K, ldy)) return;
+    if (beta == 0.0f && (ldx == 0 || ldx == K) && native_mmq(X, ggml_type, W_blocks, Y, T, N, K, ldy, reuse_xq)) return;
+#else
+    (void) reuse_xq;
 #endif
     if (N * K > scratch_elems_) {
         // Too large for the scratch at once: in row slices.

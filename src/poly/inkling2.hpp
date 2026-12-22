@@ -53,6 +53,7 @@ protected:
     int streams() const override { return kStreams; }
     void layer_head(Layer& L, int il, int n) override;
     void layer_tail(Layer& L, int il, int n) override;
+    bool batch_tails() const override { return false; }
     int head_key(int il, int n) const override;
     void output_rows(int first, int rows, float* h) override;
     void draft_rows(const int32_t* tokens, int first, int n) override;

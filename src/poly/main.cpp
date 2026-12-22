@@ -158,6 +158,7 @@ private:
         seen_.clear();
         for (size_t i = history.size() - n; i < history.size(); ++i) ++seen_[history[i]];
         for (const auto& [id, count] : seen_) {
+            if (id < 0 || id >= (int32_t) pen_.size()) continue;
             float& l = pen_[(size_t) id];
             l = l <= 0.f ? l * s.penalty_repeat : l / s.penalty_repeat;
             l -= (float) count * s.penalty_freq + s.penalty_present;
@@ -904,6 +905,24 @@ int serve(Session& ss) {
         // the cache's share of the experts looked up while answering: a prompt batch's go through VRAM either way
         const long long hits = now.gpu_experts - before.gpu_experts;
         const long long misses = (now.cpu_experts - before.cpu_experts) + (now.staged_experts - before.staged_experts);
+        if (const char* vp = std::getenv("STRATA_POLY_PROFILE"); vp && vp[0] != '0' && r.produced > 0) {
+            const double tot_exp = (double) std::max<long long>(hits + misses, 1);
+            std::fprintf(stderr,
+                         "strata-poly-decode-prof: vram=%.1f%% (%lld/%lld) cpu=%.1fms/tok disk_miss=%lld route_wait=%.1fms/tok swaps=%lld "
+                         "| guess: pays=%d ask=%.1fms t1=%.1f t2=%.1f t3=%.1f t4=%.1f "
+                         "| way2: w=%.1f(%d) h=%.1f(%d) way3: w=%.1f(%d) h=%.1f(%d)\n",
+                         100.0 * (double) hits / tot_exp, hits, hits + misses,
+                         (now.cpu_ms - before.cpu_ms) / (double) r.produced,
+                         (long long) (now.disk_misses - before.disk_misses),
+                         (now.route_wait_ms - before.route_wait_ms) / (double) r.produced,
+                         (long long) (now.swapped_experts - before.swapped_experts),
+                         (int) ss.guesses.gate.pays, ss.guesses.diag_ask_ms(),
+                         ss.guesses.diag_ms(1), ss.guesses.diag_ms(2), ss.guesses.diag_ms(3), ss.guesses.diag_ms(4),
+                         engine.diag_way_ms(0, 2), engine.diag_way_n(0, 2),
+                         engine.diag_way_ms(1, 2), engine.diag_way_n(1, 2),
+                         engine.diag_way_ms(0, 3), engine.diag_way_n(0, 3),
+                         engine.diag_way_ms(1, 3), engine.diag_way_n(1, 3));
+        }
         std::printf("DONE %lld %lld %.1f %.1f %s %lld %lld %lld %lld %lld 0 0 0.0 %lld 0\n", (long long) r.produced, n,
                     r.prompt_ms, r.decode_ms, r.finish, (long long) r.guessed_right, (long long) r.guessed,
                     (long long) r.resume, hits, hits + misses, (long long) r.read);
@@ -912,17 +931,20 @@ int serve(Session& ss) {
         ss.kept.release();
         if (admit >= 0) {
             Slot& sl = slots[(size_t) admit];
-            const bool goes_on = std::strcmp(r.finish, "length") == 0 && first >= 0 && admit_max > 1 &&
-                                 n + 2 <= engine.max_context();
-            sl = Slot{};
-            try {
-                engine.copy_seq(0, admit + 1);
-                sl.held = ss.kept.seq();
-            } catch (const std::exception& e) {
-                std::fprintf(stderr, "strata-poly: batch: %s\n", e.what());
-                std::printf("ERR %s\n", e.what());
-                std::fflush(stdout);
-                return 1;
+            const bool yielded_here = r.gave_way >= 0 && gives_to == admit;
+            const bool goes_on = !yielded_here && std::strcmp(r.finish, "length") == 0 && first >= 0 &&
+                                 admit_max > 1 && n + 2 <= engine.max_context();
+            if (!yielded_here) {
+                sl = Slot{};
+                try {
+                    engine.copy_seq(0, admit + 1);
+                    sl.held = ss.kept.seq();
+                } catch (const std::exception& e) {
+                    std::fprintf(stderr, "strata-poly: batch: %s\n", e.what());
+                    std::printf("ERR %s\n", e.what());
+                    std::fflush(stdout);
+                    return 1;
+                }
             }
             if (goes_on) {
                 sl.active = true;

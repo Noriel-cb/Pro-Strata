@@ -729,12 +729,12 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
             lin_pair(B.wq, B.wk, xn_, qraw_, kraw_, n);
         }
     } else {
-        lin(B.wq, xn_, qraw_, n, xq_);
         if (B.wv.p) {
+            lin(B.wq, xn_, qraw_, n, xq_);
             lin_pair(B.wk, B.wv, xn_, kraw_, vraw_, n, xq_);
             values = vraw_;
         } else {
-            lin(B.wk, xn_, kraw_, n, xq_);
+            lin_pair(B.wq, B.wk, xn_, qraw_, kraw_, n, xq_);
         }
     }
     head_norm_rope(qraw_, B.dim, fp(B.q_norm), q_, B.dim, n_head_, B.n_rot, B.theta_scale, pos, n, rms_eps_, st_,
@@ -746,12 +746,14 @@ void Gemma4::attn(Block& B, int64_t pos, int n) {
     store(v_, B, pos, n, true);
     const int window = B.swa ? window_ : 0, ring = B.swa ? ring_ : 0;
     const size_t score_floats = (size_t) chunk_ * n_head_ * opt_.max_context;
-    const bool direct_ok = n >= kStageRows && !at && !sees_all && ((B.swa && fattn_swa_) || (!B.swa && fattn_full_));
+    const bool direct_ok = !sees_all &&
+                           ((n >= kStageRows && !at && ((B.swa && fattn_swa_) || (!B.swa && fattn_full_))) ||
+                            (n < kStageRows && B.swa && fattn_swa_ && fdec_));
     if (direct_ok && fattn_direct(
                          q_, int8() ? Kvq8{B.k_code, B.k_delta, false} : Kvq8{},
                          (int8() && !int8k()) ? Kvq8{B.v_code, B.v_delta, false} : Kvq8{},
                          int8() ? nullptr : B.keys, (!int8() || int8k()) ? B.vals : nullptr, pos, n, att_, B.dim,
-                         n_head_, B.n_kv, 1.f, window, ring, st_)) {
+                         n_head_, B.n_kv, 1.f, window, ring, st_, at)) {
         // Direct tensor-core MMA FlashAttention2 over int8/int8k/fp16 cache: zero FP16 twin, zero score scratch.
     } else if (int8()) {
         if (n >= kStageRows && !at) {

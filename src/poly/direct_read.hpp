@@ -121,13 +121,17 @@ public:
     /// the caller's thread pool (avoiding single-threaded pinned-memory memcpy overhead). Thread-safe across engines
     /// via thread_local scratch buffers.
     bool read_batch(const DirectSpan* spans, size_t n,
-                    const std::function<void(int, const std::function<void(int)>&)>* par = nullptr) const {
-        if (n == 0) return true;
+                    const std::function<void(int, const std::function<void(int)>&)>* par = nullptr,
+                    const std::function<void()>* while_io = nullptr) const {
+        if (n == 0) {
+            if (while_io) (*while_io)();
+            return true;
+        }
         if (handles_.empty()) return false;
 #if defined(_WIN32)
-        constexpr uint64_t kSector = 4096, kGap = 1ull << 20, kMerge = 32ull << 20;
+        constexpr uint64_t kSector = 4096, kGap = 64ull << 10, kMerge = 8ull << 20;
         struct Window { int file; uint64_t a0, size, skip, n; uint8_t* dst; size_t req; uint64_t in_req; };
-        struct Req { HANDLE h; uint64_t a0, size, pos; };
+        struct Req { HANDLE h; uint64_t a0, size, pos; uint8_t* direct_dst; size_t win_beg, win_end; };
         struct Scratch {
             uint8_t* buf = nullptr;
             size_t cap = 0;
@@ -153,35 +157,57 @@ public:
             const uint64_t a1 = (s.off + (uint64_t) s.len + kSector - 1) / kSector * kSector;
             sc.win.push_back({s.file, a0, a1 - a0, s.off - a0, (uint64_t) s.len, s.dst, 0, 0});
         }
-        if (sc.win.empty()) return true;
+        if (sc.win.empty()) {
+            if (while_io) (*while_io)();
+            return true;
+        }
         sc.order.resize(sc.win.size());
         for (size_t w = 0; w < sc.win.size(); ++w) sc.order[w] = w;
         std::sort(sc.order.begin(), sc.order.end(), [&](size_t a, size_t b) {
             return sc.win[a].file != sc.win[b].file ? sc.win[a].file < sc.win[b].file : sc.win[a].a0 < sc.win[b].a0;
         });
         sc.req.clear();
-        uint64_t total = 0;
         int last_file = -1;
-        for (size_t w : sc.order) {
+        for (size_t oi = 0; oi < sc.order.size(); ++oi) {
+            const size_t w = sc.order[oi];
             Window& x = sc.win[w];
             if (!sc.req.empty() && x.file == last_file) {
                 Req& q = sc.req.back();
                 const uint64_t end = q.a0 + q.size, xend = x.a0 + x.size;
                 if (x.a0 <= end + kGap && std::max(end, xend) - q.a0 <= kMerge) {
-                    if (xend > end) {
-                        total += xend - end;
-                        q.size = xend - q.a0;
-                    }
+                    if (xend > end) q.size = xend - q.a0;
                     x.req = sc.req.size() - 1;
                     x.in_req = x.a0 - q.a0;
+                    q.win_end = oi + 1;
                     continue;
                 }
             }
-            sc.req.push_back({(HANDLE) handles_[(size_t) x.file], x.a0, x.size, total});
-            total += x.size;
+            sc.req.push_back({(HANDLE) handles_[(size_t) x.file], x.a0, x.size, 0, nullptr, oi, oi + 1});
             last_file = x.file;
             x.req = sc.req.size() - 1;
             x.in_req = 0;
+        }
+        // Check each merged Req for zero-copy eligibility (4 KiB-aligned off, len, and contiguous dst -> DMA straight
+        // into pinned h_stage_ with zero intermediate copy); only allocate sc.buf for non-zero-copy Reqs.
+        uint64_t total = 0;
+        for (Req& r : sc.req) {
+            uint8_t* base_dst = sc.win[sc.order[r.win_beg]].dst;
+            bool zc = ((uintptr_t) base_dst & (kSector - 1)) == 0 && (r.size & (kSector - 1)) == 0;
+            uint64_t covered = 0;
+            for (size_t oi = r.win_beg; zc && oi < r.win_end; ++oi) {
+                const Window& x = sc.win[sc.order[oi]];
+                if (x.skip != 0 || x.in_req != covered || x.n != x.size || x.dst != base_dst + covered) {
+                    zc = false;
+                } else {
+                    covered += x.n;
+                }
+            }
+            if (zc && covered == r.size) {
+                r.direct_dst = base_dst;
+            } else {
+                r.pos = total;
+                total += r.size;
+            }
         }
         if (total > sc.cap) {
             if (sc.buf) VirtualFree(sc.buf, 0, MEM_RELEASE);
@@ -204,27 +230,40 @@ public:
             o.OffsetHigh = (DWORD) (r.a0 >> 32);
             o.hEvent = sc.ev[q];
             ResetEvent(sc.ev[q]);
-            if (!ReadFile(r.h, sc.buf + r.pos, (DWORD) r.size, nullptr, &o) && GetLastError() != ERROR_IO_PENDING) {
+            uint8_t* const target = r.direct_dst ? r.direct_dst : (sc.buf + r.pos);
+            if (!ReadFile(r.h, target, (DWORD) r.size, nullptr, &o) && GetLastError() != ERROR_IO_PENDING) {
                 ok = false;
                 break;
             }
             ++issued;
         }
+        // Overlap CPU RAM-to-pinned copies while NVMe overlapped ReadFile DMA is in flight!
+        if (while_io && ok) (*while_io)();
         sc.got.assign(sc.req.size(), 0);
-        for (size_t q = 0; q < issued; ++q)
-            if (!GetOverlappedResult(sc.req[q].h, &sc.ov[q], &sc.got[q], TRUE)) ok = false;
-        if (!ok || issued < sc.req.size()) return false;
-        for (const Window& x : sc.win)
-            if ((uint64_t) sc.got[x.req] < x.in_req + x.skip + x.n) return false;
-        const Scratch* sp = &sc;   // capture pointer by value: worker threads must read THIS thread's Scratch, not their own TLS
-        auto scatter = [sp](int idx) {
-            const Window& x = sp->win[(size_t) idx];
-            std::memcpy(x.dst, sp->buf + sp->req[x.req].pos + x.in_req + x.skip, (size_t) x.n);
-        };
-        if (par && sc.win.size() > 1) (*par)((int) sc.win.size(), scatter);
-        else
-            for (size_t i = 0; i < sc.win.size(); ++i) scatter((int) i);
-        return true;
+        // Pipeline scatter per completed Req so CPU copies overlap with the remaining NVMe DMA requests!
+        const Scratch* sp = &sc;
+        for (size_t q = 0; q < issued; ++q) {
+            if (!GetOverlappedResult(sc.req[q].h, &sc.ov[q], &sc.got[q], TRUE)) {
+                ok = false;
+                continue;
+            }
+            if (!ok) continue;
+            const Req& r = sc.req[q];
+            for (size_t oi = r.win_beg; oi < r.win_end; ++oi) {
+                const Window& x = sc.win[sc.order[oi]];
+                if ((uint64_t) sc.got[q] < x.in_req + x.skip + x.n) { ok = false; break; }
+            }
+            if (!ok || r.direct_dst) continue;
+            const size_t cnt = r.win_end - r.win_beg;
+            const size_t wb = r.win_beg;
+            auto scatter_q = [sp, wb](int idx) {
+                const Window& x = sp->win[sp->order[wb + (size_t) idx]];
+                std::memcpy(x.dst, sp->buf + sp->req[x.req].pos + x.in_req + x.skip, (size_t) x.n);
+            };
+            if (par && cnt > 1) (*par)((int) cnt, scatter_q);
+            else for (size_t i = 0; i < cnt; ++i) scatter_q((int) i);
+        }
+        return ok && issued == sc.req.size();
 #elif defined(__linux__)
         constexpr uint64_t kSector = 4096, kMerge = 32ull << 20;
         constexpr long kDepth = 256;
@@ -261,7 +300,10 @@ public:
             const uint64_t a1 = (s.off + (uint64_t) s.len + kSector - 1) / kSector * kSector;
             sc.win.push_back({s.file, a0, a1 - a0, s.off - a0, (uint64_t) s.len, s.dst, 0, 0});
         }
-        if (sc.win.empty()) return true;
+        if (sc.win.empty()) {
+            if (while_io) (*while_io)();
+            return true;
+        }
         sc.order.resize(sc.win.size());
         for (size_t w = 0; w < sc.win.size(); ++w) sc.order[w] = w;
         std::sort(sc.order.begin(), sc.order.end(), [&](size_t a, size_t b) {
@@ -325,6 +367,7 @@ public:
                 ok = false;
                 break;
             }
+            if (w0 == 0 && ok && while_io) (*while_io)();
             for (size_t done = 0; done < queued;) {
                 const long r = syscall(SYS_io_getevents, sc.ctx, 1L, (long) (queued - done), sc.ev.data(), nullptr);
                 if (r < 0) {

@@ -44,6 +44,7 @@ inline const char * picture_placeholder_of(const std::string & arch) {
         {"gemma4", "<|image|>"},
         {"inkling2", "<|unused_200054|>"},
         {"inkling2_loop", "<|unused_200054|>"},   // the same model in mainline llama.cpp's layout
+        {"nemochonk", "[IMG]"},                  // Mistral 5 / Pixtral image placeholder (token 10, control)
     };
     for (const Entry & e : table) {
         if (arch == e.arch) return e.text;
@@ -70,7 +71,7 @@ PicturePlaceholder choose_picture_placeholder(const std::string & arch, Tokenize
     const char * text = picture_placeholder_of(arch);
     if (text == nullptr) {
         r.err = "the model has no <|image_pad|> token and pictures are not supported for the \"" + arch +
-                "\" architecture yet (known: the Qwen family, gemma4, inkling2)";
+                "\" architecture yet (known: the Qwen family, gemma4, inkling2, nemochonk)";
         return r;
     }
     const std::vector<int32_t> ids = tokenize(std::string(text));

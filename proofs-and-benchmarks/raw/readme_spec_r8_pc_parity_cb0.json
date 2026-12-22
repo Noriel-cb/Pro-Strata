@@ -1,0 +1,823 @@
+﻿{
+    "benchmark":  "Pro-Strata README-v0.1.02-Spec Interleaved A/B PC (parity_cb0, cache-bias=0, mmproj+MTP verified)",
+    "timestamp":  "2026-12-22T05:42:06.2991555+08:00",
+    "hardware":  {
+                     "gpu":  "NVIDIA GeForce RTX 3080 (20480 MiB, sm_86)",
+                     "cpu":  "AMD Ryzen 7 7800X3D 8-Core Processor",
+                     "ram":  "32 GB DDR5",
+                     "storage":  "Samsung 990 PRO NVMe SSD",
+                     "os":  "Microsoft Windows NT 10.0.26300.0"
+                 },
+    "provenance":  {
+                       "base_dir":  "\u003cREPO\u003e\\build-base-v0102\\bin",
+                       "opt_dir":  "\u003cREPO\u003e\\build-opt-win\\bin",
+                       "profile_aligned_sha256":  "8F59B4AA8873209DFF11C11E37BCDA9529A1335B724A1AFEEA37BF6388975BAF",
+                       "base_sha256":  {
+                                           "strata":  "2D4DB7325005D4C3EFF577C2DE46F0BC95EF7B7C915C5AD3FA012E100CC91A66",
+                                           "strata_poly":  "A94048F0D02478C2B3E2DF0BA0902C623D6162E451C108026111B53E28FBF151",
+                                           "unbiased_strata":  "04951914DDE0BB65F3B9D20A3165608EDFAD61E9F827F9870128FF5F59F38B34",
+                                           "strata_mtp":  "289231059820504DB12E6D7BA76D9E30804B73E514F5399357439735C803EC3F",
+                                           "strata_pack":  "8EB0E94296327F33E35B02E81C72FA1F3C10496E978394C05DF03057631AD589",
+                                           "strata_kq":  "7F9488DD14626C0027C72E1B54231010162C3402A253E9533E8F97BBDD896782"
+                                       },
+                       "opt_sha256":  {
+                                          "strata":  "77EB86F21F2327AD6CFB62AA3D6927380F5C5ED0FCAB7E6A015A779345FAE106",
+                                          "strata_poly":  "9EEE8D87C705D6F04381D8F6F93496F406ED79F7F0D7B090E12CA8E559A68A5C",
+                                          "unbiased_strata":  "E79B9B97140B4BE53F3301AEF174DBE9CF595FA97E3360CFBEFC70AC8CB440CF",
+                                          "strata_mtp":  "289231059820504DB12E6D7BA76D9E30804B73E514F5399357439735C803EC3F",
+                                          "strata_pack":  "8EB0E94296327F33E35B02E81C72FA1F3C10496E978394C05DF03057631AD589",
+                                          "strata_kq":  "DABAEB9DC057AFEEE40908864E85973C9DA53AB431329D088E497D6F7581DB22"
+                                      }
+                   },
+    "protocol":  {
+                     "readme_spec_exact":  true,
+                     "mode":  "parity_cb0",
+                     "cache_bias":  0,
+                     "temperature":  0,
+                     "seed":  1,
+                     "max_tokens":  128,
+                     "mmproj_loaded":  true,
+                     "mtp_asserted_both_arms":  true,
+                     "interleaved":  true,
+                     "cold_unique_prompts":  true
+                 },
+    "cells":  [
+                  {
+                      "id":  "qwen4_q4_20GB",
+                      "model_id":  "qwen4_q4",
+                      "model_name":  "Qwen4-35B-A3B UD-Q4_K_XL",
+                      "engine":  "strata",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "mmproj":  "mmproj-qwen4-35b-BF16.gguf",
+                      "draft":  "",
+                      "order":  "BASE-\u003eOPT",
+                      "base":  {
+                                   "arm":  "BASE",
+                                   "ok":  true,
+                                   "error":  null,
+                                   "load_s":  17.21,
+                                   "mtp_loaded":  true,
+                                   "mmproj_loaded":  true,
+                                   "idle_gpu":  {
+                                                    "pwr_w":  31.23,
+                                                    "temp_c":  38,
+                                                    "mclk_mhz":  810,
+                                                    "vram_mib":  1093,
+                                                    "clk_mhz":  210
+                                                },
+                                   "load_gpu":  {
+                                                    "pwr_w":  34.43,
+                                                    "temp_c":  39,
+                                                    "mclk_mhz":  810,
+                                                    "vram_mib":  17852,
+                                                    "clk_mhz":  225
+                                                },
+                                   "peak_vram_mib":  17881,
+                                   "prompts":  [
+                                                   {
+                                                       "name":  "parity_short",
+                                                       "prompt_n":  81,
+                                                       "prompt_ms":  1023.1,
+                                                       "pp_tps":  79.17,
+                                                       "predicted_n":  26,
+                                                       "predicted_ms":  267.3,
+                                                       "tg_tps":  93.53,
+                                                       "wall_s":  1.3,
+                                                       "vram_mib":  17860,
+                                                       "reply":  "1) **Paris**\n2) **391**\n3) `lambda x: x ** 2`"
+                                                   },
+                                                   {
+                                                       "name":  "med_5k",
+                                                       "prompt_n":  5037,
+                                                       "prompt_ms":  1579.3,
+                                                       "pp_tps":  3189.3,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  1239.3,
+                                                       "tg_tps":  102.47,
+                                                       "wall_s":  2.82,
+                                                       "vram_mib":  17881,
+                                                       "reply":  "## Answer\n\n### Two Primary Bottlenecks\n\n1. **Expert residency (sparse mixture-of-experts routing):** Addresses the **memory capacity / storage bandwidth bottleneck** — by keeping frequently activated expert slabs resident in fast GPU memory and streaming cold experts from NVMe storage, it avoids the bottleneck of loading all expert weights into GPU memory at once.\n\n2. **Fused activation quantization (quantized matrix-vector products):** Addresses the **memory bandwidth bottleneck** — by packing 8-bit activations into aligned blocks so integer dot-product instructions saturate memory bandwidth *without* FP16 dequantization overhead, it eliminates the compute/memory"
+                                                   }
+                                               ]
+                               },
+                      "opt":  {
+                                  "arm":  "OPT",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  15.11,
+                                  "mtp_loaded":  true,
+                                  "mmproj_loaded":  true,
+                                  "idle_gpu":  {
+                                                   "pwr_w":  111.06,
+                                                   "temp_c":  45,
+                                                   "mclk_mhz":  9618,
+                                                   "vram_mib":  1051,
+                                                   "clk_mhz":  1830
+                                               },
+                                  "load_gpu":  {
+                                                   "pwr_w":  32.84,
+                                                   "temp_c":  41,
+                                                   "mclk_mhz":  810,
+                                                   "vram_mib":  17621,
+                                                   "clk_mhz":  210
+                                               },
+                                  "peak_vram_mib":  17733,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "parity_short",
+                                                      "prompt_n":  81,
+                                                      "prompt_ms":  830.4,
+                                                      "pp_tps":  97.55,
+                                                      "predicted_n":  26,
+                                                      "predicted_ms":  279.6,
+                                                      "tg_tps":  89.42,
+                                                      "wall_s":  1.12,
+                                                      "vram_mib":  17699,
+                                                      "reply":  "1) **Paris**\n2) **391**\n3) `lambda x: x ** 2`"
+                                                  },
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  5037,
+                                                      "prompt_ms":  1768.6,
+                                                      "pp_tps":  2848,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  1222.5,
+                                                      "tg_tps":  103.88,
+                                                      "wall_s":  3,
+                                                      "vram_mib":  17733,
+                                                      "reply":  "## Answer\n\n### Two Primary Bottlenecks\n\n1. **Expert residency (sparse mixture-of-experts routing):** Addresses the **memory capacity / I/O bottleneck** — by keeping frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage, it avoids the latency of loading inactive experts from slow storage on every forward pass.\n\n2. **Fused activation quantization (quantized matrix-vector products):** Addresses the **memory bandwidth bottleneck** — by packing 8-bit activations into aligned blocks so integer dot-product instructions saturate memory bandwidth without FP16 dequantization overhead, it eliminates the bandwidth waste of"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "qwen4_q8_20GB",
+                      "model_id":  "qwen4_q8",
+                      "model_name":  "Qwen4-35B-A3B UD-Q8_K_XL",
+                      "engine":  "strata",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "mmproj":  "mmproj-qwen4-35b-BF16.gguf",
+                      "draft":  "",
+                      "order":  "OPT-\u003eBASE",
+                      "base":  {
+                                   "arm":  "BASE",
+                                   "ok":  true,
+                                   "error":  null,
+                                   "load_s":  15.15,
+                                   "mtp_loaded":  true,
+                                   "mmproj_loaded":  true,
+                                   "idle_gpu":  {
+                                                    "pwr_w":  111.88,
+                                                    "temp_c":  49,
+                                                    "mclk_mhz":  9618,
+                                                    "vram_mib":  1034,
+                                                    "clk_mhz":  1845
+                                                },
+                                   "load_gpu":  {
+                                                    "pwr_w":  36.99,
+                                                    "temp_c":  45,
+                                                    "mclk_mhz":  810,
+                                                    "vram_mib":  17752,
+                                                    "clk_mhz":  270
+                                                },
+                                   "peak_vram_mib":  17863,
+                                   "prompts":  [
+                                                   {
+                                                       "name":  "parity_short",
+                                                       "prompt_n":  80,
+                                                       "prompt_ms":  2275.3,
+                                                       "pp_tps":  35.16,
+                                                       "predicted_n":  25,
+                                                       "predicted_ms":  1345.6,
+                                                       "tg_tps":  17.84,
+                                                       "wall_s":  3.63,
+                                                       "vram_mib":  17815,
+                                                       "reply":  "1) **Paris**\n2) **391**\n3) `lambda x: x**2`"
+                                                   },
+                                                   {
+                                                       "name":  "med_5k",
+                                                       "prompt_n":  4972,
+                                                       "prompt_ms":  2779.1,
+                                                       "pp_tps":  1789.05,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  5468.1,
+                                                       "tg_tps":  23.23,
+                                                       "wall_s":  8.25,
+                                                       "vram_mib":  17863,
+                                                       "reply":  "## Answer\n\n### Two Primary Bottlenecks\n\n1. **Expert residency (sparse mixture-of-experts routing):** Addresses the **memory-capacity / storage-bandwidth bottleneck** — by keeping frequently activated expert slabs resident in fast GPU memory and streaming cold experts from NVMe storage, it avoids the bottleneck of having to load all expert weights into GPU memory at once.\n\n2. **Fused activation quantization (quantized matrix-vector products):** Addresses the **compute / memory-bandwidth bottleneck** — by packing 8-bit activations into aligned blocks so that integer dot-product instructions saturate memory bandwidth *without* FP16 dequant"
+                                                   }
+                                               ]
+                               },
+                      "opt":  {
+                                  "arm":  "OPT",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  10.59,
+                                  "mtp_loaded":  true,
+                                  "mmproj_loaded":  true,
+                                  "idle_gpu":  {
+                                                   "pwr_w":  90.36,
+                                                   "temp_c":  45,
+                                                   "mclk_mhz":  5001,
+                                                   "vram_mib":  1111,
+                                                   "clk_mhz":  450
+                                               },
+                                  "load_gpu":  {
+                                                   "pwr_w":  34.2,
+                                                   "temp_c":  43,
+                                                   "mclk_mhz":  810,
+                                                   "vram_mib":  17561,
+                                                   "clk_mhz":  420
+                                               },
+                                  "peak_vram_mib":  17703,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "parity_short",
+                                                      "prompt_n":  80,
+                                                      "prompt_ms":  1911.8,
+                                                      "pp_tps":  41.84,
+                                                      "predicted_n":  25,
+                                                      "predicted_ms":  1012.9,
+                                                      "tg_tps":  23.69,
+                                                      "wall_s":  2.93,
+                                                      "vram_mib":  17633,
+                                                      "reply":  "1) **Paris**\n2) **391**\n3) `lambda x: x**2`"
+                                                  },
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  4972,
+                                                      "prompt_ms":  2450.8,
+                                                      "pp_tps":  2028.74,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  4223.2,
+                                                      "tg_tps":  30.07,
+                                                      "wall_s":  6.71,
+                                                      "vram_mib":  17703,
+                                                      "reply":  "Based on the provided text, here is the answer:\n\n**1. The two primary bottlenecks addressed:**\n\n*   **Expert Residency** (described in Sections 1, 6, 11, etc.): Addresses the bottleneck of **storage bandwidth/latency** (specifically streaming cold experts from NVMe storage) by keeping frequently activated expert slabs resident in fast GPU memory.\n*   **Fused Activation Quantization** (described in Sections 2, 7, 12, etc.): Addresses the bottleneck of **memory bandwidth** (and compute overhead) by packing 8-bit"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "qfn_80b_20GB",
+                      "model_id":  "qfn_80b",
+                      "model_name":  "Qwen3.8-Flash-Next-80B UD-IQ3_XXS",
+                      "engine":  "strata",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "mmproj":  "mmproj-QFN-BF16.gguf",
+                      "draft":  "mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf",
+                      "order":  "BASE-\u003eOPT",
+                      "base":  {
+                                   "arm":  "BASE",
+                                   "ok":  true,
+                                   "error":  null,
+                                   "load_s":  13.58,
+                                   "mtp_loaded":  true,
+                                   "mmproj_loaded":  true,
+                                   "idle_gpu":  {
+                                                    "pwr_w":  105.2,
+                                                    "temp_c":  49,
+                                                    "mclk_mhz":  5001,
+                                                    "vram_mib":  1035,
+                                                    "clk_mhz":  390
+                                                },
+                                   "load_gpu":  {
+                                                    "pwr_w":  99.15,
+                                                    "temp_c":  49,
+                                                    "mclk_mhz":  9368,
+                                                    "vram_mib":  17784,
+                                                    "clk_mhz":  1710
+                                                },
+                                   "peak_vram_mib":  17871,
+                                   "prompts":  [
+                                                   {
+                                                       "name":  "parity_short",
+                                                       "prompt_n":  69,
+                                                       "prompt_ms":  3753.7,
+                                                       "pp_tps":  18.38,
+                                                       "predicted_n":  20,
+                                                       "predicted_ms":  1784.8,
+                                                       "tg_tps":  10.65,
+                                                       "wall_s":  5.54,
+                                                       "vram_mib":  17829,
+                                                       "reply":  "1) Paris\n2) 391\n3) lambda x: x**2"
+                                                   },
+                                                   {
+                                                       "name":  "med_5k",
+                                                       "prompt_n":  4961,
+                                                       "prompt_ms":  6264.5,
+                                                       "pp_tps":  791.92,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  3769.4,
+                                                       "tg_tps":  33.69,
+                                                       "wall_s":  10.06,
+                                                       "vram_mib":  17871,
+                                                       "reply":  "Based on the provided text, here is the analysis:\n\n**1. Identification of Bottlenecks:**\n\n*   **Expert Residency:** Section 1 (and subsequent sections like 6, 11, etc.) describes \"sparse mixture-of-experts routing\" which keeps frequently activated expert slabs in fast GPU memory while streaming cold experts from NVMe storage. This technique addresses the bottleneck of **memory bandwidth** (or memory capacity/latency) associated with loading large model weights from slower storage (NVMe) to faster memory (GPU). By keeping hot experts resident, it mitigates the cost of data movement.\n"
+                                                   }
+                                               ]
+                               },
+                      "opt":  {
+                                  "arm":  "OPT",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  13.6,
+                                  "mtp_loaded":  true,
+                                  "mmproj_loaded":  true,
+                                  "idle_gpu":  {
+                                                   "pwr_w":  114.21,
+                                                   "temp_c":  53,
+                                                   "mclk_mhz":  9618,
+                                                   "vram_mib":  1057,
+                                                   "clk_mhz":  1830
+                                               },
+                                  "load_gpu":  {
+                                                   "pwr_w":  34.44,
+                                                   "temp_c":  48,
+                                                   "mclk_mhz":  810,
+                                                   "vram_mib":  17593,
+                                                   "clk_mhz":  210
+                                               },
+                                  "peak_vram_mib":  17745,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "parity_short",
+                                                      "prompt_n":  69,
+                                                      "prompt_ms":  2907.1,
+                                                      "pp_tps":  23.73,
+                                                      "predicted_n":  20,
+                                                      "predicted_ms":  1521.7,
+                                                      "tg_tps":  12.49,
+                                                      "wall_s":  4.43,
+                                                      "vram_mib":  17675,
+                                                      "reply":  "1) Paris\n2) 391\n3) lambda x: x**2"
+                                                  },
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  4961,
+                                                      "prompt_ms":  5375.9,
+                                                      "pp_tps":  922.82,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  3139.1,
+                                                      "tg_tps":  40.46,
+                                                      "wall_s":  8.52,
+                                                      "vram_mib":  17745,
+                                                      "reply":  "Based on the provided text, here is the analysis:\n\n**1. Primary Bottlenecks Addressed:**\n\n*   **Expert Residency (Sparse Mixture-of-Experts):** Addressed in Sections 1, 6, 11, etc. The text states this technique keeps frequently activated experts in fast GPU memory while streaming cold experts from NVMe. This addresses the bottleneck of **memory bandwidth/latency** (specifically, the cost of accessing large model weights that do not fit in fast memory, requiring slow NVMe streaming).\n*   **Fused Activation Quantization (Quantized Matrix-Vector Products):**"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "qwen36_20GB",
+                      "model_id":  "qwen36",
+                      "model_name":  "Qwen3.6-35B-A3B UD-IQ3_XXS",
+                      "engine":  "strata-poly",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "mmproj":  "",
+                      "draft":  "",
+                      "order":  "OPT-\u003eBASE",
+                      "base":  {
+                                   "arm":  "BASE",
+                                   "ok":  true,
+                                   "error":  null,
+                                   "load_s":  6.55,
+                                   "mtp_loaded":  false,
+                                   "mmproj_loaded":  false,
+                                   "idle_gpu":  {
+                                                    "pwr_w":  114.03,
+                                                    "temp_c":  53,
+                                                    "mclk_mhz":  9618,
+                                                    "vram_mib":  1034,
+                                                    "clk_mhz":  1845
+                                                },
+                                   "load_gpu":  {
+                                                    "pwr_w":  98.94,
+                                                    "temp_c":  52,
+                                                    "mclk_mhz":  9368,
+                                                    "vram_mib":  15760,
+                                                    "clk_mhz":  1710
+                                                },
+                                   "peak_vram_mib":  15830,
+                                   "prompts":  [
+                                                   {
+                                                       "name":  "parity_short",
+                                                       "prompt_n":  68,
+                                                       "prompt_ms":  184.1,
+                                                       "pp_tps":  369.36,
+                                                       "predicted_n":  22,
+                                                       "predicted_ms":  103.7,
+                                                       "tg_tps":  202.45,
+                                                       "wall_s":  0.29,
+                                                       "vram_mib":  15830,
+                                                       "reply":  "1. Paris\n2. 391\n3. `lambda x: x**2`"
+                                                   },
+                                                   {
+                                                       "name":  "med_5k",
+                                                       "prompt_n":  4896,
+                                                       "prompt_ms":  1147.9,
+                                                       "pp_tps":  4265.26,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  591.3,
+                                                       "tg_tps":  214.77,
+                                                       "wall_s":  1.74,
+                                                       "vram_mib":  15826,
+                                                       "reply":  "Based on the provided text, here is the analysis and computation:\n\n**1. Identification of Bottlenecks:**\n\n*   **Expert Residency (Sparse Mixture-of-Experts):**\n    *   Referencing **Section 1** (and Sections 6, 11, 16, 21, 26, 31, 36, 41, 46, 51, 56, 61), the text states: \"sparse mixture-of-experts routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from **NV"
+                                                   }
+                                               ]
+                               },
+                      "opt":  {
+                                  "arm":  "OPT",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  19.13,
+                                  "mtp_loaded":  false,
+                                  "mmproj_loaded":  false,
+                                  "idle_gpu":  {
+                                                   "pwr_w":  111.42,
+                                                   "temp_c":  53,
+                                                   "mclk_mhz":  5001,
+                                                   "vram_mib":  1113,
+                                                   "clk_mhz":  420
+                                               },
+                                  "load_gpu":  {
+                                                   "pwr_w":  35.47,
+                                                   "temp_c":  48,
+                                                   "mclk_mhz":  810,
+                                                   "vram_mib":  15696,
+                                                   "clk_mhz":  360
+                                               },
+                                  "peak_vram_mib":  15808,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "parity_short",
+                                                      "prompt_n":  68,
+                                                      "prompt_ms":  503,
+                                                      "pp_tps":  135.2,
+                                                      "predicted_n":  22,
+                                                      "predicted_ms":  105.2,
+                                                      "tg_tps":  199.69,
+                                                      "wall_s":  0.61,
+                                                      "vram_mib":  15766,
+                                                      "reply":  "1. Paris\n2. 391\n3. `lambda x: x**2`"
+                                                  },
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  4896,
+                                                      "prompt_ms":  1143,
+                                                      "pp_tps":  4283.46,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  612,
+                                                      "tg_tps":  207.51,
+                                                      "wall_s":  1.76,
+                                                      "vram_mib":  15808,
+                                                      "reply":  "Based on the provided text, here is the analysis and computation:\n\n**1. Identification of Bottlenecks:**\n\n*   **Expert Residency (Sparse Mixture-of-Experts):**\n    *   Referencing **Section 1** (and Sections 6, 11, 16, 21, 26, 31, 36, 41, 46, 51, 56, 61), the text states that sparse MoE routing keeps frequently activated experts in fast GPU memory while streaming cold experts from **NVMe storage**.\n    *"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "gemma4_20GB",
+                      "model_id":  "gemma4",
+                      "model_name":  "Gemma-4-26B-A4B UD-Q4_K_XL",
+                      "engine":  "strata-poly",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "int8",
+                      "ctx":  32768,
+                      "mmproj":  "Gemma26b-mmproj-BF16.gguf",
+                      "draft":  "mtp-gemma-4-26B-A4B-it.gguf",
+                      "order":  "BASE-\u003eOPT",
+                      "base":  {
+                                   "arm":  "BASE",
+                                   "ok":  true,
+                                   "error":  null,
+                                   "load_s":  16.1,
+                                   "mtp_loaded":  false,
+                                   "mmproj_loaded":  true,
+                                   "idle_gpu":  {
+                                                    "pwr_w":  97.3,
+                                                    "temp_c":  52,
+                                                    "mclk_mhz":  5001,
+                                                    "vram_mib":  1034,
+                                                    "clk_mhz":  450
+                                                },
+                                   "load_gpu":  {
+                                                    "pwr_w":  32.06,
+                                                    "temp_c":  48,
+                                                    "mclk_mhz":  405,
+                                                    "vram_mib":  18020,
+                                                    "clk_mhz":  345
+                                                },
+                                   "peak_vram_mib":  18068,
+                                   "prompts":  [
+                                                   {
+                                                       "name":  "parity_short",
+                                                       "prompt_n":  67,
+                                                       "prompt_ms":  506,
+                                                       "pp_tps":  132.4,
+                                                       "predicted_n":  22,
+                                                       "predicted_ms":  161.4,
+                                                       "tg_tps":  130.12,
+                                                       "wall_s":  0.67,
+                                                       "vram_mib":  18058,
+                                                       "reply":  "1) Paris\n2) 391\n3) `lambda x: x**2`"
+                                                   },
+                                                   {
+                                                       "name":  "med_5k",
+                                                       "prompt_n":  5162,
+                                                       "prompt_ms":  1397.2,
+                                                       "pp_tps":  3694.47,
+                                                       "predicted_n":  122,
+                                                       "predicted_ms":  877.8,
+                                                       "tg_tps":  137.84,
+                                                       "wall_s":  2.29,
+                                                       "vram_mib":  18068,
+                                                       "reply":  "Based on the text provided:\n\n1.  **Expert residency** (described in the sparse mixture-of-experts routing sections) addresses the bottleneck of **streaming cold experts from NVMe storage** (by keeping frequently activated expert slabs resident in fast GPU memory).\n2.  **Fused activation quantization** (described in the quantized matrix-vector products sections) addresses the bottleneck of **FP16 dequantization overhead** (by packing 8-bit activations to saturate memory bandwidth with integer dot-product instructions).\n\n**Calculation:**\n19 * 24 = 456"
+                                                   }
+                                               ]
+                               },
+                      "opt":  {
+                                  "arm":  "OPT",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  8.04,
+                                  "mtp_loaded":  false,
+                                  "mmproj_loaded":  true,
+                                  "idle_gpu":  {
+                                                   "pwr_w":  117.03,
+                                                   "temp_c":  53,
+                                                   "mclk_mhz":  5001,
+                                                   "vram_mib":  1034,
+                                                   "clk_mhz":  465
+                                               },
+                                  "load_gpu":  {
+                                                   "pwr_w":  67.89,
+                                                   "temp_c":  50,
+                                                   "mclk_mhz":  5001,
+                                                   "vram_mib":  17964,
+                                                   "clk_mhz":  450
+                                               },
+                                  "peak_vram_mib":  18028,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "parity_short",
+                                                      "prompt_n":  67,
+                                                      "prompt_ms":  409.6,
+                                                      "pp_tps":  163.57,
+                                                      "predicted_n":  22,
+                                                      "predicted_ms":  129.7,
+                                                      "tg_tps":  161.94,
+                                                      "wall_s":  0.54,
+                                                      "vram_mib":  18028,
+                                                      "reply":  "1) Paris\n2) 391\n3) `lambda x: x**2`"
+                                                  },
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  5162,
+                                                      "prompt_ms":  1361.2,
+                                                      "pp_tps":  3792.16,
+                                                      "predicted_n":  116,
+                                                      "predicted_ms":  829.6,
+                                                      "tg_tps":  138.63,
+                                                      "wall_s":  2.2,
+                                                      "vram_mib":  18008,
+                                                      "reply":  "Based on the text provided:\n\n1.  **Expert residency** (described in the sparse mixture-of-experts routing sections) addresses the bottleneck of **streaming cold experts from NVMe storage** (by keeping frequently activated expert slabs resident in fast GPU memory).\n2.  **Fused activation quantization** (described in the quantized matrix-vector products sections) addresses the bottleneck of **FP16 dequantization overhead** (by using integer dot-product instructions to saturate memory bandwidth).\n\n**Calculation:**\n19 * 24 = 456"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "ink2_gsq_20GB",
+                      "model_id":  "ink2_gsq",
+                      "model_name":  "Inkling-2-Mini GSQ-RCO IQ3_S",
+                      "engine":  "strata-poly",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "mmproj":  "mmproj--GSQ-Inkling-2-Mini-BF16.gguf",
+                      "draft":  "dspark-GSQ-Inkling-2-Mini-Q8_0.gguf",
+                      "order":  "OPT-\u003eBASE",
+                      "base":  {
+                                   "arm":  "BASE",
+                                   "ok":  true,
+                                   "error":  null,
+                                   "load_s":  5.55,
+                                   "mtp_loaded":  false,
+                                   "mmproj_loaded":  true,
+                                   "idle_gpu":  {
+                                                    "pwr_w":  118.39,
+                                                    "temp_c":  55,
+                                                    "mclk_mhz":  9618,
+                                                    "vram_mib":  1052,
+                                                    "clk_mhz":  1845
+                                                },
+                                   "load_gpu":  {
+                                                    "pwr_w":  100.13,
+                                                    "temp_c":  53,
+                                                    "mclk_mhz":  9368,
+                                                    "vram_mib":  14222,
+                                                    "clk_mhz":  1710
+                                                },
+                                   "peak_vram_mib":  14506,
+                                   "prompts":  [
+                                                   {
+                                                       "name":  "parity_short",
+                                                       "prompt_n":  69,
+                                                       "prompt_ms":  278.4,
+                                                       "pp_tps":  247.84,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  1362.4,
+                                                       "tg_tps":  93.22,
+                                                       "wall_s":  1.64,
+                                                       "vram_mib":  14410,
+                                                       "reply":  "[thinking] The user asks: \"Session RSPEC-ink2_gsq_20GB-f4549ba7. Answer concisely in three numbered items: 1) Capital of France? 2) 17 * 23? 3) A Python lambda returning x squared.\"\n\nNeed answer concisely in three numbered items. Need compute 17*23 = 391? 17*20=340, +17*3=51 total 391. Capital of France: Paris. Python lambda returning x squared: lambda x: x**2 (or x*x). Need maybe mention"
+                                                   },
+                                                   {
+                                                       "name":  "med_5k",
+                                                       "prompt_n":  5080,
+                                                       "prompt_ms":  2331.6,
+                                                       "pp_tps":  2178.74,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  1475,
+                                                       "tg_tps":  86.1,
+                                                       "wall_s":  3.83,
+                                                       "vram_mib":  14506,
+                                                       "reply":  "[thinking] We need answer based on brief. Need parse question carefully.\n\nUser provides 63 sections, each describes one of five techniques with parity. Question: \"Based on the brief above, name the two primary bottlenecks addressed by expert residency and fused activation quantization, and compute 19 * 24.\"\n\nNeed identify two primary bottlenecks addressed by expert residency and fused activation quantization. Expert residency = sparse mixture-of-experts routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage. Bottlenecks addressed? Likely memory bandwidth / GPU"
+                                                   }
+                                               ]
+                               },
+                      "opt":  {
+                                  "arm":  "OPT",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  11.08,
+                                  "mtp_loaded":  false,
+                                  "mmproj_loaded":  true,
+                                  "idle_gpu":  {
+                                                   "pwr_w":  109.13,
+                                                   "temp_c":  52,
+                                                   "mclk_mhz":  5001,
+                                                   "vram_mib":  1034,
+                                                   "clk_mhz":  375
+                                               },
+                                  "load_gpu":  {
+                                                   "pwr_w":  35.51,
+                                                   "temp_c":  49,
+                                                   "mclk_mhz":  810,
+                                                   "vram_mib":  14474,
+                                                   "clk_mhz":  360
+                                               },
+                                  "peak_vram_mib":  14672,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "parity_short",
+                                                      "prompt_n":  69,
+                                                      "prompt_ms":  540.9,
+                                                      "pp_tps":  127.55,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  1185.8,
+                                                      "tg_tps":  107.1,
+                                                      "wall_s":  1.73,
+                                                      "vram_mib":  14602,
+                                                      "reply":  "[thinking] The user asks: \"Session RSPEC-ink2_gsq_20GB-f4549ba7. Answer concisely in three numbered items: 1) Capital of France? 2) 17 * 23? 3) A Python lambda returning x squared.\"\n\nNeed answer concisely in three numbered items. Need compute: Capital of France = Paris. 17*23 = 391? 17*20=340, +17*3=51 total 391. Python lambda returning x squared: lambda x: x**2. Need maybe mention session id? They included"
+                                                  },
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  5080,
+                                                      "prompt_ms":  2166.6,
+                                                      "pp_tps":  2344.64,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  1332,
+                                                      "tg_tps":  95.34,
+                                                      "wall_s":  3.52,
+                                                      "vram_mib":  14672,
+                                                      "reply":  "[thinking] We need answer based on brief. Need parse question carefully.\n\nUser provides 63 sections, each describes one of five techniques with parity. Question: \"Based on the brief above, name the two primary bottlenecks addressed by expert residency and fused activation quantization, and compute 19 * 24.\"\n\nNeed identify two primary bottlenecks addressed by expert residency and fused activation quantization. Expert residency = sparse mixture-of-experts routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage. Bottlenecks addressed? Likely memory bandwidth / GPU"
+                                                  }
+                                              ]
+                              }
+                  },
+                  {
+                      "id":  "ink2_q4xl_20GB",
+                      "model_id":  "ink2_q4xl",
+                      "model_name":  "Inkling-2-Mini UD-Q4_K_XL",
+                      "engine":  "strata-poly",
+                      "tier":  "20GB",
+                      "reserve_mib":  0,
+                      "kv":  "q8_0",
+                      "ctx":  32768,
+                      "mmproj":  "mmproj-ink2-mini-BF16.gguf",
+                      "draft":  "dspark-Inkling-2-Mini-Q8_0.gguf",
+                      "order":  "BASE-\u003eOPT",
+                      "base":  {
+                                   "arm":  "BASE",
+                                   "ok":  true,
+                                   "error":  null,
+                                   "load_s":  15.1,
+                                   "mtp_loaded":  false,
+                                   "mmproj_loaded":  true,
+                                   "idle_gpu":  {
+                                                    "pwr_w":  104.37,
+                                                    "temp_c":  54,
+                                                    "mclk_mhz":  5001,
+                                                    "vram_mib":  1052,
+                                                    "clk_mhz":  420
+                                                },
+                                   "load_gpu":  {
+                                                    "pwr_w":  34.59,
+                                                    "temp_c":  50,
+                                                    "mclk_mhz":  405,
+                                                    "vram_mib":  17982,
+                                                    "clk_mhz":  255
+                                                },
+                                   "peak_vram_mib":  18456,
+                                   "prompts":  [
+                                                   {
+                                                       "name":  "parity_short",
+                                                       "prompt_n":  70,
+                                                       "prompt_ms":  1022.3,
+                                                       "pp_tps":  68.47,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  1767.2,
+                                                       "tg_tps":  71.87,
+                                                       "wall_s":  2.79,
+                                                       "vram_mib":  18390,
+                                                       "reply":  "[thinking] The user asks: \"Session RSPEC-ink2_q4xl_20GB-b7213dc7. Answer concisely in three numbered items: 1) Capital of France? 2) 17 * 23? 3) A Python lambda returning x squared.\"\n\nNeed answer concisely three numbered items. Need compute 17*23 = 391? 17*20=340, +17*3=51 total 391. Python lambda returning x squared: lambda x: x**2. Capital of France: Paris.\n\nNeed consider session ID? It\u0027s"
+                                                   },
+                                                   {
+                                                       "name":  "med_5k",
+                                                       "prompt_n":  5145,
+                                                       "prompt_ms":  3247.6,
+                                                       "pp_tps":  1584.26,
+                                                       "predicted_n":  128,
+                                                       "predicted_ms":  2058.3,
+                                                       "tg_tps":  61.7,
+                                                       "wall_s":  5.32,
+                                                       "vram_mib":  18456,
+                                                       "reply":  "[thinking] We need answer based on brief. Need parse question carefully.\n\nUser provides many sections. Need identify \"expert residency\" and \"fused activation quantization\". In brief, sparse mixture-of-experts routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage. This addresses? likely two primary bottlenecks: memory capacity/bandwidth? Let\u0027s parse.\n\n\"expert residency\" = sparse MoE routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage. Bottlenecks addressed: (1) GPU memory capacity (expert"
+                                                   }
+                                               ]
+                               },
+                      "opt":  {
+                                  "arm":  "OPT",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  7.06,
+                                  "mtp_loaded":  false,
+                                  "mmproj_loaded":  true,
+                                  "idle_gpu":  {
+                                                   "pwr_w":  116.89,
+                                                   "temp_c":  56,
+                                                   "mclk_mhz":  9618,
+                                                   "vram_mib":  1051,
+                                                   "clk_mhz":  1830
+                                               },
+                                  "load_gpu":  {
+                                                   "pwr_w":  100.92,
+                                                   "temp_c":  55,
+                                                   "mclk_mhz":  9368,
+                                                   "vram_mib":  18038,
+                                                   "clk_mhz":  1710
+                                               },
+                                  "peak_vram_mib":  18242,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "parity_short",
+                                                      "prompt_n":  70,
+                                                      "prompt_ms":  478.1,
+                                                      "pp_tps":  146.42,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  1589.8,
+                                                      "tg_tps":  79.89,
+                                                      "wall_s":  2.07,
+                                                      "vram_mib":  18242,
+                                                      "reply":  "[thinking] The user asks: \"Session RSPEC-ink2_q4xl_20GB-b7213dc7. Answer concisely in three numbered items: 1) Capital of France? 2) 17 * 23? 3) A Python lambda returning x squared.\"\n\nNeed answer concisely three numbered items. Need compute 17*23 = 391? 17*20=340, +17*3=51 total 391. Python lambda returning x squared: lambda x: x**2. Capital of France: Paris.\n\nNeed be careful about session string? It"
+                                                  },
+                                                  {
+                                                      "name":  "med_5k",
+                                                      "prompt_n":  5145,
+                                                      "prompt_ms":  3434,
+                                                      "pp_tps":  1498.24,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  1700.1,
+                                                      "tg_tps":  74.7,
+                                                      "wall_s":  5.17,
+                                                      "vram_mib":  18144,
+                                                      "reply":  "[thinking] We need answer based on brief. Need parse question carefully.\n\nUser provides many sections, all about subsystem nodes with five techniques:\n- sparse mixture-of-experts routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage\n- quantized matrix-vector products pack 8-bit activations into aligned blocks so integer dot-product instructions saturate memory bandwidth without FP16 dequantization overhead\n- paged KV caches...\n- speculative decoding...\n- CUDA graph capture...\n\nQuestion: \"Based on the brief above, name the two primary bottleneck"
+                                                  }
+                                              ]
+                              }
+                  }
+              ]
+}

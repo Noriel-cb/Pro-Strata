@@ -85,6 +85,7 @@ struct RouteFacts {
                                  // (generate.cpp, set_unbuffered: FILE_FLAG_NO_BUFFERING)
     bool prompt_direct_set = false; // STRATA_PROMPT_DIRECT is already in this environment (even empty): the
     std::string prompt_direct_env;  // operator's, kept; its value
+    bool batch_gdn_groups_set = false; // STRATA_BATCH_GDN_GROUPS already set by operator (do not combine with SELF_COMMIT)
 };
 
 // The prompt chunk size from which `strata` reads every expert it does not hold, given to it as
@@ -145,6 +146,10 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
     std::string reserve;
     std::string budget_given;   // --resident-budget-gib's value as given, "" when none was
     double budget_gib = 0.0;
+    std::string batch_slots;    // --batch / --slots value when > 0
+    long batch_slots_n = 0;     // parsed --batch / --slots count
+    std::string batch_groups;   // --batch-groups value when given
+    bool batch_mtp = false;
     bool kv_given = false, no_drafts = false, no_draft_layer = false;
     std::string draft_model;
     const std::vector<std::string> & a = engine_args;
@@ -234,6 +239,33 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
             }
             budget_given = val;
             budget_gib = g;
+        } else if ((o == "--batch" || o == "--slots") && v) {
+            // Concurrent continuous-batching slots (docs/BATCHING.md): same option in both engines.
+            // strata accepts 0..32 (clamping to 8 per pipeline group or what fits in VRAM).
+            char * end = nullptr;
+            const long n = std::strtol(val.c_str(), &end, 10);
+            if (val.empty() || val.find_first_not_of("0123456789") != std::string::npos || end == val.c_str() ||
+                *end != '\0' || n < 0 || n > 32) {
+                r.error = o + " " + val + ": a whole number of batch slots from 0 (off) to 32";
+                return r;
+            }
+            batch_slots = n > 0 ? std::to_string(n) : std::string();
+            batch_slots_n = n;
+        } else if (o == "--batch-mtp" && !v) {
+            batch_mtp = true;
+        } else if (o == "--batch-groups" && v) {
+            if (val == "auto") {
+                batch_groups = val;
+            } else {
+                char * end = nullptr;
+                const long g = std::strtol(val.c_str(), &end, 10);
+                if (val.empty() || val.find_first_not_of("0123456789") != std::string::npos || end == val.c_str() ||
+                    *end != '\0' || g < 1 || g > 16) {
+                    r.error = "--batch-groups " + val + ": 'auto' or a whole number from 1 to 16";
+                    return r;
+                }
+                batch_groups = std::to_string(g);
+            }
         } else if (o == "--expert-profile" && v) {
             r.notes.push_back("--expert-profile " + val + ": strata-poly's, not passed (strata reads a binary profile "
                               "of this model's shape: " + f.profile + ")");
@@ -256,6 +288,47 @@ inline Route route_engine(const RouteFacts & f, const std::vector<std::string> &
                            "--prefill", "auto", "--expert-profile", f.profile, "--expert-cache", f.expert_cache});
     if (!reserve.empty()) {
         out.insert(out.end(), {"--vram-reserve-mib", reserve});
+    }
+    if (!batch_slots.empty()) {
+        out.insert(out.end(), {"--batch", batch_slots});
+        if (batch_mtp) {
+            out.push_back("--batch-mtp");
+        }
+        if (!batch_groups.empty()) {
+            out.insert(out.end(), {"--batch-groups", batch_groups});
+        }
+        // Verified zero-loss, exact-arithmetic batch optimizations for `strata` (--batch N, N >= 2):
+        //   - STRATA_SLOT_COPY_DIRECT=1 + STRATA_SLOT_COPY_BATCHSYNC=1: direct device-to-device slot copies on
+        //     admission/demotion (single sync per device) instead of host-RAM round-trip (~60-88 ms -> ~0.6-2.6 ms).
+        //   - STRATA_SLOT_CKPT_MOVE=1 + STRATA_CKPT_POOL=1: move turn checkpoints into slots and reuse dropped
+        //     checkpoint storage without ~112 MB host reallocation/zero-fill.
+        //   - STRATA_BATCH_ATTN_ROWS=1: fuse QSA block scores, top-k, and decode attention across batch rows into
+        //     one launch per step (exact same arithmetic; auto-falls back on kv_mode==1 / gfx103x / gfx906).
+        //   - STRATA_BATCH_SELF_COMMIT=1: skip the separate commit graph on 1-row-per-slot windows (~1.1-2.1 ms ->
+        //     0.02 ms/window; automatic no-op when --batch-mtp runs multi-row groups; omitted if operator exported
+        //     STRATA_BATCH_GDN_GROUPS to avoid verify.cpp's commit=false interaction).
+        // All entries use non-overwriting env precedence (setenv(..., 0)), so any operator-set override wins.
+        if (batch_slots_n >= 2) {
+            r.env.emplace_back("STRATA_SLOT_COPY_DIRECT", "1");
+            r.env.emplace_back("STRATA_SLOT_COPY_BATCHSYNC", "1");
+            r.env.emplace_back("STRATA_SLOT_CKPT_MOVE", "1");
+            r.env.emplace_back("STRATA_CKPT_POOL", "1");
+            r.env.emplace_back("STRATA_BATCH_ATTN_ROWS", "1");
+            if (!f.batch_gdn_groups_set) {
+                r.env.emplace_back("STRATA_BATCH_SELF_COMMIT", "1");
+            }
+            r.notes.push_back("--batch " + batch_slots + ": enabled exact zero-loss batch optimizations "
+                              "(direct device slot copies, checkpoint pooling/move, fused QSA batch rows" +
+                              (f.batch_gdn_groups_set ? std::string() : ", one-row self-commit") +
+                              "; set any STRATA_* env var to override)");
+        }
+    } else {
+        if (batch_mtp) {
+            r.notes.push_back("--batch-mtp: ignored without --batch N (N >= 2)");
+        }
+        if (!batch_groups.empty()) {
+            r.notes.push_back("--batch-groups " + batch_groups + ": ignored without --batch N (N >= 2)");
+        }
     }
     if (f.mmap_experts) {
         out.push_back("--mmap-experts");
@@ -433,7 +506,7 @@ inline std::vector<std::string> strata_plan(RouteFacts f, const std::vector<std:
         kv += std::string(" ") + k.kv;
     }
     std::vector<std::string> out = {"plan: model " + f.arch + " strata", kv, std::string("plan: kv8 ") + kStrataKv8,
-                                    "plan: cache-bias yes"};
+                                    "plan: cache-bias yes", "plan: batch 8", "plan: batch-mtp yes"};
     std::string why = r.error;
     for (char & c : why) {
         if (c == '\n' || c == '\r') {

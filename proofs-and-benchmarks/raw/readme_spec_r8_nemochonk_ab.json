@@ -1,0 +1,218 @@
+{
+    "timestamp":  "2026-12-22T05:28:57.7663013+08:00",
+    "mode":  "ab",
+    "model":  "<MODELS>\\NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+    "kv":  "q8_0",
+    "max_ctx":  16384,
+    "max_tokens":  128,
+    "repeats":  1,
+    "base_sha":  "47CE8437290E967ED5860EBDC11D39578BFDD72F5B0A1F7859A8519485628D96",
+    "opt_sha":  "9EEE8D87C705D6F04381D8F6F93496F406ED79F7F0D7B090E12CA8E559A68A5C",
+    "summary":  [
+                    {
+                        "prompt":  "short_256",
+                        "base_pp_tps":  74.03,
+                        "opt_pp_tps":  71.51,
+                        "delta_pp_pct":  -3.4,
+                        "base_tg_tps":  17.67,
+                        "opt_tg_tps":  17.7,
+                        "delta_tg_pct":  0.2,
+                        "exact_replies":  0,
+                        "total_repeats":  1
+                    },
+                    {
+                        "prompt":  "med_2k",
+                        "base_pp_tps":  445.23,
+                        "opt_pp_tps":  448.33,
+                        "delta_pp_pct":  0.7,
+                        "base_tg_tps":  35.09,
+                        "opt_tg_tps":  38.95,
+                        "delta_tg_pct":  11,
+                        "exact_replies":  1,
+                        "total_repeats":  1
+                    },
+                    {
+                        "prompt":  "long_5k",
+                        "base_pp_tps":  893,
+                        "opt_pp_tps":  924.48,
+                        "delta_pp_pct":  3.5,
+                        "base_tg_tps":  42.48,
+                        "opt_tg_tps":  46.64,
+                        "delta_tg_pct":  9.8,
+                        "exact_replies":  0,
+                        "total_repeats":  1
+                    }
+                ],
+    "runs":  [
+                 {
+                     "repeat":  1,
+                     "order":  "BASE-\u003eOPT",
+                     "base":  {
+                                  "arm":  "BASE",
+                                  "exe":  "<PRE_R8_BIN>\\strata-poly.exe",
+                                  "sha256":  "47CE8437290E967ED5860EBDC11D39578BFDD72F5B0A1F7859A8519485628D96",
+                                  "ok":  true,
+                                  "error":  null,
+                                  "load_s":  20.78,
+                                  "loaded_info":  {
+                                                      "vram_experts":  2185,
+                                                      "total_experts":  14848,
+                                                      "vram_exp_gib":  6.8,
+                                                      "cpu_threads":  11
+                                                  },
+                                  "idle_gpu":  {
+                                                   "vram_mib":  953,
+                                                   "clk_mhz":  210,
+                                                   "mclk_mhz":  405,
+                                                   "pwr_w":  23.55,
+                                                   "temp_c":  47
+                                               },
+                                  "load_gpu":  {
+                                                   "vram_mib":  18019,
+                                                   "clk_mhz":  1710,
+                                                   "mclk_mhz":  9368,
+                                                   "pwr_w":  98.24,
+                                                   "temp_c":  50
+                                               },
+                                  "peak_vram_mib":  18062,
+                                  "prompts":  [
+                                                  {
+                                                      "name":  "short_256",
+                                                      "prompt_n":  278,
+                                                      "prompt_ms":  3755.4,
+                                                      "pp_tps":  74.03,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  7188.5,
+                                                      "tg_tps":  17.67,
+                                                      "wall_s":  10.96,
+                                                      "vram_mib":  18054,
+                                                      "reply":  "[thinking] I need respond based on brief. Should carefully parse. User asks: \"Based on the brief above, name the two primary bottlenecks addressed by expert residency and fused activation quantization, and compute 19 * 24.\"\n\nI need identify bottlenecks addressed by expert residency and fused activation quantization. Section 1 sparse MoE routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage. This addresses memory bandwidth / storage latency? Expert residency addresses memory bandwidth bottleneck due to expert weights not fitting GPU memory and slow NVMe streaming. Section 2 quantized matrix",
+                                                      "drafts":  {
+                                                                     "accepted":  59,
+                                                                     "total":  71,
+                                                                     "rate_pct":  83.1
+                                                                 }
+                                                  },
+                                                  {
+                                                      "name":  "med_2k",
+                                                      "prompt_n":  2550,
+                                                      "prompt_ms":  5727.3,
+                                                      "pp_tps":  445.23,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  3618.8,
+                                                      "tg_tps":  35.09,
+                                                      "wall_s":  9.36,
+                                                      "vram_mib":  18062,
+                                                      "reply":  "[thinking] I need respond based on brief. Should identify two primary bottlenecks addressed by expert residency and fused activation quantization. Expert residency: sparse MoE keeps frequent experts GPU memory streaming cold from NVMe -\u003e memory bandwidth / storage I/O latency? Fused activation quantization: quantized matvec pack 8-bit activations aligned blocks integer dot product saturate memory bandwidth without FP16 dequantization overhead -\u003e memory bandwidth and dequantization compute overhead. Should name two primary bottlenecks likely \"memory bandwidth and compute latency\" or \"memory bandwidth and dequantization overhead\". Should parse question carefully. It asks \"Based on",
+                                                      "drafts":  {
+                                                                     "accepted":  38,
+                                                                     "total":  68,
+                                                                     "rate_pct":  55.9
+                                                                 }
+                                                  },
+                                                  {
+                                                      "name":  "long_5k",
+                                                      "prompt_n":  5658,
+                                                      "prompt_ms":  6336,
+                                                      "pp_tps":  893,
+                                                      "predicted_n":  128,
+                                                      "predicted_ms":  2989.9,
+                                                      "tg_tps":  42.48,
+                                                      "wall_s":  9.35,
+                                                      "vram_mib":  18026,
+                                                      "reply":  "[thinking] I need respond based on brief. Should identify two primary bottlenecks addressed by expert residency and fused activation quantization. Expert residency: sparse MoE keeps frequent experts GPU memory streaming cold from NVMe -\u003e memory bandwidth / storage I/O latency? Quantized matvec: 8-bit activations aligned blocks integer dot product saturate memory bandwidth without FP16 dequantization overhead -\u003e memory bandwidth and dequantization compute overhead. Should name two primary bottlenecks likely \"memory bandwidth and dequantization overhead\" or \"memory bandwidth and host kernel-launch latency\"? I\u0027ll parse question carefully. \"Based on the brief above,",
+                                                      "drafts":  {
+                                                                     "accepted":  48,
+                                                                     "total":  68,
+                                                                     "rate_pct":  70.6
+                                                                 }
+                                                  }
+                                              ],
+                                  "err_log":  "<TEMP>\\strata_nemochonk_bench_logs\\BASE_1b1b10.err"
+                              },
+                     "opt":  {
+                                 "arm":  "OPT",
+                                 "exe":  "<OPT_BIN>\\strata-poly.exe",
+                                 "sha256":  "9EEE8D87C705D6F04381D8F6F93496F406ED79F7F0D7B090E12CA8E559A68A5C",
+                                 "ok":  true,
+                                 "error":  null,
+                                 "load_s":  21.19,
+                                 "loaded_info":  {
+                                                     "vram_experts":  2185,
+                                                     "total_experts":  14848,
+                                                     "vram_exp_gib":  6.8,
+                                                     "cpu_threads":  11
+                                                 },
+                                 "idle_gpu":  {
+                                                  "vram_mib":  1034,
+                                                  "clk_mhz":  1830,
+                                                  "mclk_mhz":  9618,
+                                                  "pwr_w":  116.61,
+                                                  "temp_c":  55
+                                              },
+                                 "load_gpu":  {
+                                                  "vram_mib":  18020,
+                                                  "clk_mhz":  210,
+                                                  "mclk_mhz":  405,
+                                                  "pwr_w":  31.93,
+                                                  "temp_c":  48
+                                              },
+                                 "peak_vram_mib":  18058,
+                                 "prompts":  [
+                                                 {
+                                                     "name":  "short_256",
+                                                     "prompt_n":  278,
+                                                     "prompt_ms":  3887.7,
+                                                     "pp_tps":  71.51,
+                                                     "predicted_n":  128,
+                                                     "predicted_ms":  7176.5,
+                                                     "tg_tps":  17.7,
+                                                     "wall_s":  11.07,
+                                                     "vram_mib":  18050,
+                                                     "reply":  "[thinking] I need respond based on brief. Should carefully parse. User asks: \"Based on the brief above, name the two primary bottlenecks addressed by expert residency and fused activation quantization, and compute 19 * 24.\"\n\nI need identify two primary bottlenecks addressed by expert residency and fused activation quantization. Section 1 sparse MoE routing keeps frequently activated expert slabs resident in fast GPU memory while streaming cold experts from NVMe storage. This addresses memory bandwidth / storage latency? Expert residency addresses memory bandwidth bottleneck due to expert weights not fitting GPU memory, and NVMe streaming latency? Section 2",
+                                                     "drafts":  {
+                                                                    "accepted":  62,
+                                                                    "total":  76,
+                                                                    "rate_pct":  81.6
+                                                                }
+                                                 },
+                                                 {
+                                                     "name":  "med_2k",
+                                                     "prompt_n":  2550,
+                                                     "prompt_ms":  5687.8,
+                                                     "pp_tps":  448.33,
+                                                     "predicted_n":  128,
+                                                     "predicted_ms":  3260.7,
+                                                     "tg_tps":  38.95,
+                                                     "wall_s":  8.96,
+                                                     "vram_mib":  18058,
+                                                     "reply":  "[thinking] I need respond based on brief. Should identify two primary bottlenecks addressed by expert residency and fused activation quantization. Expert residency: sparse MoE keeps frequent experts GPU memory streaming cold from NVMe -\u003e memory bandwidth / storage I/O latency? Fused activation quantization: quantized matvec pack 8-bit activations aligned blocks integer dot product saturate memory bandwidth without FP16 dequantization overhead -\u003e memory bandwidth and dequantization compute overhead. Should name two primary bottlenecks likely \"memory bandwidth and compute latency\" or \"memory bandwidth and dequantization overhead\". Should parse question carefully. It asks \"Based on",
+                                                     "drafts":  {
+                                                                    "accepted":  66,
+                                                                    "total":  89,
+                                                                    "rate_pct":  74.2
+                                                                }
+                                                 },
+                                                 {
+                                                     "name":  "long_5k",
+                                                     "prompt_n":  5658,
+                                                     "prompt_ms":  6120.2,
+                                                     "pp_tps":  924.48,
+                                                     "predicted_n":  128,
+                                                     "predicted_ms":  2723.2,
+                                                     "tg_tps":  46.64,
+                                                     "wall_s":  8.87,
+                                                     "vram_mib":  18008,
+                                                     "reply":  "[thinking] I need respond based on brief. Should identify two primary bottlenecks addressed by expert residency and fused activation quantization. Expert residency: sparse MoE keeps frequent experts GPU memory streaming cold from NVMe -\u003e bottleneck memory bandwidth / storage I/O latency? Fused activation quantization: quantized matvec pack 8-bit activations aligned blocks integer dot product saturate memory bandwidth without FP16 dequantization overhead -\u003e memory bandwidth and dequantization overhead. Should parse question likely expects \"memory bandwidth and computational overhead (dequantization)\"? I\u0027ll carefully analyze wording.\n\n\"Based on the brief above, name the two",
+                                                     "drafts":  {
+                                                                    "accepted":  64,
+                                                                    "total":  89,
+                                                                    "rate_pct":  71.9
+                                                                }
+                                                 }
+                                             ],
+                                 "err_log":  "<TEMP>\\strata_nemochonk_bench_logs\\OPT_bd0513.err"
+                             }
+                 }
+             ]
+}

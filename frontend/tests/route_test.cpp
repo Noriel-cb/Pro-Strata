@@ -654,7 +654,8 @@ int main(int argc, char ** argv) {
         std::vector<std::string> line = prompit_line;
         line.insert(line.end(), {"--kv", "fp16", "--cache-bias", "1.5"});
         const std::vector<std::string> want = {"plan: model qwen4exp strata", "plan: kv fp16 int8 q4_0 k8v4",
-                                               "plan: kv8 int8", "plan: cache-bias yes"};
+                                               "plan: kv8 int8", "plan: cache-bias yes",
+                                               "plan: batch 8", "plan: batch-mtp yes"};
         CHECK(strata_plan(f, line) == want);
         CHECK(strata_plan(f, prompit_line) == want);   // no --kv: the default is a start's, not the plan's
         // what it lists is what a start passes, each under its own name, and its kv8 is strata's int8
@@ -678,22 +679,22 @@ int main(int argc, char ** argv) {
         std::vector<std::string> bad = prompit_line;
         bad.insert(bad.end(), {"--kv", "int8k"});
         std::vector<std::string> got = strata_plan(f, bad);
-        CHECK(got.size() == 5 && got[4] == "plan: refuse --kv int8k: strata keeps fp16, int8 (q8_0), q4_0 or k8v4 for this model");
+        CHECK(got.size() == 7 && got[6] == "plan: refuse --kv int8k: strata keeps fp16, int8 (q8_0), q4_0 or k8v4 for this model");
         bad = prompit_line;
         bad.insert(bad.end(), {"--cache-bias", "17"});
         got = strata_plan(f, bad);
-        CHECK(got.size() == 5 && got[4] == "plan: refuse --cache-bias 17: a number from 0 (off) to 16");
+        CHECK(got.size() == 7 && got[6] == "plan: refuse --cache-bias 17: a number from 0 (off) to 16");
         // 3h's size: a good one changes no line of the plan, a bad one is refused in route_engine's words
         bad = prompit_line;
         bad.insert(bad.end(), {"--resident-budget-gib", "4"});
         CHECK(strata_plan(f, bad) == want);
         bad.back() = "2000";
         got = strata_plan(f, bad);
-        CHECK(got.size() == 5 && got[4] == "plan: refuse --resident-budget-gib 2000: a number of GiB from 0 (no RAM budget) to 1024");
+        CHECK(got.size() == 7 && got[6] == "plan: refuse --resident-budget-gib 2000: a number of GiB from 0 (no RAM budget) to 1024");
         f.sibling_strata.clear();
         got = strata_plan(f, prompit_line);
-        CHECK(got.size() == 5 && got[4].rfind("plan: refuse " + f.model + " is a 'qwen4exp' model, which strata-poly does not run", 0) == 0);
-        CHECK(got.size() == 5 && got[4].find("internal") == std::string::npos);
+        CHECK(got.size() == 7 && got[6].rfind("plan: refuse " + f.model + " is a 'qwen4exp' model, which strata-poly does not run", 0) == 0);
+        CHECK(got.size() == 7 && got[6].find("internal") == std::string::npos);
     }
     // 12. Windows names and the file replace
     {
@@ -736,6 +737,69 @@ int main(int argc, char ** argv) {
         CHECK(r2.error.empty() && r2.routed);
         CHECK(arg_of(r2.args, "--mtp").empty());
         CHECK(arg_of(r2.args, "--spec") == "2");
+    }
+    // 14. concurrent batch options forwarded to strata (--batch / --slots, --batch-mtp, --batch-groups)
+    {
+        auto arg_of = [](const std::vector<std::string> & v, const std::string & flag) -> std::string {
+            for (size_t i = 0; i + 1 < v.size(); ++i) {
+                if (v[i] == flag) return v[i + 1];
+            }
+            return {};
+        };
+        std::vector<std::string> a = prompit_line;
+        a.insert(a.end(), {"--batch", "4", "--batch-mtp", "--batch-groups", "auto"});
+        const Route r = route_engine(q38(), a);
+        CHECK(r.error.empty() && r.routed);
+        CHECK(arg_of(r.args, "--batch") == "4");
+        CHECK(has(r.args, "--batch-mtp"));
+        CHECK(arg_of(r.args, "--batch-groups") == "auto");
+        // zero-loss strata batch env optimizations enabled for --batch >= 2
+        CHECK(env_of(r, "STRATA_SLOT_COPY_DIRECT") == "1");
+        CHECK(env_of(r, "STRATA_SLOT_COPY_BATCHSYNC") == "1");
+        CHECK(env_of(r, "STRATA_SLOT_CKPT_MOVE") == "1");
+        CHECK(env_of(r, "STRATA_CKPT_POOL") == "1");
+        CHECK(env_of(r, "STRATA_BATCH_ATTN_ROWS") == "1");
+        CHECK(env_of(r, "STRATA_BATCH_SELF_COMMIT") == "1");
+        // operator STRATA_BATCH_GDN_GROUPS omits STRATA_BATCH_SELF_COMMIT (safety guard)
+        {
+            RouteFacts gdn = q38();
+            gdn.batch_gdn_groups_set = true;
+            const Route rg = route_engine(gdn, a);
+            CHECK(rg.error.empty() && env_of(rg, "STRATA_BATCH_SELF_COMMIT") == "<unset>");
+            CHECK(env_of(rg, "STRATA_SLOT_COPY_DIRECT") == "1");
+        }
+        // --slots alias works identically
+        std::vector<std::string> s = prompit_line;
+        s.insert(s.end(), {"--slots", "2"});
+        const Route rs = route_engine(q38(), s);
+        CHECK(rs.error.empty() && arg_of(rs.args, "--batch") == "2");
+        CHECK(env_of(rs, "STRATA_SLOT_COPY_DIRECT") == "1");
+        CHECK(env_of(rs, "STRATA_BATCH_SELF_COMMIT") == "1");
+        // --batch 1 does not emit multi-slot batch env vars
+        {
+            std::vector<std::string> b1 = prompit_line;
+            b1.insert(b1.end(), {"--batch", "1"});
+            const Route r1 = route_engine(q38(), b1);
+            CHECK(r1.error.empty() && env_of(r1, "STRATA_SLOT_COPY_DIRECT") == "<unset>");
+            CHECK(env_of(r1, "STRATA_BATCH_SELF_COMMIT") == "<unset>");
+        }
+        // --batch 0 turns batch off cleanly
+        std::vector<std::string> z = prompit_line;
+        z.insert(z.end(), {"--batch", "0", "--batch-mtp"});
+        const Route rz = route_engine(q38(), z);
+        CHECK(rz.error.empty() && !has(rz.args, "--batch") && !has(rz.args, "--batch-mtp"));
+        CHECK(env_of(rz, "STRATA_SLOT_COPY_DIRECT") == "<unset>");
+        CHECK(note_has(rz, "--batch-mtp: ignored"));
+        // invalid values refused
+        std::vector<std::string> bad = prompit_line;
+        bad.insert(bad.end(), {"--batch", "99"});
+        CHECK(!route_engine(q38(), bad).error.empty());
+        bad = prompit_line;
+        bad.insert(bad.end(), {"--batch", "abc"});
+        CHECK(!route_engine(q38(), bad).error.empty());
+        bad = prompit_line;
+        bad.insert(bad.end(), {"--batch", "2", "--batch-groups", "0"});
+        CHECK(!route_engine(q38(), bad).error.empty());
     }
     std::printf("route_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

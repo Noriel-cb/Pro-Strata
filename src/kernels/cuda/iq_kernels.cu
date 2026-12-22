@@ -733,7 +733,7 @@ template<int TY> struct Split;
 // per-entry ones, which call Fmt<TY>::dot per column exactly as before #242 (the launchers test kSplit at compile
 // time, so the multi kernels are never instantiated for a type without a Split).
 template<int TY> inline constexpr bool kSplit = false;
-template<int TY> inline constexpr bool kStageIqGrid = (TY == 16 || TY == 17 || TY == 19 || TY == 22 || TY == 29);
+template<int TY> inline constexpr bool kStageIqGrid = (TY == 16 || TY == 17 || TY == 18 || TY == 19 || TY == 21 || TY == 22 || TY == 29);
 
 template<> inline constexpr bool kSplit<16> = true;
 template<> struct Split<16> {   // IQ2_XXS
@@ -1480,6 +1480,133 @@ __device__ __forceinline__ void row_dot_20_sub8(const uint8_t* row, const block_
     }
 }
 
+// 8-lane sub-warp row dot for K = nb * ipb == 36 (NVFP4 with n_in == 1152, Inkling-2-Mini down_proj):
+// 4 rows per warp (16 rows per 128-thread block), bitwise identical addition tree to 32-lane row_dot_multi.
+template<int TY, int NC, bool EXACT_N = false>
+__device__ __forceinline__ void row_dot_36_sub8(const uint8_t* row, const block_q8_1* x, const int (&off)[NC], int n,
+                                                int t, float (&s)[NC]) {
+    using F = Fmt<TY>;
+    using S = Split<TY>;
+#pragma unroll
+    for (int c = 0; c < NC; ++c) s[c] = 0.0f;
+    {
+        const int k = t, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) s[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+    if (t < 4) {
+        const int k = t + 32, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) s[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+    float tmp[NC];
+#pragma unroll
+    for (int c = 0; c < NC; ++c) tmp[c] = 0.0f;
+    {
+        const int k = t + 16, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) tmp[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+#pragma unroll
+    for (int c = 0; c < NC; ++c)
+        if (EXACT_N || c < n) s[c] = __fadd_rn(s[c], tmp[c]);
+    float s8[NC];
+#pragma unroll
+    for (int c = 0; c < NC; ++c) s8[c] = 0.0f;
+    {
+        const int k = t + 8, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) s8[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+#pragma unroll
+    for (int c = 0; c < NC; ++c) tmp[c] = 0.0f;
+    {
+        const int k = t + 24, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) tmp[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+#pragma unroll
+    for (int c = 0; c < NC; ++c) {
+        if (EXACT_N || c < n) {
+            s[c] = __fadd_rn(s[c], __fadd_rn(s8[c], tmp[c]));
+#pragma unroll
+            for (int o = 4; o > 0; o >>= 1) s[c] += __shfl_xor_sync(0xffffffffu, s[c], o);
+        }
+    }
+}
+
+// 8-lane sub-warp row dot for K = nb * ipb == 72 (NVFP4 with n_in == 2304, Inkling-2-Mini gate_up):
+// 9 exact iterations per lane with 0 idle lanes and 0 branching, bitwise identical addition tree to row_dot_multi.
+template<int TY, int NC, bool EXACT_N = false>
+__device__ __forceinline__ void row_dot_72_sub8(const uint8_t* row, const block_q8_1* x, const int (&off)[NC], int n,
+                                                int t, float (&s)[NC]) {
+    using F = Fmt<TY>;
+    using S = Split<TY>;
+#pragma unroll
+    for (int c = 0; c < NC; ++c) s[c] = 0.0f;
+#pragma unroll
+    for (int j = 0; j < 3; ++j) {
+        const int k = t + 32 * j, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) s[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+    float tmp[NC];
+#pragma unroll
+    for (int c = 0; c < NC; ++c) tmp[c] = 0.0f;
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+        const int k = t + 16 + 32 * j, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) tmp[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+#pragma unroll
+    for (int c = 0; c < NC; ++c)
+        if (EXACT_N || c < n) s[c] = __fadd_rn(s[c], tmp[c]);
+    float s8[NC];
+#pragma unroll
+    for (int c = 0; c < NC; ++c) s8[c] = 0.0f;
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+        const int k = t + 8 + 32 * j, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) s8[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+#pragma unroll
+    for (int c = 0; c < NC; ++c) tmp[c] = 0.0f;
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+        const int k = t + 24 + 32 * j, kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+        const typename S::W w = S::load(row, kbx, iqs);
+#pragma unroll
+        for (int c = 0; c < NC; ++c)
+            if (EXACT_N || c < n) tmp[c] += S::apply(w, x + off[c] + kbx * (F::qk / 32), iqs);
+    }
+#pragma unroll
+    for (int c = 0; c < NC; ++c) {
+        if (EXACT_N || c < n) {
+            s[c] = __fadd_rn(s[c], __fadd_rn(s8[c], tmp[c]));
+#pragma unroll
+            for (int o = 4; o > 0; o >>= 1) s[c] += __shfl_xor_sync(0xffffffffu, s[c], o);
+        }
+    }
+}
+
 // 16-lane sub-warp row dot for K = nb * ipb == 20 (TD == 42, Q2_0, and TD == 40, NVFP4, with n_ff == 640):
 // 2 rows per warp (16 rows per 256-thread block), bitwise identical addition tree to row_dot_multi.
 template<int TY, int NC, bool EXACT_N = false>
@@ -1631,6 +1758,16 @@ __device__ __forceinline__ const uint32_t* stage_iq_grid(uint32_t* s_buf, int ti
         for (int i = tid; i < 1024; i += nthreads) dst[i] = src[i];
         __syncthreads();
         return s_buf;
+    } else if constexpr (TY == 18) {
+        const uint32_t* src = iq3xxs_grid;
+        for (int i = tid; i < 256; i += nthreads) s_buf[i] = src[i];
+        __syncthreads();
+        return s_buf;
+    } else if constexpr (TY == 21) {
+        const uint32_t* src = iq3s_grid;
+        for (int i = tid; i < 512; i += nthreads) s_buf[i] = src[i];
+        __syncthreads();
+        return s_buf;
     } else if constexpr (TY == 19 || TY == 29) {
         uint2* dst = (uint2*) s_buf;
         const uint2* src = (const uint2*) iq1s_grid_gpu;
@@ -1644,7 +1781,7 @@ __device__ __forceinline__ const uint32_t* stage_iq_grid(uint32_t* s_buf, int ti
 
 template<int TY, bool STAGE_GRID = kStageIqGrid<TY>>
 struct IqGridWords {
-    static constexpr int value = !STAGE_GRID ? 4 : (TY == 19 || TY == 22 || TY == 29) ? 2048 : (TY == 17) ? 1024 : (TY == 16) ? 512 : 4;
+    static constexpr int value = !STAGE_GRID ? 4 : (TY == 19 || TY == 22 || TY == 29) ? 2048 : (TY == 17) ? 1024 : (TY == 16 || TY == 21) ? 512 : (TY == 18) ? 256 : 4;
 };
 
 // mmvq_kernel with the columns taken NC at a time.  After warp_sum every lane holds the same sum, so lane c stores
@@ -3676,7 +3813,18 @@ int env_int_or(const char* name, int dflt) {
     const char* v = std::getenv(name);
     return v != nullptr && v[0] != '\0' ? std::atoi(v) : dflt;
 }
-int g_expdec = env_on("STRATA_EXPDEC") ? 1 : 0;
+int g_expdec = [] {
+    const char* v = std::getenv("STRATA_EXPDEC");
+    if (v != nullptr && v[0] != '\0') return std::atoi(v) != 0 ? 1 : 0;
+#if !defined(__HIPCC__)
+    int dev = 0, maj = 0;
+    if (cudaGetDevice(&dev) == cudaSuccess &&
+        cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess && maj >= 8)
+        return 1;
+    cudaGetLastError();
+#endif
+    return 0;
+}();
 int g_expdec_r = env_int_or("STRATA_EXPDEC_R", 1);          // gate/up rows per lane: 1, 2 (bench: R=1 wins on the 2080 Ti)
 int g_expdec_dr = env_int_or("STRATA_EXPDEC_DR", 4);        // down rows per lane: 1, 2, 4 (Q2_0: R=4 wins on both cards)
 int g_expdec_minb = env_int_or("STRATA_EXPDEC_MINB", STRATA_EXPDEC_MINB);   // gate/up __launch_bounds__ min blocks: 2 (<= 128 regs) or 4 (<= 64)
@@ -4040,15 +4188,17 @@ __global__ void __launch_bounds__(128) mmvq_slots_nvfp4_sub_kernel(S slots, size
     const int tid = threadIdx.y * 32 + threadIdx.x;
     const SlotPtrs at = slot_ptrs(slots, int(blockIdx.y));
     const block_q8_1* x = (const block_q8_1*) at.x;
-    if (n_in == 640) {
-        // 8-lane sub-warp: 16 rows per 128-thread block, 0 idle lanes (vs 12/32 idle in full-warp row_dot)
+    if (n_in == 640 || n_in == 1152 || n_in == 2304) {
+        // 8-lane sub-warp: 16 rows per 128-thread block, eliminating 37.5%-87.5% idle warp lanes
         const int row = blockIdx.x * 16 + (tid >> 3);
         if (row >= n_out) return;
         const int t = tid & 7;
         const uint8_t* wr = (const uint8_t*) at.w + (size_t) row * row_bytes;
         const int off1[1] = {0};
         float s1[1];
-        row_dot_20_sub8<TY, 1, true>(wr, x, off1, 1, t, s1);
+        if (n_in == 640) row_dot_20_sub8<TY, 1, true>(wr, x, off1, 1, t, s1);
+        else if (n_in == 1152) row_dot_36_sub8<TY, 1, true>(wr, x, off1, 1, t, s1);
+        else row_dot_72_sub8<TY, 1, true>(wr, x, off1, 1, t, s1);
         if (t == 0) at.y[row] = s1[0];
     } else {
         // n_in == 2560: 16-lane sub-warp, 8 rows per 128-thread block, 0 idle lanes
@@ -4067,8 +4217,9 @@ template<typename S>
 void slots_of(int t, const S& slots, int count, int n_in, int n_out, void* stream) {
     const size_t rb = iq_row_bytes(t, n_in);
     const dim3 grid((unsigned) ((n_out + 3) / 4), (unsigned) count), block(32, 4);
-    if (t == 40 && !g_old_kernels && (n_in == 640 || n_in == 2560) && (n_out & (n_in == 640 ? 3 : 1)) == 0) {
-        const int rpb = (n_in == 640) ? 16 : 8;
+    const bool nv_sub8 = (n_in == 640 || n_in == 1152 || n_in == 2304);
+    if (t == 40 && !g_old_kernels && (nv_sub8 || n_in == 2560) && (n_out & (nv_sub8 ? 3 : 1)) == 0) {
+        const int rpb = nv_sub8 ? 16 : 8;
         const dim3 gs((unsigned) ((n_out + rpb - 1) / rpb), (unsigned) count);
         mmvq_slots_nvfp4_sub_kernel<40, S><<<gs, block, 0, (cudaStream_t) stream>>>(slots, rb, n_in, n_out);
         check("iq_mmvq_slots");
@@ -4181,8 +4332,9 @@ mmvq_ids_grouped_iq_kernel(MmvqIdsGrouped grp, size_t row_bytes, int n_in, int n
         }
     }
 }
-// NVFP4 (type 40) sub-warp grouped kernels for n_in == 640 (8-lane, 16 rows/block) and n_in == 2560 (16-lane, 8 rows/block):
-// eliminates 37.5% idle warp lanes on Inkling-2-Mini down_proj while preserving bitwise row_dot_multi order.
+// NVFP4 (type 40) sub-warp grouped kernels for n_in == 640 / 1152 / 2304 (8-lane, 16 sub-warps = 32 rows/block)
+// and n_in == 2560 (16-lane, 8 sub-warps = 16 rows/block): eliminates idle warp lanes on Inkling-2-Mini gate_up & down
+// and handles up to 8 tokens per weight read while preserving bitwise row_dot_multi order.
 template<bool IS_IDS, typename GRP>
 __global__ void __launch_bounds__(128)
 mmvq_grouped_nvfp4_sub_kernel(GRP grp, size_t row_bytes, int n_in, int n_out) {
@@ -4215,14 +4367,14 @@ mmvq_grouped_nvfp4_sub_kernel(GRP grp, size_t row_bytes, int n_in, int n_out) {
         y_stride = grp.y_stride;
     }
     const int tid = threadIdx.y * 32 + threadIdx.x;
-    const bool sub8 = (n_in == 640);
+    const bool sub8 = (n_in == 640 || n_in == 1152 || n_in == 2304);
     const int rpb = sub8 ? 16 : 8;
     const int t = sub8 ? (tid & 7) : (tid & 15);
     const int row0 = (blockIdx.x * rpb + (sub8 ? (tid >> 3) : (tid >> 4))) * 2;
     if (row0 >= n_out) return;
-    for (int b0 = 0; b0 < cnt; b0 += 4) {
-        const int m = min(4, cnt - b0);
-        int xoff[4], yrow[4];
+    for (int b0 = 0; b0 < cnt; b0 += 8) {
+        const int m = min(8, cnt - b0);
+        int xoff[8], yrow[8];
         for (int c = 0; c < m; ++c) {
             if constexpr (IS_IDS) {
                 xoff[c] = grp.g_x_idx[off0 + b0 + c] * x_blks;
@@ -4232,13 +4384,13 @@ mmvq_grouped_nvfp4_sub_kernel(GRP grp, size_t row_bytes, int n_in, int n_out) {
                 yrow[c] = int(grp.y_idx[off0 + b0 + c]);
             }
         }
-        for (int c = m; c < 4; ++c) { xoff[c] = xoff[0]; yrow[c] = yrow[0]; }
+        for (int c = m; c < 8; ++c) { xoff[c] = xoff[0]; yrow[c] = yrow[0]; }
 #pragma unroll
         for (int r = 0; r < 2; ++r) {
             const int row = row0 + r;
             if (row >= n_out) break;
             const uint8_t* wr = w + (size_t) row * row_bytes;
-            if (sub8) {
+            if (n_in == 640) {
                 if (m == 1) {
                     const int o1[1] = {xoff[0]}; float s1[1];
                     row_dot_20_sub8<40, 1, true>(wr, x_base, o1, 1, t, s1);
@@ -4247,10 +4399,50 @@ mmvq_grouped_nvfp4_sub_kernel(GRP grp, size_t row_bytes, int n_in, int n_out) {
                     const int o2[2] = {xoff[0], xoff[1]}; float s2[2];
                     row_dot_20_sub8<40, 2, true>(wr, x_base, o2, 2, t, s2);
                     if (t < 2) y_base[(size_t) yrow[t] * y_stride + row] = s2[t];
-                } else {
-                    float s4[4];
-                    row_dot_20_sub8<40, 4, false>(wr, x_base, xoff, m, t, s4);
+                } else if (m <= 4) {
+                    const int o4[4] = {xoff[0], xoff[1], xoff[2], xoff[3]}; float s4[4];
+                    row_dot_20_sub8<40, 4, false>(wr, x_base, o4, m, t, s4);
                     if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s4[t];
+                } else {
+                    float s8[8];
+                    row_dot_20_sub8<40, 8, false>(wr, x_base, xoff, m, t, s8);
+                    if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s8[t];
+                }
+            } else if (n_in == 1152) {
+                if (m == 1) {
+                    const int o1[1] = {xoff[0]}; float s1[1];
+                    row_dot_36_sub8<40, 1, true>(wr, x_base, o1, 1, t, s1);
+                    if (t == 0) y_base[(size_t) yrow[0] * y_stride + row] = s1[0];
+                } else if (m == 2) {
+                    const int o2[2] = {xoff[0], xoff[1]}; float s2[2];
+                    row_dot_36_sub8<40, 2, true>(wr, x_base, o2, 2, t, s2);
+                    if (t < 2) y_base[(size_t) yrow[t] * y_stride + row] = s2[t];
+                } else if (m <= 4) {
+                    const int o4[4] = {xoff[0], xoff[1], xoff[2], xoff[3]}; float s4[4];
+                    row_dot_36_sub8<40, 4, false>(wr, x_base, o4, m, t, s4);
+                    if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s4[t];
+                } else {
+                    float s8[8];
+                    row_dot_36_sub8<40, 8, false>(wr, x_base, xoff, m, t, s8);
+                    if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s8[t];
+                }
+            } else if (n_in == 2304) {
+                if (m == 1) {
+                    const int o1[1] = {xoff[0]}; float s1[1];
+                    row_dot_72_sub8<40, 1, true>(wr, x_base, o1, 1, t, s1);
+                    if (t == 0) y_base[(size_t) yrow[0] * y_stride + row] = s1[0];
+                } else if (m == 2) {
+                    const int o2[2] = {xoff[0], xoff[1]}; float s2[2];
+                    row_dot_72_sub8<40, 2, true>(wr, x_base, o2, 2, t, s2);
+                    if (t < 2) y_base[(size_t) yrow[t] * y_stride + row] = s2[t];
+                } else if (m <= 4) {
+                    const int o4[4] = {xoff[0], xoff[1], xoff[2], xoff[3]}; float s4[4];
+                    row_dot_72_sub8<40, 4, false>(wr, x_base, o4, m, t, s4);
+                    if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s4[t];
+                } else {
+                    float s8[8];
+                    row_dot_72_sub8<40, 8, false>(wr, x_base, xoff, m, t, s8);
+                    if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s8[t];
                 }
             } else {
                 if (m == 1) {
@@ -4261,10 +4453,14 @@ mmvq_grouped_nvfp4_sub_kernel(GRP grp, size_t row_bytes, int n_in, int n_out) {
                     const int o2[2] = {xoff[0], xoff[1]}; float s2[2];
                     row_dot_80_sub16<40, 2, true, false>(wr, x_base, o2, 2, t, s2);
                     if (t < 2) y_base[(size_t) yrow[t] * y_stride + row] = s2[t];
-                } else {
-                    float s4[4];
-                    row_dot_80_sub16<40, 4, false, false>(wr, x_base, xoff, m, t, s4);
+                } else if (m <= 4) {
+                    const int o4[4] = {xoff[0], xoff[1], xoff[2], xoff[3]}; float s4[4];
+                    row_dot_80_sub16<40, 4, false, false>(wr, x_base, o4, m, t, s4);
                     if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s4[t];
+                } else {
+                    float s8[8];
+                    row_dot_80_sub16<40, 8, false, false>(wr, x_base, xoff, m, t, s8);
+                    if (t < m) y_base[(size_t) yrow[t] * y_stride + row] = s8[t];
                 }
             }
         }
@@ -4354,8 +4550,9 @@ mmvq_grouped_iq_sub16_kernel(GRP grp, size_t row_bytes, int n_in, int n_out) {
 void iq_mmvq_ids_grouped(int t, const MmvqIdsGrouped& grp, int max_groups, int n_in, int n_out, void* stream) {
     const size_t rb = iq_row_bytes(t, n_in);
     const dim3 block(32, 4);
-    if (t == 40 && !g_old_kernels && (n_in == 640 || n_in == 2560) && (n_out & (n_in == 640 ? 7 : 3)) == 0) {
-        const int rpb = (n_in == 640) ? 32 : 16;
+    const bool nv_sub8 = (n_in == 640 || n_in == 1152 || n_in == 2304);
+    if (t == 40 && !g_old_kernels && (nv_sub8 || n_in == 2560) && (n_out & (nv_sub8 ? 7 : 3)) == 0) {
+        const int rpb = nv_sub8 ? 32 : 16;
         const dim3 gs((unsigned) ((n_out + rpb - 1) / rpb), (unsigned) max_groups);
         mmvq_grouped_nvfp4_sub_kernel<true, MmvqIdsGrouped><<<gs, block, 0, (cudaStream_t) stream>>>(grp, rb, n_in, n_out);
         check("iq_mmvq_ids_grouped");
@@ -4466,8 +4663,9 @@ mmvq_slots_grouped_iq_kernel(MmvqSlotsGrouped grp, size_t row_bytes, int n_in, i
 void iq_mmvq_slots_grouped(int t, const MmvqSlotsGrouped& grp, int n_in, int n_out, void* stream) {
     const size_t rb = iq_row_bytes(t, n_in);
     const dim3 block(32, 4);
-    if (t == 40 && !g_old_kernels && (n_in == 640 || n_in == 2560) && (n_out & (n_in == 640 ? 7 : 3)) == 0) {
-        const int rpb = (n_in == 640) ? 32 : 16;
+    const bool nv_sub8 = (n_in == 640 || n_in == 1152 || n_in == 2304);
+    if (t == 40 && !g_old_kernels && (nv_sub8 || n_in == 2560) && (n_out & (nv_sub8 ? 7 : 3)) == 0) {
+        const int rpb = nv_sub8 ? 32 : 16;
         const dim3 gs((unsigned) ((n_out + rpb - 1) / rpb), (unsigned) grp.n_groups);
         mmvq_grouped_nvfp4_sub_kernel<false, MmvqSlotsGrouped><<<gs, block, 0, (cudaStream_t) stream>>>(grp, rb, n_in, n_out);
         check("iq_mmvq_slots_grouped");

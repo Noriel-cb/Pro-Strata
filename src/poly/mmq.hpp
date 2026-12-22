@@ -49,6 +49,8 @@ public:
                                void* stream);
     static bool quantize_situ(const float* gate_up, void* xq, int ggml_type, int64_t cols, int64_t rows,
                               const SituGroups& sg, float beta, float linear_beta, void* stream);
+    static bool quantize_relu_sqr(const float* up, void* xq, int ggml_type, int64_t cols, int64_t rows,
+                                  float limit, void* stream);
 
     /// One launch over n matrices of [w_rows, w_cols], `stride` bytes apart from w: matrix e times the rows
     /// [bounds[e], bounds[e + 1]) of xq, which quantize() wrote with total_rows rows.  Row i's product goes to row

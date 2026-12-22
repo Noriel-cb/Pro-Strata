@@ -336,8 +336,14 @@ template <int T, int NW> __device__ __forceinline__ void load_unit(const uint8_t
         w[0] = ld32(bp + 2 + 8 * ib); w[1] = ld32(bp + 6 + 8 * ib); w[2] = ld32(bp + 74 + 4 * ib);
         w[3] = ld16(bp) | ((uint32_t) bp[66 + ib] << 16) | ((uint32_t) ((bp[106 + ib / 2] >> (4 * (ib & 1))) & 15) << 24);
     } else if constexpr (T == T_IQ4_XS) {
+        const uint8_t* qp = bp + 8 + 16 * ib;
+        if (((uintptr_t) qp & 3) == 0) {
+            const uint32_t* p32 = (const uint32_t*) qp;
+            w[0] = __ldg(p32); w[1] = __ldg(p32 + 1); w[2] = __ldg(p32 + 2); w[3] = __ldg(p32 + 3);
+        } else {
 #pragma unroll
-        for (int k = 0; k < 4; ++k) w[k] = ld32(bp + 8 + 16 * ib + 4 * k);
+            for (int k = 0; k < 4; ++k) w[k] = ld32(qp + 4 * k);
+        }
         const uint32_t ls = ((bp[4 + ib / 2] >> (4 * (ib & 1))) & 15) | (((ld16(bp + 2) >> (2 * ib)) & 3) << 4);
         w[4] = ld16(bp) | (ls << 16);
     } else if constexpr (T == T_IQ4_NL) {
@@ -497,7 +503,7 @@ __device__ __forceinline__ void convert(const uint32_t (&w)[NW], const uint8_t* 
 }
 
 template <int T> __host__ __device__ constexpr bool direct_decode() {
-    return T == T_Q4_K || T == T_Q5_K || T == T_Q6_K || T == T_Q8_0;
+    return T == T_Q4_K || T == T_Q5_K || T == T_Q6_K;
 }
 
 // Load 16 bytes at a 2-byte aligned address via read-only cache.
@@ -656,7 +662,7 @@ native_kernel(const Batch b, const NativeGeom geo, const Tables tb, const uint8_
     const int b_off = (nb0 + 8 * (lm >> 1) + l8) * AB + 16 * (lm & 1);
     // this thread's decode unit: for wide direct formats (Q4_K/Q5_K/Q6_K/Q8_0) with TH == 4*WR (WW=1/WW=2),
     // all TH threads decode 16 values each with 6-reg register double-buffering across MMA.
-    constexpr bool QUAD = (WT == T_Q4_K || WT == T_Q5_K || WT == T_Q6_K || WT == T_Q8_0) && (TH == 4 * WR);
+    constexpr bool QUAD = (WT == T_Q4_K || WT == T_Q5_K || WT == T_Q6_K) && (TH == 4 * WR);
     const bool dec = QUAD ? true : (tid < 2 * WR);
     const int ur = QUAD ? (tid >> 2) : (dec ? tid >> 1 : 0);
     const int uj = QUAD ? ((tid >> 1) & 1) : (tid & 1);

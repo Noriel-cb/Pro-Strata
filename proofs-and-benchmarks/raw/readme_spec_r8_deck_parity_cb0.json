@@ -1,0 +1,606 @@
+{
+  "benchmark": "Pro-Strata README-v0.1.02-Spec Steam Deck OLED (gfx1033) Interleaved A/B (parity_cb0, cb=0, mmproj+MTP verified)",
+  "timestamp": "2026-12-21T22:05:48Z",
+  "hardware": {
+    "device": "Steam Deck OLED (AMD Custom APU 0405 Van Gogh, Radeon RDNA2 gfx1033, 16 GB LPDDR5, NVMe SSD)",
+    "rocm": "ROCm 10.2 HIP (AMD_OPT_FLUSH=0, HSA_ENABLE_SDMA=0, MemoryMax=12G, MemorySwapMax=3G)",
+    "power": "AC Mains Plugged In (ACAD/online=1 asserted)"
+  },
+  "provenance": {
+    "base_dir": "<DECK_RUN>/run-base-v0102",
+    "opt_dir": "<DECK_RUN>/run-opt-r8",
+    "base_sha256": {
+      "strata": "12A6095E0B9D871D97EBBB664B2AFA4CD6FC2F656E10FD24AB993D5B0028A6A4",
+      "strata-poly": "07EEA1D2689D6348233EEB9E914B5FBFAC77D490AB426AB023BCB6139ACC6674",
+      "unbiased-strata": "03F6EFC0C0A6A4DCC53FA6A2E060CEF0D3C7764B90226B57223B1C4F1F42B937",
+      "strata-mtp": "B9F130110E32F4E78B2A4C13E1C1B3D30179B88A9889AB200375FF0BE3DCE6DA",
+      "strata-pack": "EBB0975FE44D1145E991C3344CF3F6321AFDDAD0B6883F686879506021B4EA52"
+    },
+    "opt_sha256": {
+      "strata": "81BFFD481DC3661658B6EA330ACA185F51F5690C4B281BE7382BE1D24D8861C4",
+      "strata-poly": "AD6FAF08F86E97CC0368942FA8617A82E7D5B5A90324E8012445EFBF25C09CF7",
+      "unbiased-strata": "DA7C34F6B66A7FD56D54162D93B5CD217F5C01753DCD8B3936264CF9D02EFC07",
+      "strata-mtp": "0DA9153B025EFC99ABB6AFC653C4A30A9266174F00A9959FBB55AD0C103C5D0F",
+      "strata-pack": "EBB0975FE44D1145E991C3344CF3F6321AFDDAD0B6883F686879506021B4EA52"
+    }
+  },
+  "protocol": {
+    "readme_spec_exact": true,
+    "mode": "parity_cb0",
+    "cache_bias": 0,
+    "ctx": 8192,
+    "threads": 4,
+    "max_tokens": 64,
+    "thinking_default": true,
+    "mmproj_loaded": true,
+    "mtp_asserted_both_arms": true,
+    "interleaved": true
+  },
+  "cells": [
+    {
+      "id": "qwen4_iq3",
+      "model_name": "Qwen4-35B-A3B UD-IQ3_XXS",
+      "engine": "strata",
+      "kv": "q8_0",
+      "reserve_mib": 1200,
+      "ctx": 8192,
+      "mmproj": "mmproj-Qwen4-35B-BF16.gguf",
+      "draft": "",
+      "order": "BASE->OPT",
+      "base": {
+        "arm": "BASE",
+        "ok": true,
+        "error": null,
+        "load_s": 28.32,
+        "mtp_loaded": true,
+        "mmproj_loaded": true,
+        "idle_gtt_mib": 239.1,
+        "peak_gtt_mib": 7321.4,
+        "peak_vram_mib": 179.1,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 49.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 68.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1255,
+            "prompt_ms": 14278.0,
+            "pp_tps": 87.9,
+            "predicted_n": 64,
+            "predicted_ms": 11030.6,
+            "tg_tps": 5.71,
+            "wall_s": 25.32,
+            "gtt_mib": 7319.0,
+            "reply": "[thinking] We need to summarize the primary memory bottleneck and how hybrid layers mitigate it, in two concise sentences.\n\nThe primary memory bottleneck: KV cache memory footprint growth during long-context decoding (memory-bandwidth/capacity bound), plus expert weights. The hybrid layers: sliding-window attention + recurrent linear-attention layers with paged"
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 3938,
+            "prompt_ms": 27001.4,
+            "pp_tps": 145.84,
+            "predicted_n": 64,
+            "predicted_ms": 9238.6,
+            "tg_tps": 6.82,
+            "wall_s": 36.25,
+            "gtt_mib": 7321.4,
+            "reply": "[thinking] The user wants a summary of the primary memory bottleneck described in the brief and how hybrid layers mitigate it, in two concise sentences.\n\nThe brief describes: sparse MoE routing keeps hot experts in fast unified memory while streaming cold experts from NVMe; quantized mat-vec; paged KV caches across hybrid sliding-window"
+          }
+        ]
+      },
+      "opt": {
+        "arm": "OPT",
+        "ok": true,
+        "error": null,
+        "load_s": 21.23,
+        "mtp_loaded": true,
+        "mmproj_loaded": true,
+        "idle_gtt_mib": 239.1,
+        "peak_gtt_mib": 7322.0,
+        "peak_vram_mib": 178.7,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 59.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 70.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1255,
+            "prompt_ms": 12777.3,
+            "pp_tps": 98.22,
+            "predicted_n": 64,
+            "predicted_ms": 10697.7,
+            "tg_tps": 5.89,
+            "wall_s": 23.52,
+            "gtt_mib": 7321.8,
+            "reply": "[thinking] We need to summarize the primary memory bottleneck and how hybrid layers mitigate it, in two concise sentences.\n\nThe primary memory bottleneck: KV cache memory footprint growth during long-context decoding \u2014 the paged key-value caches allocate fixed-size blocks on demand across hybrid sliding-window attention and recurrent linear-attention layers to bound memory footprint."
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 3938,
+            "prompt_ms": 22005.1,
+            "pp_tps": 178.96,
+            "predicted_n": 64,
+            "predicted_ms": 7007.8,
+            "tg_tps": 8.99,
+            "wall_s": 29.02,
+            "gtt_mib": 7322.0,
+            "reply": "[thinking] The user wants a summary of the primary memory bottleneck described in the brief and how hybrid layers mitigate it, in two concise sentences.\n\nThe brief describes: sparse MoE routing keeps hot experts in fast unified memory while streaming cold experts from NVMe; quantized mat-vec; paged KV caches across hybrid sliding-window"
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen4_iq4",
+      "model_name": "Qwen4-35B-A3B UD-IQ4_XS",
+      "engine": "strata",
+      "kv": "q8_0",
+      "reserve_mib": 1200,
+      "ctx": 8192,
+      "mmproj": "mmproj-Qwen4-35B-BF16.gguf",
+      "draft": "",
+      "order": "OPT->BASE",
+      "base": {
+        "arm": "BASE",
+        "ok": true,
+        "error": null,
+        "load_s": 28.47,
+        "mtp_loaded": true,
+        "mmproj_loaded": true,
+        "idle_gtt_mib": 239.1,
+        "peak_gtt_mib": 7319.4,
+        "peak_vram_mib": 178.9,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 59.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 69.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1238,
+            "prompt_ms": 19441.4,
+            "pp_tps": 63.68,
+            "predicted_n": 64,
+            "predicted_ms": 13346.9,
+            "tg_tps": 4.72,
+            "wall_s": 32.81,
+            "gtt_mib": 7319.4,
+            "reply": "[thinking] The user wants a two-sentence concise summary of the primary memory bottleneck and how hybrid layers mitigate it. The primary memory bottleneck: KV cache memory footprint growth during long-context decoding (paged key-value caches allocate fixed-size blocks on demand across hybrid sliding-window attention and recurrent linear-attention layers to bound memory footprint). Also expert"
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 3885,
+            "prompt_ms": 32968.6,
+            "pp_tps": 117.84,
+            "predicted_n": 64,
+            "predicted_ms": 7791.7,
+            "tg_tps": 8.09,
+            "wall_s": 40.77,
+            "gtt_mib": 7319.4,
+            "reply": "[thinking] The user wants a summary of the primary memory bottleneck described in the brief and how hybrid layers mitigate it, in two concise sentences.\n\nThe primary memory bottleneck: KV cache memory footprint growth during long-context decoding \u2014 the paged key-value caches allocate fixed-size blocks on demand across hybrid sliding-window attention and recurrent linear-attention"
+          }
+        ]
+      },
+      "opt": {
+        "arm": "OPT",
+        "ok": true,
+        "error": null,
+        "load_s": 25.27,
+        "mtp_loaded": true,
+        "mmproj_loaded": true,
+        "idle_gtt_mib": 239.1,
+        "peak_gtt_mib": 7321.8,
+        "peak_vram_mib": 179.0,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 59.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 67.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1238,
+            "prompt_ms": 13856.1,
+            "pp_tps": 89.35,
+            "predicted_n": 64,
+            "predicted_ms": 12849.0,
+            "tg_tps": 4.9,
+            "wall_s": 26.72,
+            "gtt_mib": 7321.8,
+            "reply": "[thinking] We need answer user. Need parse. They ask: \"Session benchmark identifier: RSPEC-qwen4_iq4-8af64b-S. Read carefully and summarize the primary memory bottleneck described in the brief and how hybrid layers mitigate it in two concise sentences.\nSection 1 ... etc\"\n\nWe"
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 3885,
+            "prompt_ms": 21346.6,
+            "pp_tps": 182.0,
+            "predicted_n": 64,
+            "predicted_ms": 11816.9,
+            "tg_tps": 5.33,
+            "wall_s": 33.17,
+            "gtt_mib": 7321.8,
+            "reply": "[thinking] The user wants a summary of the primary memory bottleneck described in the brief and how hybrid layers mitigate it, in two concise sentences.\n\nThe primary memory bottleneck: KV cache memory footprint growth during long-context decoding \u2014 the paged key-value caches allocate fixed-size blocks on demand across hybrid sliding-window attention and recurrent linear-attention"
+          }
+        ]
+      }
+    },
+    {
+      "id": "qwen36_iq3",
+      "model_name": "Qwen3.6-35B-A3B UD-IQ3_XXS",
+      "engine": "strata-poly",
+      "kv": "q8_0",
+      "reserve_mib": 2048,
+      "ctx": 8192,
+      "mmproj": "",
+      "draft": "",
+      "order": "BASE->OPT",
+      "base": {
+        "arm": "BASE",
+        "ok": true,
+        "error": null,
+        "load_s": 21.27,
+        "mtp_loaded": true,
+        "mmproj_loaded": false,
+        "idle_gtt_mib": 239.1,
+        "peak_gtt_mib": 6561.9,
+        "peak_vram_mib": 173.2,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 60.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 65.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1226,
+            "prompt_ms": 12862.8,
+            "pp_tps": 95.31,
+            "predicted_n": 64,
+            "predicted_ms": 7353.6,
+            "tg_tps": 8.57,
+            "wall_s": 20.41,
+            "gtt_mib": 6520.3,
+            "reply": "[thinking] Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Session benchmark identifier:** RSPEC-qwen36_iq3-e9da80-S\n   - **Task:** Summarize the primary memory bottleneck described in the brief and how hybrid layers mitigate it in two"
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 3873,
+            "prompt_ms": 23607.7,
+            "pp_tps": 164.06,
+            "predicted_n": 64,
+            "predicted_ms": 5057.0,
+            "tg_tps": 12.46,
+            "wall_s": 28.68,
+            "gtt_mib": 6561.9,
+            "reply": "[thinking] Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Session benchmark identifier:** RSPEC-qwen36_iq3-e9da80-L\n   - **Task:** Summarize the primary memory bottleneck described in the brief and how hybrid layers mitigate it in two"
+          }
+        ]
+      },
+      "opt": {
+        "arm": "OPT",
+        "ok": true,
+        "error": null,
+        "load_s": 16.19,
+        "mtp_loaded": true,
+        "mmproj_loaded": false,
+        "idle_gtt_mib": 263.1,
+        "peak_gtt_mib": 6606.2,
+        "peak_vram_mib": 173.8,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 58.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 66.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1226,
+            "prompt_ms": 14297.1,
+            "pp_tps": 85.75,
+            "predicted_n": 64,
+            "predicted_ms": 6697.3,
+            "tg_tps": 9.41,
+            "wall_s": 21.01,
+            "gtt_mib": 6492.3,
+            "reply": "[thinking] Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Session benchmark identifier:** RSPEC-qwen36_iq3-e9da80-S\n   - **Task:** Summarize the primary memory bottleneck described in the brief and how hybrid layers mitigate it in two"
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 3873,
+            "prompt_ms": 25701.3,
+            "pp_tps": 150.69,
+            "predicted_n": 64,
+            "predicted_ms": 6171.0,
+            "tg_tps": 10.21,
+            "wall_s": 31.89,
+            "gtt_mib": 6606.2,
+            "reply": "[thinking] Here's a thinking process:\n\n1.  **Analyze User Input:**\n   - **Session benchmark identifier:** RSPEC-qwen36_iq3-e9da80-L\n   - **Task:** Summarize the primary memory bottleneck described in the brief and how hybrid layers mitigate it in two"
+          }
+        ]
+      }
+    },
+    {
+      "id": "gemma4_26b",
+      "model_name": "Gemma-4-26B-A4B-it-qat UD-Q4_K_XL",
+      "engine": "strata-poly",
+      "kv": "int8",
+      "reserve_mib": 2048,
+      "ctx": 8192,
+      "mmproj": "",
+      "draft": "mtp-gemma-4-26B-A4B-it-qat-Q4_0.gguf",
+      "order": "OPT->BASE",
+      "base": {
+        "arm": "BASE",
+        "ok": true,
+        "error": null,
+        "load_s": 17.19,
+        "mtp_loaded": true,
+        "mmproj_loaded": false,
+        "idle_gtt_mib": 263.1,
+        "peak_gtt_mib": 6488.9,
+        "peak_vram_mib": 174.3,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 58.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 64.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1333,
+            "prompt_ms": 12192.5,
+            "pp_tps": 109.33,
+            "predicted_n": 64,
+            "predicted_ms": 11835.3,
+            "tg_tps": 5.32,
+            "wall_s": 24.06,
+            "gtt_mib": 6488.9,
+            "reply": "[thinking] *   Input: A series of 16 sections describing various \"subsystem nodes\" in a benchmark session.\n    *   Task: Summarize the *primary memory bottleneck* described and how *hybrid layers* mitigate it.\n    *   Constraint: Two concise sentences.\n\n    *   "
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 4203,
+            "prompt_ms": 24646.0,
+            "pp_tps": 170.53,
+            "predicted_n": 64,
+            "predicted_ms": 7618.0,
+            "tg_tps": 8.27,
+            "wall_s": 32.29,
+            "gtt_mib": 6450.0,
+            "reply": "[thinking] *   Input: A series of 52 sections describing various \"subsystem nodes\" in a benchmark session.\n    *   Task: Summarize the *primary memory bottleneck* described and how *hybrid layers* mitigate it.\n    *   Constraint: Two concise sentences.\n\n    *   "
+          }
+        ]
+      },
+      "opt": {
+        "arm": "OPT",
+        "ok": true,
+        "error": null,
+        "load_s": 17.19,
+        "mtp_loaded": true,
+        "mmproj_loaded": false,
+        "idle_gtt_mib": 241.1,
+        "peak_gtt_mib": 6463.2,
+        "peak_vram_mib": 173.8,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 58.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 65.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1333,
+            "prompt_ms": 11687.7,
+            "pp_tps": 114.05,
+            "predicted_n": 64,
+            "predicted_ms": 10140.2,
+            "tg_tps": 6.21,
+            "wall_s": 21.94,
+            "gtt_mib": 6463.2,
+            "reply": "[thinking] *   Input: A series of 16 sections describing various \"subsystem nodes\" in a benchmark session.\n    *   Task: Summarize the *primary memory bottleneck* described and how *hybrid layers* mitigate it.\n    *   Constraint: Two concise sentences.\n\n    *   "
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 4203,
+            "prompt_ms": 19723.9,
+            "pp_tps": 213.09,
+            "predicted_n": 64,
+            "predicted_ms": 7861.2,
+            "tg_tps": 8.01,
+            "wall_s": 27.61,
+            "gtt_mib": 6431.2,
+            "reply": "[thinking] *   Input: A series of 52 sections describing various \"subsystem nodes\" in a benchmark session.\n    *   Task: Summarize the *primary memory bottleneck* described and how *hybrid layers* mitigate it.\n    *   Constraint: Two concise sentences.\n\n    *   "
+          }
+        ]
+      }
+    },
+    {
+      "id": "ink2_gsq_q2",
+      "model_name": "Inkling-2-Mini GSQ-RCO-Q2_K_XL",
+      "engine": "strata-poly",
+      "kv": "q8_0",
+      "reserve_mib": 2048,
+      "ctx": 8192,
+      "mmproj": "mmproj-GSQ-Inkling-2-Mini-BF16.gguf",
+      "draft": "dspark-GSQ-Inkling-2-Mini-Q8_0.gguf",
+      "order": "BASE->OPT",
+      "base": {
+        "arm": "BASE",
+        "ok": true,
+        "error": null,
+        "load_s": 17.23,
+        "mtp_loaded": true,
+        "mmproj_loaded": true,
+        "idle_gtt_mib": 261.1,
+        "peak_gtt_mib": 6632.6,
+        "peak_vram_mib": 173.3,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 58.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 59.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1328,
+            "prompt_ms": 113276.6,
+            "pp_tps": 11.72,
+            "predicted_n": 64,
+            "predicted_ms": 20047.4,
+            "tg_tps": 3.14,
+            "wall_s": 133.34,
+            "gtt_mib": 6625.0,
+            "reply": "[thinking] The user asks: \"Session benchmark identifier: RSPEC-ink2_gsq_q2-437f7f-S. Read carefully and summarize the primary memory bottleneck described in the brief and how hybrid layers mitigate it in two concise sentences.\"\n\nWe need answer based on sections. Need"
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 4064,
+            "prompt_ms": 151989.1,
+            "pp_tps": 26.74,
+            "predicted_n": 64,
+            "predicted_ms": 18740.6,
+            "tg_tps": 3.36,
+            "wall_s": 170.76,
+            "gtt_mib": 6632.6,
+            "reply": "[thinking] The user wants a concise summary of the primary memory bottleneck described in the brief and how hybrid layers mitigate it, in two concise sentences.\n\nLet me read the sections. The brief contains many sections, but the relevant ones for \"hybrid layers\" are the paged key-value caches across hybrid"
+          }
+        ]
+      },
+      "opt": {
+        "arm": "OPT",
+        "ok": true,
+        "error": null,
+        "load_s": 16.47,
+        "mtp_loaded": true,
+        "mmproj_loaded": true,
+        "idle_gtt_mib": 241.1,
+        "peak_gtt_mib": 6630.8,
+        "peak_vram_mib": 170.9,
+        "power_start": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 55.0
+        },
+        "power_end": {
+          "ac_online": 1,
+          "bat_status": "Not charging",
+          "bat_pct": 85,
+          "power_cap_w": 15.0,
+          "temp_c": 59.0
+        },
+        "prompts": [
+          {
+            "name": "short_900",
+            "prompt_n": 1328,
+            "prompt_ms": 22814.5,
+            "pp_tps": 58.21,
+            "predicted_n": 64,
+            "predicted_ms": 15750.5,
+            "tg_tps": 4.0,
+            "wall_s": 38.65,
+            "gtt_mib": 6606.9,
+            "reply": "[thinking] The user wants a concise summary of the primary memory bottleneck described in the brief and how hybrid layers mitigate it, in two concise sentences.\n\nNeed read sections. There are repeated patterns. The question specifically: \"primary memory bottleneck described above and how hybrid layers mitigate it.\" Hybrid layers appear in sections"
+          },
+          {
+            "name": "long_2850",
+            "prompt_n": 4064,
+            "prompt_ms": 50413.8,
+            "pp_tps": 80.61,
+            "predicted_n": 64,
+            "predicted_ms": 14960.4,
+            "tg_tps": 4.21,
+            "wall_s": 65.41,
+            "gtt_mib": 6630.8,
+            "reply": "[thinking] The user wants a concise summary of the primary memory bottleneck described in the brief and how hybrid layers mitigate it, in two concise sentences.\n\nLet me read the sections. There are 51 sections, each describing one of five techniques:\n- Sparse MoE routing: keep frequently activated expert slab"
+          }
+        ]
+      }
+    }
+  ]
+}

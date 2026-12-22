@@ -13,6 +13,9 @@ namespace strata::poly::ink {
 /// y = x * rsqrt(mean(x^2) + eps) (* w where given), a row of n at a time.  In place when y == x and the strides agree.
 void norm_rows(const float* x, int x_stride, const float* w, float* y, int y_stride, int n, int rows, float eps,
                void* stream);
+/// Batched 3-controller RMSNorm in one launch (replaces 3 separate norm_rows launches in looped attention layers).
+void norm_rows_3(float* y0, float* y1, float* y2, const float* w0, const float* w1, const float* w2,
+                 int n, int rows, float eps, void* stream);
 
 /// The depth mix (llama.cpp's mix()): for each token the states (up to kMixMax: the blocks, then the current
 /// stream), each RMS-normed without a weight (eps 1e-6); for each of nq queries the softmax over the states of
@@ -53,11 +56,23 @@ struct CtrlDownSet {
     int count = 0;
 };
 void ctrl_down_bf16(const CtrlDownSet& d, int n_embd, int rank, int rows, void* stream);
-/// Fused ctrl_gain + ctrl_forget (BF16) matvecs + control_apply (and optional RMS norm + Q8_1 when norm_out != nullptr
-/// and count == 1 & rows == 1) for up to 3 controllers, rows = 1..8.
+struct CtrlDownSetF32 {
+    const float* cur[3];
+    int cur_stride[3];
+    const float* msg[3];
+    int msg_stride[3];
+    const float* w[3];
+    float* ch[3];
+    int count = 0;
+};
+void ctrl_down_f32(const CtrlDownSetF32& d, int n_embd, int rank, int rows, void* stream);
+/// Fused ctrl_gain + ctrl_forget (BF16 / F32) matvecs + control_apply for up to 3 controllers, rows = 1..8.
+/// When src[j] is non-null, reads input from src[j] (stride src_stride[j]) and writes directly into cur[j].
 struct CtrlGateSet {
     float* cur[3];
     int cur_stride[3];
+    const float* src[3] = {};
+    int src_stride[3] = {};
     const float* msg[3];
     int msg_stride[3];
     const float* ch[3];
@@ -66,6 +81,19 @@ struct CtrlGateSet {
     int count = 0;
 };
 void ctrl_gate_bf16(const CtrlGateSet& g, int n_embd, int rank, int rows, void* stream);
+struct CtrlGateSetF32 {
+    float* cur[3];
+    int cur_stride[3];
+    const float* src[3] = {};
+    int src_stride[3] = {};
+    const float* msg[3];
+    int msg_stride[3];
+    const float* ch[3];
+    const float* gw[3];
+    const float* fw[3];
+    int count = 0;
+};
+void ctrl_gate_f32(const CtrlGateSetF32& g, int n_embd, int rank, int rows, void* stream);
 
 /// The causal short convolution with its residual (llama.cpp's convolve()), in place on x [rows][ch], over the
 /// slot's history hist [nc - 1][hist_stride] (the oldest row first), which it leaves as the last nc - 1 inputs.

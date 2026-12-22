@@ -1,0 +1,257 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="740" viewBox="0 0 1440 740">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 18px; font-weight: 700; fill: #f8fafc; }
+    .meta { font-size: 11px; fill: #94a3b8; }
+    .panel { font-size: 13px; font-weight: 700; fill: #e2e8f0; }
+    .lbl { font-size: 10.5px; fill: #e2e8f0; }
+    .val { font-size: 9.8px; font-weight: 700; fill: #f8fafc; }
+    .dim { font-size: 9.3px; fill: #94a3b8; }
+  </style>
+  <rect width="1440" height="740" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="88" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="62" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="#ecfdf5">Round 8</text>
+  <text x="118" y="32" class="title">PC 28-Cell Decode Throughput Across 20 / 16 / 12 / 8 GB Tiers (v0.1.02 vs Round 8, --cache-bias 1)</text>
+  <text x="20" y="54" class="meta">RTX 3080 20GB (sm_86) + Ryzen 7 7800X3D | Vision (mmproj) + MTP/DSpark active | 28/28 paired cells clean | GeoMean: 1.09x (+8.9%)</text>
+  <rect x="1030" y="18" width="14" height="10" rx="2" fill="#475569"/>
+  <text x="1050" y="27" class="meta">v0.1.02 Base</text>
+  <rect x="1145" y="18" width="14" height="10" rx="2" fill="#10b981"/>
+  <text x="1165" y="27" class="meta">R8 Med 5K</text>
+  <rect x="1250" y="18" width="14" height="10" rx="2" fill="#38bdf8"/>
+  <text x="1270" y="27" class="meta">R8 29K/15K</text>
+  <rect x="1355" y="18" width="14" height="10" rx="2" fill="#f59e0b"/>
+  <text x="1375" y="27" class="meta">&lt;1.0x</text>
+  <rect x="20" y="72" width="690" height="318" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="34" y="96" class="panel">VRAM Tier: 20GB (32K ctx) -- Med 5K (top) &amp; Full 29K (bottom)</text>
+  <text x="142" y="128" text-anchor="end" class="lbl">Qwen4-35B Q4</text>
+  <text x="142" y="140" text-anchor="end" class="dim">strata</text>
+  <rect x="150" y="116" width="267.3" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="123" width="255.3" height="7" rx="2" fill="#f59e0b"/>
+  <text x="423.3" y="129" class="val">150.8-&gt;144.0 (0.96x)</text>
+  <rect x="150" y="132" width="280.2" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="139" width="282.9" height="7" rx="2" fill="#38bdf8"/>
+  <text x="438.9" y="145" class="dim">158.0-&gt;159.6 (1.01x)</text>
+  <text x="142" y="166" text-anchor="end" class="lbl">Qwen4-35B Q8</text>
+  <text x="142" y="178" text-anchor="end" class="dim">strata</text>
+  <rect x="150" y="154" width="131.3" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="161" width="125.8" height="7" rx="2" fill="#f59e0b"/>
+  <text x="287.3" y="167" class="val">74.1-&gt;71.0 (0.96x)</text>
+  <rect x="150" y="170" width="185.7" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="177" width="154.1" height="7" rx="2" fill="#f59e0b"/>
+  <text x="341.7" y="183" class="dim">104.8-&gt;86.9 (0.83x)</text>
+  <text x="142" y="204" text-anchor="end" class="lbl">QFN-80B IQ3</text>
+  <text x="142" y="216" text-anchor="end" class="dim">strata</text>
+  <rect x="150" y="192" width="138.6" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="199" width="126.9" height="7" rx="2" fill="#f59e0b"/>
+  <text x="294.6" y="205" class="val">78.2-&gt;71.6 (0.92x)</text>
+  <rect x="150" y="208" width="140.3" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="215" width="159.6" height="7" rx="2" fill="#38bdf8"/>
+  <text x="315.6" y="221" class="dim">79.2-&gt;90.0 (1.14x)</text>
+  <text x="142" y="242" text-anchor="end" class="lbl">Qwen3.6 IQ3</text>
+  <text x="142" y="254" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="230" width="367.8" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="237" width="348.3" height="7" rx="2" fill="#f59e0b"/>
+  <text x="523.8" y="243" class="val">207.5-&gt;196.5 (0.95x)</text>
+  <rect x="150" y="246" width="329.5" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="253" width="341.2" height="7" rx="2" fill="#38bdf8"/>
+  <text x="497.2" y="259" class="dim">185.9-&gt;192.5 (1.04x)</text>
+  <text x="142" y="280" text-anchor="end" class="lbl">Gemma4-26B Q4</text>
+  <text x="142" y="292" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="268" width="239.3" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="275" width="241.8" height="7" rx="2" fill="#10b981"/>
+  <text x="397.8" y="281" class="val">135.0-&gt;136.4 (1.01x)</text>
+  <rect x="150" y="284" width="249.1" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="291" width="255.9" height="7" rx="2" fill="#38bdf8"/>
+  <text x="411.9" y="297" class="dim">140.5-&gt;144.4 (1.03x)</text>
+  <text x="142" y="318" text-anchor="end" class="lbl">Ink2 GSQ IQ3</text>
+  <text x="142" y="330" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="306" width="155.0" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="313" width="170.9" height="7" rx="2" fill="#10b981"/>
+  <text x="326.9" y="319" class="val">87.4-&gt;96.4 (1.10x)</text>
+  <rect x="150" y="322" width="135.3" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="329" width="136.1" height="7" rx="2" fill="#38bdf8"/>
+  <text x="292.1" y="335" class="dim">76.3-&gt;76.8 (1.01x)</text>
+  <text x="142" y="356" text-anchor="end" class="lbl">Ink2 UD-Q4_K_XL</text>
+  <text x="142" y="368" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="344" width="113.4" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="351" width="149.6" height="7" rx="2" fill="#10b981"/>
+  <text x="305.6" y="357" class="val">64.0-&gt;84.4 (1.32x)</text>
+  <rect x="150" y="360" width="131.2" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="367" width="132.6" height="7" rx="2" fill="#38bdf8"/>
+  <text x="288.6" y="373" class="dim">74.0-&gt;74.8 (1.01x)</text>
+  <rect x="730" y="72" width="690" height="318" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="744" y="96" class="panel">VRAM Tier: 16GB (32K ctx) -- Med 5K (top) &amp; Full 29K (bottom)</text>
+  <text x="852" y="128" text-anchor="end" class="lbl">Qwen4-35B Q4</text>
+  <text x="852" y="140" text-anchor="end" class="dim">strata</text>
+  <rect x="860" y="116" width="243.9" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="123" width="264.5" height="7" rx="2" fill="#10b981"/>
+  <text x="1130.5" y="129" class="val">137.6-&gt;149.2 (1.08x)</text>
+  <rect x="860" y="132" width="267.7" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="139" width="259.0" height="7" rx="2" fill="#f59e0b"/>
+  <text x="1133.7" y="145" class="dim">151.0-&gt;146.1 (0.97x)</text>
+  <text x="852" y="166" text-anchor="end" class="lbl">Qwen4-35B Q8</text>
+  <text x="852" y="178" text-anchor="end" class="dim">strata</text>
+  <rect x="860" y="154" width="112.6" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="161" width="119.3" height="7" rx="2" fill="#10b981"/>
+  <text x="985.3" y="167" class="val">63.5-&gt;67.3 (1.06x)</text>
+  <rect x="860" y="170" width="181.0" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="177" width="167.0" height="7" rx="2" fill="#f59e0b"/>
+  <text x="1047.0" y="183" class="dim">102.1-&gt;94.2 (0.92x)</text>
+  <text x="852" y="204" text-anchor="end" class="lbl">QFN-80B IQ3</text>
+  <text x="852" y="216" text-anchor="end" class="dim">strata</text>
+  <rect x="860" y="192" width="108.4" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="199" width="125.9" height="7" rx="2" fill="#10b981"/>
+  <text x="991.9" y="205" class="val">61.1-&gt;71.0 (1.16x)</text>
+  <rect x="860" y="208" width="117.7" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="215" width="150.1" height="7" rx="2" fill="#38bdf8"/>
+  <text x="1016.1" y="221" class="dim">66.4-&gt;84.7 (1.27x)</text>
+  <text x="852" y="242" text-anchor="end" class="lbl">Qwen3.6 IQ3</text>
+  <text x="852" y="254" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="230" width="321.5" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="237" width="351.2" height="7" rx="2" fill="#10b981"/>
+  <text x="1217.2" y="243" class="val">181.4-&gt;198.1 (1.09x)</text>
+  <rect x="860" y="246" width="267.0" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="253" width="296.3" height="7" rx="2" fill="#38bdf8"/>
+  <text x="1162.3" y="259" class="dim">150.6-&gt;167.1 (1.11x)</text>
+  <text x="852" y="280" text-anchor="end" class="lbl">Gemma4-26B Q4</text>
+  <text x="852" y="292" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="268" width="205.2" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="275" width="237.2" height="7" rx="2" fill="#10b981"/>
+  <text x="1103.2" y="281" class="val">115.8-&gt;133.8 (1.16x)</text>
+  <rect x="860" y="284" width="216.8" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="291" width="298.2" height="7" rx="2" fill="#38bdf8"/>
+  <text x="1164.2" y="297" class="dim">122.3-&gt;168.2 (1.38x)</text>
+  <text x="852" y="318" text-anchor="end" class="lbl">Ink2 GSQ IQ3</text>
+  <text x="852" y="330" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="306" width="145.4" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="313" width="173.1" height="7" rx="2" fill="#10b981"/>
+  <text x="1039.1" y="319" class="val">82.0-&gt;97.7 (1.19x)</text>
+  <rect x="860" y="322" width="130.6" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="329" width="163.6" height="7" rx="2" fill="#38bdf8"/>
+  <text x="1029.6" y="335" class="dim">73.7-&gt;92.3 (1.25x)</text>
+  <text x="852" y="356" text-anchor="end" class="lbl">Ink2 UD-Q4_K_XL</text>
+  <text x="852" y="368" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="344" width="114.0" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="351" width="116.2" height="7" rx="2" fill="#10b981"/>
+  <text x="982.2" y="357" class="val">64.3-&gt;65.6 (1.02x)</text>
+  <rect x="860" y="360" width="113.0" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="367" width="109.7" height="7" rx="2" fill="#f59e0b"/>
+  <text x="979.0" y="373" class="dim">63.8-&gt;61.9 (0.97x)</text>
+  <rect x="20" y="404" width="690" height="318" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="34" y="428" class="panel">VRAM Tier: 12GB (32K ctx) -- Med 5K (top) &amp; Long 15K (bottom)</text>
+  <text x="142" y="460" text-anchor="end" class="lbl">Qwen4-35B Q4</text>
+  <text x="142" y="472" text-anchor="end" class="dim">strata</text>
+  <rect x="150" y="448" width="193.1" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="455" width="204.0" height="7" rx="2" fill="#10b981"/>
+  <text x="360.0" y="461" class="val">108.9-&gt;115.1 (1.06x)</text>
+  <rect x="150" y="464" width="237.2" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="471" width="230.9" height="7" rx="2" fill="#f59e0b"/>
+  <text x="393.2" y="477" class="dim">133.8-&gt;130.2 (0.97x)</text>
+  <text x="142" y="498" text-anchor="end" class="lbl">Qwen4-35B Q8</text>
+  <text x="142" y="510" text-anchor="end" class="dim">strata</text>
+  <rect x="150" y="486" width="105.9" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="493" width="117.0" height="7" rx="2" fill="#10b981"/>
+  <text x="273.0" y="499" class="val">59.8-&gt;66.0 (1.10x)</text>
+  <rect x="150" y="502" width="189.2" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="509" width="153.7" height="7" rx="2" fill="#f59e0b"/>
+  <text x="345.2" y="515" class="dim">106.7-&gt;86.7 (0.81x)</text>
+  <text x="142" y="536" text-anchor="end" class="lbl">QFN-80B IQ3</text>
+  <text x="142" y="548" text-anchor="end" class="dim">strata</text>
+  <rect x="150" y="524" width="68.2" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="531" width="85.5" height="7" rx="2" fill="#10b981"/>
+  <text x="241.5" y="537" class="val">38.5-&gt;48.2 (1.25x)</text>
+  <rect x="150" y="540" width="78.9" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="547" width="97.9" height="7" rx="2" fill="#38bdf8"/>
+  <text x="253.9" y="553" class="dim">44.5-&gt;55.3 (1.24x)</text>
+  <text x="142" y="574" text-anchor="end" class="lbl">Qwen3.6 IQ3</text>
+  <text x="142" y="586" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="562" width="210.5" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="569" width="259.6" height="7" rx="2" fill="#10b981"/>
+  <text x="415.6" y="575" class="val">118.7-&gt;146.5 (1.23x)</text>
+  <rect x="150" y="578" width="229.7" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="585" width="293.3" height="7" rx="2" fill="#38bdf8"/>
+  <text x="449.3" y="591" class="dim">129.6-&gt;165.4 (1.28x)</text>
+  <text x="142" y="612" text-anchor="end" class="lbl">Gemma4-26B Q4</text>
+  <text x="142" y="624" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="600" width="204.1" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="607" width="201.4" height="7" rx="2" fill="#f59e0b"/>
+  <text x="360.1" y="613" class="val">115.1-&gt;113.6 (0.99x)</text>
+  <rect x="150" y="616" width="274.6" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="623" width="277.6" height="7" rx="2" fill="#38bdf8"/>
+  <text x="433.6" y="629" class="dim">154.9-&gt;156.6 (1.01x)</text>
+  <text x="142" y="650" text-anchor="end" class="lbl">Ink2 GSQ IQ3</text>
+  <text x="142" y="662" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="638" width="122.4" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="645" width="146.1" height="7" rx="2" fill="#10b981"/>
+  <text x="302.1" y="651" class="val">69.1-&gt;82.4 (1.19x)</text>
+  <rect x="150" y="654" width="129.5" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="661" width="168.1" height="7" rx="2" fill="#38bdf8"/>
+  <text x="324.1" y="667" class="dim">73.1-&gt;94.8 (1.30x)</text>
+  <text x="142" y="688" text-anchor="end" class="lbl">Ink2 UD-Q4_K_XL</text>
+  <text x="142" y="700" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="150" y="676" width="105.1" height="6" rx="2" fill="#475569"/>
+  <rect x="150" y="683" width="102.3" height="7" rx="2" fill="#f59e0b"/>
+  <text x="261.1" y="689" class="val">59.3-&gt;57.7 (0.97x)</text>
+  <rect x="150" y="692" width="127.6" height="6" rx="2" fill="#334155"/>
+  <rect x="150" y="699" width="118.5" height="7" rx="2" fill="#f59e0b"/>
+  <text x="283.6" y="705" class="dim">72.0-&gt;66.9 (0.93x)</text>
+  <rect x="730" y="404" width="690" height="318" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="744" y="428" class="panel">VRAM Tier: 8GB (16K ctx) -- Med 5K (top) &amp; Long 15K (bottom)</text>
+  <text x="852" y="460" text-anchor="end" class="lbl">Qwen4-35B Q4</text>
+  <text x="852" y="472" text-anchor="end" class="dim">strata</text>
+  <rect x="860" y="448" width="166.6" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="455" width="157.9" height="7" rx="2" fill="#f59e0b"/>
+  <text x="1032.6" y="461" class="val">94.0-&gt;89.1 (0.95x)</text>
+  <rect x="860" y="464" width="239.5" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="471" width="215.6" height="7" rx="2" fill="#f59e0b"/>
+  <text x="1105.5" y="477" class="dim">135.1-&gt;121.6 (0.90x)</text>
+  <text x="852" y="498" text-anchor="end" class="lbl">Qwen4-35B Q8</text>
+  <text x="852" y="510" text-anchor="end" class="dim">strata</text>
+  <rect x="860" y="486" width="73.6" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="493" width="89.3" height="7" rx="2" fill="#10b981"/>
+  <text x="955.3" y="499" class="val">41.5-&gt;50.4 (1.21x)</text>
+  <rect x="860" y="502" width="63.9" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="509" width="101.2" height="7" rx="2" fill="#38bdf8"/>
+  <text x="967.2" y="515" class="dim">36.0-&gt;57.1 (1.58x)</text>
+  <text x="852" y="536" text-anchor="end" class="lbl">QFN-80B IQ3</text>
+  <text x="852" y="548" text-anchor="end" class="dim">strata</text>
+  <rect x="860" y="524" width="30.2" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="531" width="47.7" height="7" rx="2" fill="#10b981"/>
+  <text x="913.7" y="537" class="val">17.0-&gt;26.9 (1.58x)</text>
+  <rect x="860" y="540" width="35.5" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="547" width="50.3" height="7" rx="2" fill="#38bdf8"/>
+  <text x="916.3" y="553" class="dim">20.0-&gt;28.4 (1.42x)</text>
+  <text x="852" y="574" text-anchor="end" class="lbl">Qwen3.6 IQ3</text>
+  <text x="852" y="586" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="562" width="189.8" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="569" width="212.5" height="7" rx="2" fill="#10b981"/>
+  <text x="1078.5" y="575" class="val">107.1-&gt;119.9 (1.12x)</text>
+  <rect x="860" y="578" width="266.2" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="585" width="301.1" height="7" rx="2" fill="#38bdf8"/>
+  <text x="1167.1" y="591" class="dim">150.2-&gt;169.8 (1.13x)</text>
+  <text x="852" y="612" text-anchor="end" class="lbl">Gemma4-26B Q4</text>
+  <text x="852" y="624" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="600" width="144.0" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="607" width="148.5" height="7" rx="2" fill="#10b981"/>
+  <text x="1014.5" y="613" class="val">81.2-&gt;83.8 (1.03x)</text>
+  <rect x="860" y="616" width="211.2" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="623" width="238.2" height="7" rx="2" fill="#38bdf8"/>
+  <text x="1104.2" y="629" class="dim">119.1-&gt;134.4 (1.13x)</text>
+  <text x="852" y="650" text-anchor="end" class="lbl">Ink2 GSQ IQ3</text>
+  <text x="852" y="662" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="638" width="105.5" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="645" width="121.3" height="7" rx="2" fill="#10b981"/>
+  <text x="987.3" y="651" class="val">59.5-&gt;68.4 (1.15x)</text>
+  <rect x="860" y="654" width="117.6" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="661" width="142.3" height="7" rx="2" fill="#38bdf8"/>
+  <text x="1008.3" y="667" class="dim">66.3-&gt;80.3 (1.21x)</text>
+  <text x="852" y="688" text-anchor="end" class="lbl">Ink2 UD-Q4_K_XL</text>
+  <text x="852" y="700" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="860" y="676" width="85.3" height="6" rx="2" fill="#475569"/>
+  <rect x="860" y="683" width="81.4" height="7" rx="2" fill="#f59e0b"/>
+  <text x="951.3" y="689" class="val">48.1-&gt;45.9 (0.95x)</text>
+  <rect x="860" y="692" width="96.6" height="6" rx="2" fill="#334155"/>
+  <rect x="860" y="699" width="96.2" height="7" rx="2" fill="#38bdf8"/>
+  <text x="962.6" y="705" class="dim">54.5-&gt;54.3 (1.00x)</text>
+</svg>
+

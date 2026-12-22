@@ -3227,7 +3227,7 @@ bool q2_0_warp_rows_on() {
         const bool ok = cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
                         cudaDeviceGetAttribute(&mnr, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess;
         if (!ok) cudaGetLastError();
-        on[dev] = ok && (maj == 7 && mnr == 5) ? 1 : -1;   // Turing default on (STRATA_Q2_WARP=0 disables)
+        on[dev] = ok && (maj > 7 || (maj == 7 && mnr >= 5)) ? 1 : -1;   // Turing + Ampere+ default on (STRATA_Q2_WARP=0 disables)
     }
     return on[dev] > 0;
 }

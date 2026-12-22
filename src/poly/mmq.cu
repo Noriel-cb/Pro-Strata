@@ -84,6 +84,12 @@ __device__ __forceinline__ float mmq_situ(float a, float b, float s, float beta,
     return act * lin;
 }
 
+__device__ __forceinline__ float mmq_relu_sqr_clamp(float x, float limit) {
+    if (x <= 0.0f) return 0.0f;
+    const float y = limit > 0.0f ? limit * tanhf(x * (1.0f / limit)) : x;
+    return y * y;
+}
+
 template <mmq_q8_1_ds_layout ds_layout, int ACT>
 __global__ void quantize_act_mmq_q8_1_kernel(
         const float* __restrict__ gu, void* __restrict__ vy,
@@ -97,6 +103,14 @@ __global__ void quantize_act_mmq_q8_1_kernel(
     const int row = (int) blockIdx.x;
     float4 xi = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
     if (i0 < cols) {
+        if constexpr (ACT == 3) {
+            const float* ur = gu + (size_t) row * (size_t) cols + (size_t) i0;
+            const float4 uv = *reinterpret_cast<const float4*>(ur);
+            xi.x = mmq_relu_sqr_clamp(uv.x, p0);
+            xi.y = mmq_relu_sqr_clamp(uv.y, p0);
+            xi.z = mmq_relu_sqr_clamp(uv.z, p0);
+            xi.w = mmq_relu_sqr_clamp(uv.w, p0);
+        } else {
         const float* gr = gu + (size_t) row * (2 * (size_t) cols) + (size_t) i0;
         const float4 gv = *reinterpret_cast<const float4*>(gr);
         const float4 uv = *reinterpret_cast<const float4*>(gr + cols);
@@ -127,6 +141,7 @@ __global__ void quantize_act_mmq_q8_1_kernel(
             xi.y = mmq_situ(gv.y, uv.y, s, p0, p1);
             xi.z = mmq_situ(gv.z, uv.z, s, p0, p1);
             xi.w = mmq_situ(gv.w, uv.w, s, p0, p1);
+        }
         }
     }
 
@@ -309,6 +324,12 @@ bool Mmq::quantize_geglu(const float* gate_up, void* xq, int type, int64_t cols,
 bool Mmq::quantize_situ(const float* gate_up, void* xq, int type, int64_t cols, int64_t rows,
                         const SituGroups& sg, float beta, float linear_beta, void* stream) {
     return launch_quantize_act<2>(gate_up, xq, type, cols, rows, beta, linear_beta, sg, stream);
+}
+
+bool Mmq::quantize_relu_sqr(const float* up, void* xq, int type, int64_t cols, int64_t rows,
+                            float limit, void* stream) {
+    SituGroups sg{};
+    return launch_quantize_act<3>(up, xq, type, cols, rows, limit, 0.0f, sg, stream);
 }
 
 void Mmq::mul(const void* w, int type, int64_t w_rows, int64_t w_cols, size_t stride, int n, const void* xq,

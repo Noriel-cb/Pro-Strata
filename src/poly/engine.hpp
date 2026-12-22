@@ -149,6 +149,7 @@ struct Layer {
     bool cpu_only = false;   ///< the routed experts are computed on the CPU, never cached or batched on the card
     bool f32rows = false;    ///< cpu_only BF16 experts whose PROMPT batches go through moe_rows() by cuBLAS (batched())
     bool bf16_card = false;  ///< cpu_only BF16 experts that may hold cache slots, an answer's through gemv_bf16_warp() (moe())
+    bool no_gate = false;    ///< routed experts have only up + down (no gate tensor); exp_gate holds up, u_bytes == 0
     std::vector<float> gu_scale;   ///< per expert: what its gate and up products are multiplied by; empty: 1
     float* gu_scale_dev = nullptr; ///< gu_scale on the card, for moe_card()'s SITU; null: none there
     bool fixed = false;   ///< one token's launches can be recorded and replayed for the next ones (eval()): they
@@ -179,6 +180,7 @@ struct Layer {
                                        ///< 0 no (the architecture routes this layer on the host), -1 not tried
     // What a call of a few tokens hands the card, recorded (Engine::run()): by the call's tokens, and the head
     // also by Engine::head_key()
+    std::vector<void*> pre_route;      ///< early shortcut routing before attention (NemoChonk)
     std::vector<void*> heads;          ///< up to the router
     std::vector<void*> shared;         ///< the shared expert
     std::vector<void*> tail;           ///< after the experts
@@ -195,6 +197,7 @@ struct Stats {
                                    ///< (--stage-rows): misses, like cpu_experts
     int64_t swapped_experts = 0;   ///< experts that took a cached one's slot (follow())
     int64_t tail_experts = 0;      ///< a token's experts left out by Options::tail_skip
+    int64_t disk_misses = 0;       ///< decode CPU experts that missed pool_ and triggered disk reads
     double cpu_ms = 0, route_wait_ms = 0;
 };
 
@@ -343,6 +346,13 @@ public:
     void save_rows(int64_t first, int64_t n, uint8_t* dst);
     /// Rows [first, first + n) out of what save_rows wrote for [from, from + count).
     void load_rows(const uint8_t* src, int64_t from, int64_t count, int64_t first, int64_t n);
+
+    double diag_way_ms(int halves, int t) const {
+        return (halves >= 0 && halves <= 1 && t >= 1 && t <= 8) ? way_[halves][t].ms : 0.0;
+    }
+    int diag_way_n(int halves, int t) const {
+        return (halves >= 0 && halves <= 1 && t >= 1 && t <= 8) ? way_[halves][t].n : 0;
+    }
 
     const Stats& stats() const;
     /// Between requests, and once after the load: of the experts the card has, the pages of the half used most
@@ -501,10 +511,26 @@ protected:
     /// Which recording of a layer's head fits n tokens from pos().  Launches that are sized by the rows they read
     /// are recorded once for each size (room()), and the architecture numbers the sizes from 0.
     virtual int head_key(int il, int n) const { (void) il, (void) n; return 0; }
+    /// True when save_layer() only reads state written by layer_head() (not layer_tail()), allowing Stage 3 tail deferral with marks.
+    virtual bool save_layer_after_head() const { return false; }
+    /// True when moe_shared() writes shared expert output into fo_ (false when written directly into r_, e.g. NemoChonk).
+    virtual bool shared_in_fo() const { return true; }
+    /// True when layer il can compute shortcut routing & latent projection BEFORE attention (overlapping CPU MoE with GPU attn).
+    virtual bool early_route_head(int il, int n) const { (void) il; (void) n; return false; }
+    /// Runs pre-attention shortcut routing + D2H copy (called right before ev_ when early_route_head() is true).
+    virtual void layer_pre_route(Layer& L, int il, int n) { (void) L; (void) il; (void) n; }
+    /// Input tensor & Q8 availability for speculative next-layer router prefetch (pool_ahead).
+    virtual const float* router_input() const { return xn_; }
+    virtual bool router_has_q8() const { return true; }
     /// layer_head() takes step()'s rows in one call: the products for every row at once, and each row's recurrent
     /// state and attention rows from its own sequence (rows_of_, seq_state(), seq_buf()), its position from at_.
     /// Otherwise step() runs the head a row at a time, with the row's sequence bound.
     virtual bool batch_heads() const { return false; }
+    /// layer_tail() is row-wise stateless across sequences and can take all n rows of step() in one call.
+    /// Architectures whose layer_tail() reads or updates per-sequence state (Inkling2's post-FFN conv4 history
+    /// and drafter capture ring) override this to false so step() runs layer_tail() per sequence and each sequence
+    /// keeps its own recorded Layer::tail graphs.
+    virtual bool batch_tails() const { return true; }
     /// While step() runs a head in one call: each row's sequence and position, row after row; else null.
     struct Row {
         int seq;
@@ -593,6 +619,8 @@ protected:
     bool card_ready() const;
     /// Whether layer il_at alone has all of its routed experts in VRAM and can run moe_card() on the card.
     bool layer_card_ready(int il_at) const;
+    /// Whether >= 75% of MoE layers are card-ready (splitting into halves would read dense weights twice and skip moe_card).
+    bool mostly_card_ready() const;
     bool moe_card(Layer& L, int il, int n);
     /// Whether n tokens take layer L's routed experts as a prompt batch, through MMQ (moe_rows()), and not a few at
     /// a time (moe()).
@@ -605,10 +633,12 @@ protected:
     void* record(F&& work);
     void* record_fn(const std::function<void()>& work);
     void moe_rows(Layer& L, int il, int n);
-    void stage_to(uint8_t* dst, const Layer& L, const int32_t* experts, int m, void* stream, bool alone = false);
+    void stage_to(uint8_t* dst, const Layer& L, const int32_t* experts, int m, void* stream, bool alone = false,
+                  const int32_t* pool_capture = nullptr);
     void stage(const Layer& L, const int32_t* experts, int m, void* stream, bool alone = false);
     bool primo_round_major_layer(int il_at, const int32_t* tokens, int n, int64_t pos0, const Mark* marks,
-                                 bool host, float* r0, size_t part, size_t r_row, size_t r_bytes, bool last_turn);
+                                 bool host, float* r0, size_t part, size_t r_row, size_t r_bytes, bool last_turn,
+                                 int& pending_tail_il);
     void free_primo_scratch();
     void mind_memory();
     void follow(int written);
@@ -746,12 +776,17 @@ protected:
     long long* at_ = nullptr;     ///< on the card: {pos(), turn(pos())}, and the same for a window's later tokens
     long long* h_at_ = nullptr;   ///< pinned
     bool recording_ = false;      ///< a layer's launches are being recorded: positions are read from at_
+    bool pre_routed_ = false;     ///< inside layer_head(): layer_pre_route() already ran before ev_
     bool recorded_ = false;       ///< took_record()
 
     // geometry
     int n_embd_ = 0, n_layer_ = 0, n_vocab_ = 0;
     int n_ff_ = 0;            ///< a dense FFN's width, in the architectures that have one
     int n_expert_ = 0, n_used_ = 0, n_ff_exp_ = 0, n_ff_shexp_ = 0, n_moe_ = 0, n_owned_moe_ = 0;
+    int exp_dim_ = 0;         ///< routed experts' input/output width (0: n_embd_; nemochonk: moe_latent_size)
+    int moe_dim() const { return exp_dim_ > 0 ? exp_dim_ : n_embd_; }
+    bool no_gate_ = false;    ///< routed experts have no gate projection (up + activation + down)
+    float relu_sqr_clamp_ = 0.f; ///< tanh soft-clamp scale for ReLU^2 activation on no_gate_ experts (nemochonk: 16)
     int rows_ = 1;            ///< tokens the scratch is sized for
     int read_rows_ = 1;       ///< the most tokens read() takes
     // read()'s calls between two layers: r_ holds two calls' rows, and with more calls than that the others'
@@ -831,6 +866,7 @@ protected:
         std::vector<Buf> bufs;
         std::vector<Image> images;
         std::vector<std::vector<void*>> heads;   ///< Layer::heads, by layer
+        std::vector<std::vector<void*>> tails;   ///< Layer::tail, by layer (used when !batch_tails())
         std::map<std::vector<int>, void*> passes;
         void* tail = nullptr;
         std::map<int, void*> wtail;
@@ -935,9 +971,12 @@ protected:
     float* h_pm_fo_ = nullptr;                    ///< primo round-major: pinned fo_ accumulator across calls
     float* h_pm_carry_ = nullptr;                 ///< primo round-major: pinned tail_carry() across calls
     int32_t* h_pm_tab_[2] = {};                   ///< primo round-major: 2-slot pinned per-call CSR/bounds tables
+    int32_t* h_pm_ids_ = nullptr;                 ///< primo round-major: pinned routed expert IDs across calls
+    float* h_pm_w_ = nullptr;                     ///< primo round-major: pinned routed expert weights across calls
     int h_pm_rows_ = 0;
     int h_pm_carry_w_ = 0;
     size_t h_pm_tab_bytes_ = 0;
+    size_t h_pm_id_cap_ = 0;
     void* up_ = nullptr;                          ///< the stream of the uploads that start before the routing
     void* ev_ahead_ = nullptr;                    ///< marks the last of them
     void* ev_free_ = nullptr;                     ///< marks a layer's last read of the staging buffer
@@ -970,6 +1009,24 @@ protected:
     double share_[5] = {0.25, 0.25, 0.25, 0.25, 0.25};   ///< the CPU's share of spare_, by the call's tokens:
                                                          ///< under 64, from 64, 128, 256 and 512
     std::unique_ptr<Workers> stagers_;   ///< fill the staging buffers meanwhile
+    bool primo_defer_cached_ok(const Layer& L, bool host) const;
+    void launch_primo_pre_stage(int il_at, int n, bool host, void* ev_s0 = nullptr, void* ev_s1 = nullptr);
+    void wait_primo_pre_stage_r0();
+    void wait_primo_pre_stage();
+    struct PendingPreStage {
+        int il = -1;
+        int m0 = 0;   ///< count staged into slot_buf[0]
+        int m1 = 0;   ///< count staged into slot_buf[1] (0 when single-round pre-stage)
+        std::vector<int32_t> exps;
+        std::vector<uint8_t> in_pre;
+        std::vector<int32_t> pool_cap;   ///< per-expert free pool_ slot assigned for zero-I/O warmup (-1 = none)
+        bool active = false;
+        std::atomic<bool> r0_done{false};
+        std::mutex r0_m;
+        std::condition_variable r0_cv;
+    } pre_pending_;
+    struct PreStage;
+    std::unique_ptr<PreStage> pre_stage_; ///< persistent 1-thread async Round-0 pre-stager (keeps DirectReader scratch warm)
 
     // The cache follows what is written (follow()).  It is filled for the average answer; while one is written,
     // the experts it keeps routing to and the cache lacks are copied over the cached ones it uses least, by a
@@ -1120,12 +1177,12 @@ protected:
         bool on = false;
         double embed = 0, ctrl = 0, proj = 0, conv = 0, attn = 0, out = 0, ffn_in = 0;
         double route = 0, moe_cached = 0, moe_stage = 0, moe_staged = 0, moe_sum = 0;
-        double tail = 0, res_copy = 0, primo_s1 = 0, primo_s2 = 0, primo_s3 = 0, draft = 0;
+        double tail = 0, res_copy = 0, primo_s1 = 0, primo_s2 = 0, primo_s2_io = 0, primo_s3 = 0, draft = 0;
         int primo_layers = 0, read_calls = 0;
         void reset() {
             embed = ctrl = proj = conv = attn = out = ffn_in = 0;
             route = moe_cached = moe_stage = moe_staged = moe_sum = 0;
-            tail = res_copy = primo_s1 = primo_s2 = primo_s3 = draft = 0;
+            tail = res_copy = primo_s1 = primo_s2 = primo_s2_io = primo_s3 = draft = 0;
             primo_layers = read_calls = 0;
         }
     } prof_;

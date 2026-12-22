@@ -4,102 +4,104 @@
     .title { font-size: 19.5px; font-weight: 700; fill: #f8fafc; }
     .ptitle { font-size: 14px; font-weight: 700; fill: #e2e8f0; }
     .meta { font-size: 10.8px; fill: #94a3b8; }
-    .axis { font-size: 9.5px; fill: #cbd5e1; }
+    .axis { font-size: 9.8px; fill: #cbd5e1; }
     .val { font-size: 10px; font-weight: 700; fill: #f8fafc; }
+    .bval { font-size: 9px; fill: #94a3b8; }
   </style>
   <rect width="1360" height="640" fill="#0f172a" rx="10"/>
-  <rect x="18" y="14" width="66" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
-  <text x="51" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.03</text>
-  <text x="96" y="33" class="title">Steam Deck (RDNA2 gfx1033 HIP) — Prefill &amp; Decode Across All 5 Models (8K Context, ~2.8K-3.3K Prompt)</text>
-  <text x="48" y="54" class="meta">Models: Qwen4-35B UD-IQ3_XXS &amp; UD-IQ4_XS (Vision+Embedded MTP, strata) | Qwen3.6 UD-IQ3_XXS | Gemma-4-26B UD-Q4_K_XL | Inkling GSQ Q2_K_XL (strata-poly)</text>
-  <text x="48" y="70" class="meta">Hardware: Steam Deck OLED / Van Gogh APU (AMD Custom APU 0405, Radeon RDNA2 gfx1033, 16 GB LPDDR5 shared memory, NVMe SSD) | SteamOS Linux 7.2.7 | ROCm 10.2 HIP (--cache-bias 1)</text>
-  <text x="58" y="104" class="ptitle">A. Long Prompt Prefill (~2.8K-3.3K tok, tok/s)</text>
-  <line x1="58" y1="528" x2="652" y2="528" stroke="#1e293b"/>
-  <text x="50" y="532" text-anchor="end" class="axis">0</text>
-  <line x1="58" y1="459.7" x2="652" y2="459.7" stroke="#1e293b"/>
-  <text x="50" y="463.7" text-anchor="end" class="axis">35</text>
-  <line x1="58" y1="391.3" x2="652" y2="391.3" stroke="#1e293b"/>
-  <text x="50" y="395.3" text-anchor="end" class="axis">70</text>
-  <line x1="58" y1="323" x2="652" y2="323" stroke="#1e293b"/>
-  <text x="50" y="327" text-anchor="end" class="axis">105</text>
-  <line x1="58" y1="254.7" x2="652" y2="254.7" stroke="#1e293b"/>
-  <text x="50" y="258.7" text-anchor="end" class="axis">140</text>
-  <line x1="58" y1="186.3" x2="652" y2="186.3" stroke="#1e293b"/>
-  <text x="50" y="190.3" text-anchor="end" class="axis">175</text>
-  <line x1="58" y1="118" x2="652" y2="118" stroke="#1e293b"/>
-  <text x="50" y="122" text-anchor="end" class="axis">210</text>
-  <line x1="397.4" y1="118" x2="397.4" y2="528" stroke="#334155" stroke-dasharray="4,4"/>
-  <rect x="77.4" y="144.7" width="46" height="383.3" rx="3" fill="#f59e0b"/>
-  <text x="100.4" y="139.7" text-anchor="middle" class="val">196.3</text>
-  <text x="100.4" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ3</text>
-  <text x="100.4" y="558" text-anchor="middle" class="axis">q8_0</text>
-  <rect x="162.3" y="167.2" width="46" height="360.8" rx="3" fill="#fbbf24"/>
-  <text x="185.3" y="162.2" text-anchor="middle" class="val">184.8</text>
-  <text x="185.3" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ3</text>
-  <text x="185.3" y="558" text-anchor="middle" class="axis">q4_0</text>
-  <rect x="247.1" y="145.3" width="46" height="382.7" rx="3" fill="#ec4899"/>
-  <text x="270.1" y="140.3" text-anchor="middle" class="val">196.0</text>
-  <text x="270.1" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ4</text>
-  <text x="270.1" y="558" text-anchor="middle" class="axis">q8_0</text>
-  <rect x="332" y="155.5" width="46" height="372.5" rx="3" fill="#f472b6"/>
-  <text x="355" y="150.5" text-anchor="middle" class="val">190.8</text>
-  <text x="355" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ4</text>
-  <text x="355" y="558" text-anchor="middle" class="axis">q4_0</text>
-  <rect x="416.9" y="222.3" width="46" height="305.7" rx="3" fill="#8b5cf6"/>
-  <text x="439.9" y="217.3" text-anchor="middle" class="val">156.6</text>
-  <text x="439.9" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen 3.6</text>
-  <text x="439.9" y="558" text-anchor="middle" class="axis">q8_0</text>
-  <rect x="501.7" y="170.1" width="46" height="357.9" rx="3" fill="#10b981"/>
-  <text x="524.7" y="165.1" text-anchor="middle" class="val">183.3</text>
-  <text x="524.7" y="545" text-anchor="middle" class="axis" font-weight="700">Gemma 4</text>
-  <text x="524.7" y="558" text-anchor="middle" class="axis">int8 MTP</text>
-  <rect x="586.6" y="394.5" width="46" height="133.5" rx="3" fill="#06b6d4"/>
-  <text x="609.6" y="389.5" text-anchor="middle" class="val">68.4</text>
-  <text x="609.6" y="545" text-anchor="middle" class="axis" font-weight="700">Inkling GSQ</text>
-  <text x="609.6" y="558" text-anchor="middle" class="axis">Q2 DSpark</text>
-  <text x="726" y="104" class="ptitle">B. Decode Throughput (tok/s, --cache-bias 1 + MTP/DSpark)</text>
-  <line x1="726" y1="528" x2="1320" y2="528" stroke="#1e293b"/>
-  <text x="718" y="532" text-anchor="end" class="axis">0</text>
-  <line x1="726" y1="459.7" x2="1320" y2="459.7" stroke="#1e293b"/>
-  <text x="718" y="463.7" text-anchor="end" class="axis">5</text>
-  <line x1="726" y1="391.3" x2="1320" y2="391.3" stroke="#1e293b"/>
-  <text x="718" y="395.3" text-anchor="end" class="axis">10</text>
-  <line x1="726" y1="323" x2="1320" y2="323" stroke="#1e293b"/>
-  <text x="718" y="327" text-anchor="end" class="axis">15</text>
-  <line x1="726" y1="254.7" x2="1320" y2="254.7" stroke="#1e293b"/>
-  <text x="718" y="258.7" text-anchor="end" class="axis">20</text>
-  <line x1="726" y1="186.3" x2="1320" y2="186.3" stroke="#1e293b"/>
-  <text x="718" y="190.3" text-anchor="end" class="axis">25</text>
-  <line x1="726" y1="118" x2="1320" y2="118" stroke="#1e293b"/>
-  <text x="718" y="122" text-anchor="end" class="axis">30</text>
-  <line x1="1065.4" y1="118" x2="1065.4" y2="528" stroke="#334155" stroke-dasharray="4,4"/>
-  <rect x="745.4" y="335.3" width="46" height="192.7" rx="3" fill="#f59e0b"/>
-  <text x="768.4" y="330.3" text-anchor="middle" class="val">14.1</text>
-  <text x="768.4" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ3</text>
-  <text x="768.4" y="558" text-anchor="middle" class="axis">q8_0</text>
-  <rect x="830.3" y="167.2" width="46" height="360.8" rx="3" fill="#fbbf24"/>
-  <text x="853.3" y="162.2" text-anchor="middle" class="val">26.4</text>
-  <text x="853.3" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ3</text>
-  <text x="853.3" y="558" text-anchor="middle" class="axis">q4_0</text>
-  <rect x="915.1" y="357.2" width="46" height="170.8" rx="3" fill="#ec4899"/>
-  <text x="938.1" y="352.2" text-anchor="middle" class="val">12.5</text>
-  <text x="938.1" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ4</text>
-  <text x="938.1" y="558" text-anchor="middle" class="axis">q8_0</text>
-  <rect x="1000" y="163.1" width="46" height="364.9" rx="3" fill="#f472b6"/>
-  <text x="1023" y="158.1" text-anchor="middle" class="val">26.7</text>
-  <text x="1023" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ4</text>
-  <text x="1023" y="558" text-anchor="middle" class="axis">q4_0</text>
-  <rect x="1084.9" y="317.5" width="46" height="210.5" rx="3" fill="#8b5cf6"/>
-  <text x="1107.9" y="312.5" text-anchor="middle" class="val">15.4</text>
-  <text x="1107.9" y="545" text-anchor="middle" class="axis" font-weight="700">Qwen 3.6</text>
-  <text x="1107.9" y="558" text-anchor="middle" class="axis">q8_0</text>
-  <rect x="1169.7" y="340.8" width="46" height="187.2" rx="3" fill="#10b981"/>
-  <text x="1192.7" y="335.8" text-anchor="middle" class="val">13.7</text>
-  <text x="1192.7" y="545" text-anchor="middle" class="axis" font-weight="700">Gemma 4</text>
-  <text x="1192.7" y="558" text-anchor="middle" class="axis">int8 MTP</text>
-  <rect x="1254.6" y="437.8" width="46" height="90.2" rx="3" fill="#06b6d4"/>
-  <text x="1277.6" y="432.8" text-anchor="middle" class="val">6.6</text>
-  <text x="1277.6" y="545" text-anchor="middle" class="axis" font-weight="700">Inkling GSQ</text>
-  <text x="1277.6" y="558" text-anchor="middle" class="axis">Q2 DSpark</text>
-  <text x="48" y="618" class="meta">Qwen4-35B UD-IQ3_XXS leads Steam Deck prefill at 196.3 tok/s (q8_0) and 26.4 tok/s decode (q4_0); UD-IQ4_XS delivers 196.0 tok/s prefill (q8_0) and 26.7 tok/s decode (q4_0) with Vision + Embedded MTP. 8/8 Deck HIP &amp; CPU suites PASS.</text>
+  <rect x="18" y="14" width="76" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="56" y="30" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ecfdf5">v0.1.04</text>
+  <text x="106" y="33" class="title">Steam Deck OLED (gfx1033 HIP) — v0.1.02 (muted) vs Round-8 / v0.1.04 (solid) Across All 5 Models (8K ctx, Vision+MTP)</text>
+  <text x="48" y="54" class="meta">Hardware: Steam Deck OLED / Van Gogh APU (Radeon RDNA2 gfx1033, 16 GB LPDDR5, NVMe SSD) | SteamOS Linux 7.2.7 | ROCm 10.2 HIP | AC Mains (ACAD=1) | --cache-bias 1</text>
+  <text x="48" y="70" class="meta">Exact README v0.1.02 spec: 8K ctx, q8_0/int8 KV, --mmproj on Qwen4 IQ3/IQ4 &amp; Inkling GSQ Q2, strata-mtp asserted active on BOTH arms, max_tokens=64</text>
+  <text x="58" y="104" class="ptitle">A. Long Prompt Prefill (~3.9K-4.2K tok, tok/s) — v0.1.02 vs Round 8</text>
+  <line x1="58" y1="528.0" x2="652" y2="528.0" stroke="#1e293b"/>
+  <text x="50" y="532.0" text-anchor="end" class="axis">0</text>
+  <line x1="58" y1="454.2" x2="652" y2="454.2" stroke="#1e293b"/>
+  <text x="50" y="458.2" text-anchor="end" class="axis">40</text>
+  <line x1="58" y1="380.4" x2="652" y2="380.4" stroke="#1e293b"/>
+  <text x="50" y="384.4" text-anchor="end" class="axis">80</text>
+  <line x1="58" y1="306.5" x2="652" y2="306.5" stroke="#1e293b"/>
+  <text x="50" y="310.5" text-anchor="end" class="axis">120</text>
+  <line x1="58" y1="232.7" x2="652" y2="232.7" stroke="#1e293b"/>
+  <text x="50" y="236.7" text-anchor="end" class="axis">160</text>
+  <line x1="58" y1="158.9" x2="652" y2="158.9" stroke="#1e293b"/>
+  <text x="50" y="162.9" text-anchor="end" class="axis">200</text>
+  <text x="726" y="104" class="ptitle">B. Decode Throughput (tok/s, --cache-bias 1 + MTP/DSpark) — v0.1.02 vs Round 8</text>
+  <line x1="726" y1="528.0" x2="1320" y2="528.0" stroke="#1e293b"/>
+  <text x="718" y="532.0" text-anchor="end" class="axis">0</text>
+  <line x1="726" y1="460.3" x2="1320" y2="460.3" stroke="#1e293b"/>
+  <text x="718" y="464.3" text-anchor="end" class="axis">4</text>
+  <line x1="726" y1="392.7" x2="1320" y2="392.7" stroke="#1e293b"/>
+  <text x="718" y="396.7" text-anchor="end" class="axis">8</text>
+  <line x1="726" y1="325.0" x2="1320" y2="325.0" stroke="#1e293b"/>
+  <text x="718" y="329.0" text-anchor="end" class="axis">12</text>
+  <line x1="726" y1="257.3" x2="1320" y2="257.3" stroke="#1e293b"/>
+  <text x="718" y="261.3" text-anchor="end" class="axis">16</text>
+  <line x1="726" y1="189.7" x2="1320" y2="189.7" stroke="#1e293b"/>
+  <text x="718" y="193.7" text-anchor="end" class="axis">20</text>
+  <line x1="726" y1="122.0" x2="1320" y2="122.0" stroke="#1e293b"/>
+  <text x="718" y="126.0" text-anchor="end" class="axis">24</text>
+  <rect x="76.0" y="238.9" width="34" height="289.1" rx="3" fill="#f59e0b" fill-opacity="0.35" stroke="#f59e0b" stroke-opacity="0.7"/>
+  <text x="93.0" y="233.9" text-anchor="middle" class="bval">156.6</text>
+  <rect x="116.0" y="166.4" width="38" height="361.6" rx="3" fill="#f59e0b"/>
+  <text x="135.0" y="161.4" text-anchor="middle" class="val">195.9</text>
+  <text x="115.0" y="546" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ3</text>
+  <text x="115.0" y="560" text-anchor="middle" class="axis">q8_0 Vis+MTP</text>
+  <rect x="744.0" y="290.3" width="34" height="237.7" rx="3" fill="#f59e0b" fill-opacity="0.35" stroke="#f59e0b" stroke-opacity="0.7"/>
+  <text x="761.0" y="285.3" text-anchor="middle" class="bval">14.1</text>
+  <rect x="784.0" y="221.6" width="38" height="306.4" rx="3" fill="#f59e0b"/>
+  <text x="803.0" y="216.6" text-anchor="middle" class="val">18.1</text>
+  <text x="783.0" y="546" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ3</text>
+  <text x="783.0" y="560" text-anchor="middle" class="axis">q8_0 Vis+MTP</text>
+  <rect x="194.8" y="250.9" width="34" height="277.1" rx="3" fill="#ec4899" fill-opacity="0.35" stroke="#ec4899" stroke-opacity="0.7"/>
+  <text x="211.8" y="245.9" text-anchor="middle" class="bval">150.1</text>
+  <rect x="234.8" y="178.6" width="38" height="349.4" rx="3" fill="#ec4899"/>
+  <text x="253.8" y="173.6" text-anchor="middle" class="val">189.4</text>
+  <text x="233.8" y="546" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ4</text>
+  <text x="233.8" y="560" text-anchor="middle" class="axis">q8_0 Vis+MTP</text>
+  <rect x="862.8" y="256.1" width="34" height="271.9" rx="3" fill="#ec4899" fill-opacity="0.35" stroke="#ec4899" stroke-opacity="0.7"/>
+  <text x="879.8" y="251.1" text-anchor="middle" class="bval">16.1</text>
+  <rect x="902.8" y="299.6" width="38" height="228.4" rx="3" fill="#ec4899"/>
+  <text x="921.8" y="294.6" text-anchor="middle" class="val">13.5</text>
+  <text x="901.8" y="546" text-anchor="middle" class="axis" font-weight="700">Qwen4 IQ4</text>
+  <text x="901.8" y="560" text-anchor="middle" class="axis">q8_0 Vis+MTP</text>
+  <rect x="313.6" y="223.8" width="34" height="304.2" rx="3" fill="#8b5cf6" fill-opacity="0.35" stroke="#8b5cf6" stroke-opacity="0.7"/>
+  <text x="330.6" y="218.8" text-anchor="middle" class="bval">164.9</text>
+  <rect x="353.6" y="252.5" width="38" height="275.5" rx="3" fill="#8b5cf6"/>
+  <text x="372.6" y="247.5" text-anchor="middle" class="val">149.3</text>
+  <text x="352.6" y="546" text-anchor="middle" class="axis" font-weight="700">Qwen 3.6</text>
+  <text x="352.6" y="560" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="981.6" y="241.8" width="34" height="286.2" rx="3" fill="#8b5cf6" fill-opacity="0.35" stroke="#8b5cf6" stroke-opacity="0.7"/>
+  <text x="998.6" y="236.8" text-anchor="middle" class="bval">16.9</text>
+  <rect x="1021.6" y="161.4" width="38" height="366.6" rx="3" fill="#8b5cf6"/>
+  <text x="1040.6" y="156.4" text-anchor="middle" class="val">21.7</text>
+  <text x="1020.6" y="546" text-anchor="middle" class="axis" font-weight="700">Qwen 3.6</text>
+  <text x="1020.6" y="560" text-anchor="middle" class="axis">q8_0</text>
+  <rect x="432.4" y="213.1" width="34" height="314.9" rx="3" fill="#10b981" fill-opacity="0.35" stroke="#10b981" stroke-opacity="0.7"/>
+  <text x="449.4" y="208.1" text-anchor="middle" class="bval">170.6</text>
+  <rect x="472.4" y="131.6" width="38" height="396.4" rx="3" fill="#10b981"/>
+  <text x="491.4" y="126.6" text-anchor="middle" class="val">214.8</text>
+  <text x="471.4" y="546" text-anchor="middle" class="axis" font-weight="700">Gemma 4</text>
+  <text x="471.4" y="560" text-anchor="middle" class="axis">int8 MTP</text>
+  <rect x="1100.4" y="278.3" width="34" height="249.7" rx="3" fill="#10b981" fill-opacity="0.35" stroke="#10b981" stroke-opacity="0.7"/>
+  <text x="1117.4" y="273.3" text-anchor="middle" class="bval">14.8</text>
+  <rect x="1140.4" y="289.8" width="38" height="238.2" rx="3" fill="#10b981"/>
+  <text x="1159.4" y="284.8" text-anchor="middle" class="val">14.1</text>
+  <text x="1139.4" y="546" text-anchor="middle" class="axis" font-weight="700">Gemma 4</text>
+  <text x="1139.4" y="560" text-anchor="middle" class="axis">int8 MTP</text>
+  <rect x="551.2" y="442.8" width="34" height="85.2" rx="3" fill="#06b6d4" fill-opacity="0.35" stroke="#06b6d4" stroke-opacity="0.7"/>
+  <text x="568.2" y="437.8" text-anchor="middle" class="bval">46.2</text>
+  <rect x="591.2" y="373.4" width="38" height="154.6" rx="3" fill="#06b6d4"/>
+  <text x="610.2" y="368.4" text-anchor="middle" class="val">83.8</text>
+  <text x="590.2" y="546" text-anchor="middle" class="axis" font-weight="700">Inkling GSQ</text>
+  <text x="590.2" y="560" text-anchor="middle" class="axis">Q2 Vis+DS</text>
+  <rect x="1219.2" y="421.8" width="34" height="106.2" rx="3" fill="#06b6d4" fill-opacity="0.35" stroke="#06b6d4" stroke-opacity="0.7"/>
+  <text x="1236.2" y="416.8" text-anchor="middle" class="bval">6.3</text>
+  <rect x="1259.2" y="423.8" width="38" height="104.2" rx="3" fill="#06b6d4"/>
+  <text x="1278.2" y="418.8" text-anchor="middle" class="val">6.2</text>
+  <text x="1258.2" y="546" text-anchor="middle" class="axis" font-weight="700">Inkling GSQ</text>
+  <text x="1258.2" y="560" text-anchor="middle" class="axis">Q2 Vis+DS</text>
+  <text x="48" y="618" class="meta">5/5 Deck models interleaved A/B (v0.1.02 muted left vs Round-8 solid right): Qwen4 IQ3 195.9 / 18.1 (+25% PP / +29% TG); Gemma-4 214.8 (+26% PP); Qwen3.6 21.7 (+28% TG); Ink2 GSQ Q2 83.8 PP (1.81x long / 2.87x short).</text>
 </svg>
+

@@ -1,0 +1,101 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="520" viewBox="0 0 1400 520">
+  <style>
+    text { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    .title { font-size: 18px; font-weight: 700; fill: #f8fafc; }
+    .meta { font-size: 11px; fill: #94a3b8; }
+    .panel { font-size: 13px; font-weight: 700; fill: #e2e8f0; }
+    .lbl { font-size: 11px; fill: #e2e8f0; }
+    .val { font-size: 10.5px; font-weight: 700; fill: #f8fafc; }
+    .dim { font-size: 10px; fill: #94a3b8; }
+  </style>
+  <rect width="1400" height="520" fill="#0f172a" rx="10"/>
+  <rect x="18" y="14" width="88" height="24" rx="12" fill="#065f46" stroke="#10b981" stroke-width="1.2"/>
+  <text x="62" y="30" text-anchor="middle" font-size="11" font-weight="700" fill="#ecfdf5">Round 8</text>
+  <text x="118" y="32" class="title">Steam Deck OLED (gfx1033, ROCm 10.2 HIP) -- v0.1.02 vs Round 8 (--cache-bias 1, AC Verified)</text>
+  <text x="20" y="54" class="meta">AC mains verified (ACAD/online=1, 15W TDP) | Vision (mmproj) + MTP/DSpark active | MemoryMax=12G, Peak GTT &lt;= 7.15 GiB | 6/10 cb=0 replies exact</text>
+  <rect x="20" y="72" width="670" height="428" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="36" y="98" class="panel">Prefill (tok/s) -- Short ~1.2K (top) &amp; Long ~4K (bottom) | GeoMean 1.25x (+25.1%)</text>
+  <rect x="710" y="72" width="670" height="428" rx="8" fill="#111c33" stroke="#1e293b"/>
+  <text x="726" y="98" class="panel">Decode (tok/s) -- Short (top) &amp; Long (bottom) | GeoMean 1.09x (+9.1%)</text>
+  <text x="165" y="148" text-anchor="end" class="lbl">Qwen4-35B IQ3_XXS</text>
+  <text x="165" y="162" text-anchor="end" class="dim">strata</text>
+  <rect x="175" y="128" width="167.9" height="10" rx="2" fill="#475569"/>
+  <rect x="175" y="140" width="227.8" height="11" rx="2" fill="#10b981"/>
+  <text x="410.8" y="148" class="val">105.0-&gt;142.4 (1.36x)</text>
+  <rect x="175" y="156" width="250.6" height="10" rx="2" fill="#334155"/>
+  <rect x="175" y="168" width="313.5" height="11" rx="2" fill="#38bdf8"/>
+  <text x="496.5" y="176" class="dim">156.6-&gt;195.9 (1.25x)</text>
+  <text x="855" y="148" text-anchor="end" class="lbl">Qwen4-35B IQ3_XXS</text>
+  <text x="855" y="162" text-anchor="end" class="dim">strata</text>
+  <rect x="865" y="128" width="211.1" height="10" rx="2" fill="#475569"/>
+  <rect x="865" y="140" width="227.4" height="11" rx="2" fill="#10b981"/>
+  <text x="1100.4" y="148" class="val">14.07-&gt;15.16 (1.08x)</text>
+  <rect x="865" y="156" width="210.8" height="10" rx="2" fill="#334155"/>
+  <rect x="865" y="168" width="271.7" height="11" rx="2" fill="#38bdf8"/>
+  <text x="1144.7" y="176" class="dim">14.05-&gt;18.11 (1.29x)</text>
+  <text x="165" y="221" text-anchor="end" class="lbl">Qwen4-35B IQ4_XS</text>
+  <text x="165" y="235" text-anchor="end" class="dim">strata</text>
+  <rect x="175" y="201" width="170.2" height="10" rx="2" fill="#475569"/>
+  <rect x="175" y="213" width="201.0" height="11" rx="2" fill="#10b981"/>
+  <text x="384.0" y="221" class="val">106.4-&gt;125.6 (1.18x)</text>
+  <rect x="175" y="229" width="240.2" height="10" rx="2" fill="#334155"/>
+  <rect x="175" y="241" width="303.0" height="11" rx="2" fill="#38bdf8"/>
+  <text x="486.0" y="249" class="dim">150.1-&gt;189.4 (1.26x)</text>
+  <text x="855" y="221" text-anchor="end" class="lbl">Qwen4-35B IQ4_XS</text>
+  <text x="855" y="235" text-anchor="end" class="dim">strata</text>
+  <rect x="865" y="201" width="174.5" height="10" rx="2" fill="#475569"/>
+  <rect x="865" y="213" width="169.2" height="11" rx="2" fill="#f59e0b"/>
+  <text x="1047.5" y="221" class="val">11.63-&gt;11.28 (0.97x)</text>
+  <rect x="865" y="229" width="241.1" height="10" rx="2" fill="#334155"/>
+  <rect x="865" y="241" width="202.5" height="11" rx="2" fill="#f59e0b"/>
+  <text x="1114.1" y="249" class="dim">16.07-&gt;13.50 (0.84x)</text>
+  <text x="165" y="294" text-anchor="end" class="lbl">Qwen3.6-35B IQ3_XXS</text>
+  <text x="165" y="308" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="175" y="274" width="161.2" height="10" rx="2" fill="#475569"/>
+  <rect x="175" y="286" width="93.6" height="11" rx="2" fill="#f59e0b"/>
+  <text x="344.2" y="294" class="val">100.7-&gt;58.5 (0.58x)</text>
+  <rect x="175" y="302" width="263.8" height="10" rx="2" fill="#334155"/>
+  <rect x="175" y="314" width="238.8" height="11" rx="2" fill="#f59e0b"/>
+  <text x="446.8" y="322" class="dim">164.9-&gt;149.3 (0.91x)</text>
+  <text x="855" y="294" text-anchor="end" class="lbl">Qwen3.6-35B IQ3_XXS</text>
+  <text x="855" y="308" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="865" y="274" width="200.9" height="10" rx="2" fill="#475569"/>
+  <rect x="865" y="286" width="221.0" height="11" rx="2" fill="#10b981"/>
+  <text x="1094.0" y="294" class="val">13.39-&gt;14.73 (1.10x)</text>
+  <rect x="865" y="302" width="253.8" height="10" rx="2" fill="#334155"/>
+  <rect x="865" y="314" width="325.1" height="11" rx="2" fill="#38bdf8"/>
+  <text x="1198.1" y="322" class="dim">16.92-&gt;21.67 (1.28x)</text>
+  <text x="165" y="367" text-anchor="end" class="lbl">Gemma4-26B Q4_K_XL</text>
+  <text x="165" y="381" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="175" y="347" width="176.6" height="10" rx="2" fill="#475569"/>
+  <rect x="175" y="359" width="189.5" height="11" rx="2" fill="#10b981"/>
+  <text x="372.5" y="367" class="val">110.4-&gt;118.4 (1.07x)</text>
+  <rect x="175" y="375" width="273.0" height="10" rx="2" fill="#334155"/>
+  <rect x="175" y="387" width="343.7" height="11" rx="2" fill="#38bdf8"/>
+  <text x="526.7" y="395" class="dim">170.6-&gt;214.8 (1.26x)</text>
+  <text x="855" y="367" text-anchor="end" class="lbl">Gemma4-26B Q4_K_XL</text>
+  <text x="855" y="381" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="865" y="347" width="147.3" height="10" rx="2" fill="#475569"/>
+  <rect x="865" y="359" width="157.4" height="11" rx="2" fill="#10b981"/>
+  <text x="1030.4" y="367" class="val">9.82-&gt;10.49 (1.07x)</text>
+  <rect x="865" y="375" width="221.4" height="10" rx="2" fill="#334155"/>
+  <rect x="865" y="387" width="211.2" height="11" rx="2" fill="#f59e0b"/>
+  <text x="1094.4" y="395" class="dim">14.76-&gt;14.08 (0.95x)</text>
+  <text x="165" y="440" text-anchor="end" class="lbl">Ink2 GSQ Q2_K_XL</text>
+  <text x="165" y="454" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="175" y="420" width="40.5" height="10" rx="2" fill="#475569"/>
+  <rect x="175" y="432" width="116.4" height="11" rx="2" fill="#10b981"/>
+  <text x="299.4" y="440" class="val">25.3-&gt;72.8 (2.87x)</text>
+  <rect x="175" y="448" width="73.9" height="10" rx="2" fill="#334155"/>
+  <rect x="175" y="460" width="134.0" height="11" rx="2" fill="#38bdf8"/>
+  <text x="317.0" y="468" class="dim">46.2-&gt;83.8 (1.81x)</text>
+  <text x="855" y="440" text-anchor="end" class="lbl">Ink2 GSQ Q2_K_XL</text>
+  <text x="855" y="454" text-anchor="end" class="dim">strata-poly</text>
+  <rect x="865" y="420" width="56.4" height="10" rx="2" fill="#475569"/>
+  <rect x="865" y="432" width="84.3" height="11" rx="2" fill="#10b981"/>
+  <text x="957.3" y="440" class="val">3.76-&gt;5.62 (1.49x)</text>
+  <rect x="865" y="448" width="94.2" height="10" rx="2" fill="#334155"/>
+  <rect x="865" y="460" width="92.4" height="11" rx="2" fill="#f59e0b"/>
+  <text x="967.2" y="468" class="dim">6.28-&gt;6.16 (0.98x)</text>
+</svg>
+

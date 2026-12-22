@@ -74,9 +74,14 @@ inline bool child_running(std::atomic<pid_t> & pid_slot, std::string & why) {
 
 // One line from the engine, already classified.
 struct EngineLine {
-    enum Kind { NONE, TOKEN, PP, RESUME, REUSED, DONE, ERR, INFO, OTHER, EOF_ } kind = NONE;
+    enum Kind { NONE, TOKEN, PP, RESUME, REUSED, DONE, ERR, INFO, OTHER, EOF_, BTOKEN, BDONE, BADM, YIELDED } kind = NONE;
     std::string raw;
     int32_t token = -1;
+    // Batch slot protocol (--batch N): BT <slot> <token>, BDONE <slot> <produced> <finish> <ms>,
+    // BADM <slot> <0|1>, YIELDED <slot> <tokens_read>
+    int slot = -1;
+    bool badm_continues = false;
+    long long yielded_at = 0;
     // PP <done> <total> [<ms> <tok/s>]: the engine's time on this prompt so far and its own speed over the tokens it
     // read fresh; -1 when the line has no such figure (an older engine prints only the first two)
     long long pp_done = 0, pp_total = 0;
@@ -235,6 +240,21 @@ public:
         return send("STOP\n");
     }
 
+    // Writes one batch-slot admission line. `header` is `BGEN <slot> <max_new> ...` or `BGENI <slot> <max_new> ...`.
+    bool send_bgen(const std::string & header, const std::vector<int32_t> & ids) {
+        return send_request(header, ids);
+    }
+
+    // Asks the engine to end a decoding batch slot at its next window (ends with BDONE <slot> ... cancel).
+    bool bstop(int slot) {
+        return send("BSTOP " + std::to_string(slot) + "\n");
+    }
+
+    // Asks the engine to yield the current prompt read into `slot` at the next chunk boundary (YIELDED <slot> <at>).
+    bool byield(int slot) {
+        return send("BYIELD " + std::to_string(slot) + "\n");
+    }
+
     // One classified line, waiting at most `timeout_ms` (0: only what is buffered). Returns false on timeout.
     // kind == EOF_ when the engine closed its stdout (it exited).
     bool next_line(EngineLine & out, int timeout_ms) {
@@ -336,6 +356,14 @@ public:
     bool ready() const { return ready_; }
     bool can_stop() const { return can_stop_; }
     long long max_context() const { return max_context_; }
+    int batch_slots() const {
+        const auto it = info_.find("batch_slots");
+        if (it == info_.end()) {
+            return 0;
+        }
+        const int n = std::atoi(it->second.c_str());
+        return n > 0 ? n : 0;
+    }
     const std::map<std::string, std::string> & info() const { return info_; }
 #ifdef _WIN32
     unsigned long pid() const { return pid_win_; }
@@ -494,6 +522,50 @@ private:
         if (line.size() > 2 && line[0] == 'T' && line[1] == ' ') {
             out.kind  = EngineLine::TOKEN;
             out.token = (int32_t) std::atoi(line.c_str() + 2);
+        } else if (line.rfind("BT ", 0) == 0) {
+            int slot = -1;
+            int32_t tok = -1;
+            if (std::sscanf(line.c_str(), "BT %d %d", &slot, &tok) == 2) {
+                out.kind  = EngineLine::BTOKEN;
+                out.slot  = slot;
+                out.token = tok;
+            } else {
+                out.kind = EngineLine::OTHER;
+            }
+        } else if (line.rfind("BDONE ", 0) == 0) {
+            int slot = -1;
+            long long produced = 0;
+            char finish[32] = {0};
+            double ms = 0.0;
+            const int got = std::sscanf(line.c_str(), "BDONE %d %lld %31s %lf", &slot, &produced, finish, &ms);
+            if (got >= 3) {
+                out.kind      = EngineLine::BDONE;
+                out.slot      = slot;
+                out.produced  = produced;
+                out.finish    = finish;
+                out.decode_ms = got >= 4 && std::isfinite(ms) ? ms : 0.0;
+            } else {
+                out.kind = EngineLine::OTHER;
+            }
+        } else if (line.rfind("BADM ", 0) == 0) {
+            int slot = -1, cont = 0;
+            if (std::sscanf(line.c_str(), "BADM %d %d", &slot, &cont) == 2) {
+                out.kind           = EngineLine::BADM;
+                out.slot           = slot;
+                out.badm_continues = (cont != 0);
+            } else {
+                out.kind = EngineLine::OTHER;
+            }
+        } else if (line.rfind("YIELDED ", 0) == 0) {
+            int slot = -1;
+            long long at = 0;
+            if (std::sscanf(line.c_str(), "YIELDED %d %lld", &slot, &at) == 2) {
+                out.kind       = EngineLine::YIELDED;
+                out.slot       = slot;
+                out.yielded_at = at;
+            } else {
+                out.kind = EngineLine::OTHER;
+            }
         } else if (line.rfind("DONE ", 0) == 0) {
             char finish[32] = {0};
             // DONE <generated> <prompt> <prompt_ms> <decode_ms> <finish> <drafts_accepted> <drafts_offered> <reused> ...

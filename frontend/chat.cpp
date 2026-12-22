@@ -1548,6 +1548,132 @@ common_chat_msg common_chat_parse(const std::string &               input,
     return common_chat_peg_parse(params.parser, input, is_partial, params);
 }
 
+// PRO-STRATA BEGIN: AST inspection helper for committed vs in-flight tool calls and raw buffer offsets
+static bool strata_is_tool_container_rule(const std::string & rule) {
+    if (rule == "tool-call" || rule == "tool-call-first" || rule == "tool-call-root" ||
+        rule == "tool-calls" || rule == "tools") {
+        return true;
+    }
+    return rule.size() >= 10 && rule.compare(rule.size() - 10, 10, "-tool-call") == 0;
+}
+
+static bool strata_is_individual_tool_node(const common_peg_ast_node & n) {
+    if (n.tag == common_chat_peg_builder::TOOL) {
+        return true;
+    }
+    if (n.tag.rfind("inkling-bare-tool:", 0) == 0) {
+        return true;
+    }
+    if (n.rule.rfind("tool-", 0) == 0 && !strata_is_tool_container_rule(n.rule)) {
+        return true;
+    }
+    return false;
+}
+
+static bool strata_subtree_has_tool_name(const common_peg_ast_arena & ast, common_peg_ast_id id) {
+    const auto & n = ast.get(id);
+    if (n.tag == common_chat_peg_builder::TOOL_NAME) {
+        return !n.is_partial && !n.text.empty();
+    }
+    for (common_peg_ast_id cid : n.children) {
+        if (strata_subtree_has_tool_name(ast, cid)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool strata_has_non_ws_tail(const std::string & s, size_t from) {
+    for (size_t i = from; i < s.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void strata_record_peg_meta(const common_peg_ast_arena &    ast,
+                                   const common_peg_parse_result & result,
+                                   const std::string &             effective_input,
+                                   size_t                          gp_len,
+                                   bool                            is_partial,
+                                   bool                            parse_failed) {
+    auto to_in = [gp_len](size_t off) -> size_t {
+        return off > gp_len ? (off - gp_len) : 0;
+    };
+
+    strata_frontend::PegParseTail meta;
+    meta.is_peg       = true;
+    meta.parse_failed = parse_failed;
+
+    std::function<void(const std::vector<common_peg_ast_id> &, bool)> walk =
+        [&](const std::vector<common_peg_ast_id> & ids, bool in_partial_tool_tail) {
+            for (size_t i = 0; i < ids.size(); ++i) {
+                const common_peg_ast_id id = ids[i];
+                const auto & n = ast.get(id);
+                const bool is_last      = (i + 1 == ids.size());
+                const bool is_container = strata_is_tool_container_rule(n.rule);
+                const bool is_single    = strata_is_individual_tool_node(n);
+
+                if (is_single) {
+                    const bool inflight = n.is_partial || (in_partial_tool_tail && is_last);
+                    if (inflight) {
+                        meta.has_inflight_tool = true;
+                        continue;
+                    }
+                    const bool is_bare = (n.tag.rfind("inkling-bare-tool:", 0) == 0);
+                    if (is_bare || strata_subtree_has_tool_name(ast, id)) {
+                        ++meta.completed_tools;
+                    }
+                    meta.committed_end = std::max(meta.committed_end, to_in(n.end));
+                    continue;
+                }
+
+                if (is_container) {
+                    const bool container_partial = n.is_partial || (in_partial_tool_tail && is_last);
+                    if (container_partial) {
+                        meta.has_inflight_tool = true;
+                    }
+                    if (!n.children.empty()) {
+                        walk(n.children, container_partial);
+                    }
+                    if (!container_partial) {
+                        meta.committed_end = std::max(meta.committed_end, to_in(n.end));
+                    }
+                    continue;
+                }
+
+                if (!n.children.empty()) {
+                    walk(n.children, /*in_partial_tool_tail=*/false);
+                }
+                if (!n.is_partial) {
+                    meta.committed_end = std::max(meta.committed_end, to_in(n.end));
+                }
+            }
+        };
+
+    walk(result.nodes, /*in_partial_tool_tail=*/false);
+
+    if (!parse_failed && !meta.has_inflight_tool) {
+        meta.committed_end = std::max(meta.committed_end, to_in(result.end));
+    }
+
+    if (parse_failed) {
+        if (result.end < effective_input.size() && strata_has_non_ws_tail(effective_input, result.end)) {
+            meta.has_trailing = true;
+            meta.tail_offset  = to_in(result.end);
+        }
+    } else if ((result.type == COMMON_PEG_PARSE_RESULT_SUCCESS || !is_partial) &&
+               result.end < effective_input.size() &&
+               strata_has_non_ws_tail(effective_input, result.end)) {
+        meta.has_trailing = true;
+        meta.tail_offset  = to_in(result.end);
+    }
+
+    strata_frontend::last_peg_parse_tail() = meta;
+}
+// PRO-STRATA END
 common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_parser,
                                       const std::string &               input,
                                       bool                              is_partial,
@@ -1597,6 +1723,9 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
                 mapper = std::make_unique<common_chat_peg_mapper>(msg);
             }
             mapper->from_ast(ctx.ast, result);
+// PRO-STRATA BEGIN: record AST committed/in-flight tool metadata and non-whitespace trailing text on partial hard PEG failure
+            strata_record_peg_meta(ctx.ast, result, effective_input, params.generation_prompt.size(), is_partial, /*parse_failed=*/true);
+// PRO-STRATA END
 
             if (ctx.is_debug()) {
                 fprintf(stderr, "\nAST for partial parse (fail):\n%s\n", ctx.ast.dump().c_str());
@@ -1629,24 +1758,8 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
         mapper = std::make_unique<common_chat_peg_mapper>(msg);
     }
     mapper->from_ast(ctx.ast, result);
-// PRO-STRATA BEGIN: record non-whitespace trailing text left unconsumed by a successful PEG parse
-    if ((result.type == COMMON_PEG_PARSE_RESULT_SUCCESS || !is_partial) && result.end < effective_input.size()) {
-        bool has_non_ws = false;
-        for (size_t i = result.end; i < effective_input.size(); ++i) {
-            const unsigned char c = static_cast<unsigned char>(effective_input[i]);
-            if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v') {
-                has_non_ws = true;
-                break;
-            }
-        }
-        if (has_non_ws) {
-            const size_t gp_len = params.generation_prompt.size();
-            strata_frontend::last_peg_parse_tail() = {
-                true,
-                result.end > gp_len ? (result.end - gp_len) : 0,
-            };
-        }
-    }
+// PRO-STRATA BEGIN: record AST committed/in-flight tool metadata and non-whitespace trailing text on PEG parse
+    strata_record_peg_meta(ctx.ast, result, effective_input, params.generation_prompt.size(), is_partial, /*parse_failed=*/false);
 // PRO-STRATA END
 
     if (ctx.is_debug()) {

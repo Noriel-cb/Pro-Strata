@@ -3120,7 +3120,18 @@ bool FileExpertSource::pin_cache_complement(
             }
         }
 #endif
-        if (pin && !paced) {
+#if defined(_WIN32)
+        // Windows WDDM limits total page-locked host memory to ~25-30% of physical RAM. When a complement exceeds
+        // kWinFullPinMax (7.5 GiB), allocate pageable memory and register only the hottest <= 7.0 GiB prefix so
+        // runtime pinned buffers (LendBackup, staging ring, CUDA graphs) always have ample WDDM pinned headroom,
+        // while the pageable tail still serves CPU misses from DDR5 instead of SSD.
+        constexpr uint64_t kWinFullPinMax = (6144ull << 20);
+        constexpr uint64_t kWinPrefixPin  = (6144ull << 20);
+        const bool win_split_pin = pin && !paced && bytes > kWinFullPinMax;
+#else
+        constexpr bool win_split_pin = false;
+#endif
+        if (pin && !paced && !win_split_pin) {
             const cudaError_t allocated = cudaHostAlloc(&arena, (size_t) bytes,
                                                          cudaHostAllocMapped | cudaHostAllocPortable);
             if (allocated == cudaSuccess) {
@@ -3243,6 +3254,36 @@ bool FileExpertSource::pin_cache_complement(
                                       (double) partial_pin / 1073741824.0);
                     note += std::string(note.empty() ? "" : "; ") + msg;
                     if (stop != nullptr) std::fprintf(stderr, "FileExpertSource: %s\n", msg);
+                } else if (win_split_pin) {
+#if defined(_WIN32)
+                    uint64_t w = std::min(bytes, kWinPrefixPin);
+                    for (size_t i = 0; i < offsets.size(); ++i) {
+                        if (offsets[i] == kNoComplement) continue;
+                        const uint64_t b = layer_blob_bytes_[i / (size_t) n_expert_];
+                        if (offsets[i] < w && offsets[i] + b > w) { w = offsets[i]; break; }
+                    }
+                    if (w > 0) {
+                        if (cudaHostRegister(arena, (size_t) w, cudaHostRegisterMapped | cudaHostRegisterPortable) ==
+                            cudaSuccess) {
+                            void* alias = nullptr;
+                            if (cudaHostGetDevicePointer(&alias, arena, 0) == cudaSuccess && alias != nullptr) {
+                                device = (const uint8_t*) alias;
+                                partial_pin = w;
+                            } else {
+                                (void) cudaGetLastError();
+                                (void) cudaHostUnregister(arena);
+                            }
+                        } else {
+                            (void) cudaGetLastError();
+                        }
+                    }
+                    char msg[180];
+                    std::snprintf(msg, sizeof msg, "Windows hybrid complement: %.2f GiB hottest pinned, %.2f GiB pageable",
+                                  (double) partial_pin / 1073741824.0,
+                                  (double) (bytes - partial_pin) / 1073741824.0);
+                    note += std::string(note.empty() ? "" : "; ") + msg;
+                    lock_off = bytes;   // do not VirtualLock the pageable tail on WDDM
+#endif
                 } else if (budget_bytes > 0 && partial_on) {
                     const uint64_t step = 2ull << 30;
                     for (uint64_t want = std::min(bytes, pin_cap); want >= step; want = want > step ? want - step : 0) {
@@ -3275,7 +3316,7 @@ bool FileExpertSource::pin_cache_complement(
                                   (double) partial_pin / 1073741824.0);
                     note += std::string("; ") + msg;
                 }
-                if (!paced) lock_off = partial_pin;
+                if (!paced && !win_split_pin) lock_off = partial_pin;
                 // (paced: lock_off was set above)
                 const strata::platform::LockResult lr =
                     lock_off < bytes ? strata::platform::lock_resident((uint8_t*) arena + lock_off, bytes - lock_off)

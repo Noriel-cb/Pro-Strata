@@ -950,24 +950,28 @@ __device__ __forceinline__ float dot8v(const uint4 w, const float4 x0, const flo
 }
 
 // Stage tile `h` of every token into `buf`: [T][2 planes][160 chunks] float4, plane 0 = floats 0-3 of a chunk.
+template <int TH = THREADS>
 __device__ __forceinline__ void stage_htile(const GrMulti& m, int T, int h, float4* buf, int t, int k0 = 0) {
-    for (int i = t; i < T * (H_TILE / 4); i += THREADS) {
+    for (int i = t; i < T * (H_TILE / 4); i += TH) {
         const int k = i / (H_TILE / 4), s4 = i - k * (H_TILE / 4);   // s4: float4 of the tile, chunk s4/2, half s4&1
         const float* src = m.xn + (size_t) (k0 + k) * D + (size_t) h * H_TILE + (size_t) s4 * 4;
         cp_async16(buf + (size_t) k * (H_TILE / 4) + (s4 & 1) * (H_TILE / 8) + (s4 >> 1), src);
     }
 }
 
-template <int MAX_T = kFusedGrMaxT, bool EXACT_T = false>
-__global__ void __launch_bounds__(THREADS) gr_down_staged_kernel(GrMulti m) {
+template <int MAX_T = kFusedGrMaxT, bool EXACT_T = false, int W = WARPS>
+__global__ void __launch_bounds__(W * 32) gr_down_staged_kernel(GrMulti m) {
+    static_assert(LR % W == 0 && W >= HC, "gr_down_staged_kernel: warp count must divide LR and cover HC");
+    constexpr int TH = W * 32;
+    constexpr int DB = LR / W;
     extern __shared__ __align__(16) float4 hbuf[];      // 2 buffers x [T][2][160] float4
     const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
     const int T = EXACT_T ? MAX_T : m.T;
     // sm_75: a launch of EXACT_T groups of MAX_T tokens, one per blockIdx.y (gridDim.y 1: the whole launch); every
     // (row, token) is summed by one warp exactly as before - only more blocks share the card (#down-tg)
     const int k0 = EXACT_T ? (int) blockIdx.y * MAX_T : 0;
-    const bool inject_block = blockIdx.x == DOWN_BLOCKS;
-    const int row = inject_block ? warp : blockIdx.x * WARPS + warp;
+    const bool inject_block = blockIdx.x == DB;
+    const int row = inject_block ? warp : blockIdx.x * W + warp;
     const bool active = !(inject_block && (m.a[0].w_inject == nullptr || warp >= HC));
     const uint16_t* wrow = (inject_block ? m.a[0].w_inject : m.a[0].w_down) + (size_t) (active ? row : 0) * D;
     const uint4* w4 = reinterpret_cast<const uint4*>(wrow);
@@ -980,9 +984,9 @@ __global__ void __launch_bounds__(THREADS) gr_down_staged_kernel(GrMulti m) {
 #pragma unroll
         for (int q = 0; q < HQ; ++q) wv[q] = __ldg(w4 + lane + 32 * q);
     }
-    stage_htile(m, T, 0, hbuf, t, k0);
+    stage_htile<TH>(m, T, 0, hbuf, t, k0);
     cp_async_commit();
-    stage_htile(m, T, 1, hbuf + buf_f4, t, k0);
+    stage_htile<TH>(m, T, 1, hbuf + buf_f4, t, k0);
     cp_async_commit();
 #pragma unroll 1
     for (int h = 0; h < N_HTILES; ++h) {
@@ -1009,7 +1013,7 @@ __global__ void __launch_bounds__(THREADS) gr_down_staged_kernel(GrMulti m) {
             }
         }
         __syncthreads();                                // every warp is done with buffer h & 1
-        if (h + 2 < N_HTILES) stage_htile(m, T, h + 2, hbuf + (h & 1) * buf_f4, t, k0);
+        if (h + 2 < N_HTILES) stage_htile<TH>(m, T, h + 2, hbuf + (h & 1) * buf_f4, t, k0);
         cp_async_commit();                              // an empty group at the end keeps the wait counts simple
         if (h + 1 < N_HTILES) {
 #pragma unroll
@@ -1115,6 +1119,14 @@ int down_chunk(bool staged, int* tile_out) {
         set_staged_attr(gr_down_staged_kernel<6, true>, 6);
         set_staged_attr(gr_down_staged_kernel<4, false>, 4);
         set_staged_attr(gr_down_staged_kernel<kFusedGrMaxT, false>, kFusedGrMaxT);
+        set_staged_attr(gr_down_staged_kernel<1, true, 4>, 1);
+        set_staged_attr(gr_down_staged_kernel<2, true, 4>, 2);
+        set_staged_attr(gr_down_staged_kernel<3, true, 4>, 3);
+        set_staged_attr(gr_down_staged_kernel<4, true, 4>, 4);
+        set_staged_attr(gr_down_staged_kernel<5, true, 4>, 5);
+        set_staged_attr(gr_down_staged_kernel<6, true, 4>, 6);
+        set_staged_attr(gr_down_staged_kernel<4, false, 4>, 4);
+        set_staged_attr(gr_down_staged_kernel<kFusedGrMaxT, false, 4>, kFusedGrMaxT);
         cudaGetLastError();      // drop any error the attempt left behind
         // The opt-in is a promise a pre-Volta card does not keep: an sm_60 answers 65536 and accepts the
         // cudaFuncSetAttribute for 61440 B, then fails the LAUNCH with "invalid argument".  What such a card
@@ -1161,22 +1173,38 @@ bool gr_down_max4() {
     return on;
 }
 
-// the split norm with registers (gr_norm_split_fast_kernel): gfx12 only until another arch is measured;
-// STRATA_GR_NORM_FAST=0 / 1 forces it off / on
+// the split norm with registers (gr_norm_split_fast_kernel): single-pass register-cached norm (bitwise identical
+// to gr_norm_split_kernel; eliminates the global write+barrier+read round-trip on xn). On by default on sm_80+,
+// gfx12, and gfx1033; STRATA_GR_NORM_FAST=0 / 1 forces it off / on.
 bool norm_fast_on() {
-#if defined(__HIPCC__)
     static const int env = [] { const char* e = std::getenv("STRATA_GR_NORM_FAST"); return e != nullptr ? (std::atoi(e) != 0 ? 1 : 0) : -1; }();
     if (env >= 0) return env != 0;
     static int per_dev[64];   // 0 unknown, 1 no, 2 yes
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) return false;
     if (!per_dev[dev]) {
+#if defined(__HIPCC__)
         cudaDeviceProp p;
-        per_dev[dev] = cudaGetDeviceProperties(&p, dev) == cudaSuccess && strata::kernels::gfx_arch_is_gfx12(p.gcnArchName) ? 2 : 1;
+        per_dev[dev] = cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
+                       (strata::kernels::gfx_arch_is_gfx12(p.gcnArchName) ||
+                        strata::kernels::gfx_arch_is(p.gcnArchName, "gfx1033")) ? 2 : 1;
+#else
+        int maj = 0;
+        cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev);
+        per_dev[dev] = strata::cc_major_of(maj) >= 8 ? 2 : 1;
+#endif
     }
     return per_dev[dev] == 2;
-#else
+}
+
+// 4-warp (128-thread, 4 rows/block) staged down projection: opt-in only (STRATA_GR_DOWN_W4=1); default off since
+// 8-warp (256-thread) shares cp.async xn staging across twice as many rows and measured faster on sm_86.
+bool down_w4_on() {
+#if defined(__HIPCC__)
     return false;
+#else
+    static const bool on = [] { const char* e = std::getenv("STRATA_GR_DOWN_W4"); return e != nullptr && std::atoi(e) != 0; }();
+    return on;
 #endif
 }
 
@@ -1283,6 +1311,16 @@ void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long 
                 if (tg == 1) gr_down_staged_kernel<1, true><<<grid, THREADS, sm_g, st>>>(c);
                 else if (tg == 2) gr_down_staged_kernel<2, true><<<grid, THREADS, sm_g, st>>>(c);
                 else gr_down_staged_kernel<3, true><<<grid, THREADS, sm_g, st>>>(c);
+            } else if (down_w4_on()) {
+                constexpr int DB4 = LR / 4;
+                if (exact_t && ct == 1) gr_down_staged_kernel<1, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (exact_t && ct == 2) gr_down_staged_kernel<2, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (exact_t && ct == 3) gr_down_staged_kernel<3, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (exact_t && ct == 4) gr_down_staged_kernel<4, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (exact_t && ct == 5) gr_down_staged_kernel<5, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (exact_t && ct == 6) gr_down_staged_kernel<6, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (max4) gr_down_staged_kernel<4, false, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else gr_down_staged_kernel<kFusedGrMaxT, false, 4><<<DB4 + 1, 128, smem, st>>>(c);
             } else
             if (exact_t && ct == 1) gr_down_staged_kernel<1, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
             else if (exact_t && ct == 2) gr_down_staged_kernel<2, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
@@ -1308,10 +1346,9 @@ void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long 
     }
     if (stamp_buf) gpu_stamp(stamp_buf, stamp_i0 + 1, (void*) st);
 #if STRATA_GR_FAST_BUILD
-    if (fast && !q8w) gr_up_fast_kernel<<<UPM_BLOCKS, THREADS, 0, st>>>(m);
+    if (fast && !q8w && !(m.a[0].q8_mixed != nullptr && qfuse_hc_local())) gr_up_fast_kernel<<<UPM_BLOCKS, THREADS, 0, st>>>(m);
     else
 #endif
-#if !STRATA_GR_FAST_BUILD
     if (!q8w && m.a[0].q8_mixed != nullptr && qfuse_hc_local()) {
         switch (no_multi_gr ? kFusedGrMaxT : n_tok) {
             case 1: gr_up_q32_kernel<1, true><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m); break;
@@ -1324,7 +1361,6 @@ void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long 
         }
         return;
     }
-#endif
     if (q8w) {   // STRATA_HC_REQ8: the up kernel on int8 rows
         switch (no_multi_gr ? kFusedGrMaxT : n_tok) {
             case 1: gr_up_multi_kernel<1, true, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;
@@ -2357,6 +2393,50 @@ __global__ void __launch_bounds__(THREADS) norm_split_kernel(GrMulti m) {
     for (int d = t; d < N; d += THREADS) xn[c * N + d] *= rs;
 }
 
+// Bitwise identical to norm_split_kernel (N=2048 -> exact 2 float4/thread): holds R'*w_norm in registers and writes
+// scaled xn once, eliminating the global write+barrier+read pass on xn.
+__global__ void __launch_bounds__(THREADS) norm_split_fast_kernel(GrMulti m) {
+    __shared__ float part[WARPS];
+    __shared__ float s_rs;
+    const FusedGrArgs& a = m.a[blockIdx.x];
+    const int c = blockIdx.y;
+    float* xn = m.xn + (size_t) blockIdx.x * D;
+    const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
+    const float gw = a.apply ? 2.0f * sigmoidf_(a.inj_prev[c] / (float) HC) : 0.0f;
+    static_assert(N == 2 * THREADS * 4, "gr2048 norm_split_fast_kernel expects N == 2 * THREADS * 4");
+    const int d0 = t * 4, d1 = d0 + THREADS * 4;
+    const int i0 = c * N + d0, i1 = c * N + d1;
+    float4 r0 = *reinterpret_cast<const float4*>(a.R + i0);
+    float4 r1 = *reinterpret_cast<const float4*>(a.R + i1);
+    const float4 g0 = *reinterpret_cast<const float4*>(a.w_norm + i0);
+    const float4 g1 = *reinterpret_cast<const float4*>(a.w_norm + i1);
+    if (a.apply) {
+        const float4 b0 = *reinterpret_cast<const float4*>(a.bo_prev + d0);
+        const float4 b1 = *reinterpret_cast<const float4*>(a.bo_prev + d1);
+        r0.x = fmaf(b0.x, gw, r0.x); r0.y = fmaf(b0.y, gw, r0.y);
+        r0.z = fmaf(b0.z, gw, r0.z); r0.w = fmaf(b0.w, gw, r0.w);
+        r1.x = fmaf(b1.x, gw, r1.x); r1.y = fmaf(b1.y, gw, r1.y);
+        r1.z = fmaf(b1.z, gw, r1.z); r1.w = fmaf(b1.w, gw, r1.w);
+    }
+    float ss = (r0.x * r0.x + r0.y * r0.y + r0.z * r0.z + r0.w * r0.w) +
+               (r1.x * r1.x + r1.y * r1.y + r1.z * r1.z + r1.w * r1.w);
+    r0 = make_float4(r0.x * g0.x, r0.y * g0.y, r0.z * g0.z, r0.w * g0.w);
+    r1 = make_float4(r1.x * g1.x, r1.y * g1.y, r1.z * g1.z, r1.w * g1.w);
+    const float v = warp_sum(ss);
+    if (lane == 0) part[warp] = v;
+    __syncthreads();
+    if (t == 0) {
+        float s = 0.0f;
+        for (int w = 0; w < WARPS; ++w) s += part[w];
+        s_rs = rsqrtf(s / (float) N + a.eps);
+        a.rs[c] = s_rs;
+    }
+    __syncthreads();
+    const float rs = s_rs;
+    *reinterpret_cast<float4*>(xn + i0) = make_float4(r0.x * rs, r0.y * rs, r0.z * rs, r0.w * rs);
+    *reinterpret_cast<float4*>(xn + i1) = make_float4(r1.x * rs, r1.y * rs, r1.z * rs, r1.w * rs);
+}
+
 template <int TILEV, int MAX_T = kFusedGrMaxT, bool Q8 = false>
 __global__ void __launch_bounds__(THREADS) down_multi_kernel(GrMulti m) {
     constexpr int TQ = TILEV / 8 / 32;
@@ -2412,22 +2492,26 @@ __global__ void __launch_bounds__(THREADS) down_multi_kernel(GrMulti m) {
     }
 }
 
+template <int TH = THREADS>
 __device__ __forceinline__ void stage_htile(const GrMulti& m, int T, int h, float4* buf, int t, int k0 = 0) {
-    for (int i = t; i < T * (H_TILE / 4); i += THREADS) {
+    for (int i = t; i < T * (H_TILE / 4); i += TH) {
         const int k = i / (H_TILE / 4), s4 = i - k * (H_TILE / 4);
         const float* src = m.xn + (size_t) (k0 + k) * D + (size_t) h * H_TILE + (size_t) s4 * 4;
         cp_async16(buf + (size_t) k * (H_TILE / 4) + (s4 & 1) * (H_TILE / 8) + (s4 >> 1), src);
     }
 }
 
-template <int MAX_T = kFusedGrMaxT, bool EXACT_T = false>
-__global__ void __launch_bounds__(THREADS) down_staged_kernel(GrMulti m) {
+template <int MAX_T = kFusedGrMaxT, bool EXACT_T = false, int W = WARPS>
+__global__ void __launch_bounds__(W * 32) down_staged_kernel(GrMulti m) {
+    static_assert(LR % W == 0 && W >= HC, "gr2048 down_staged_kernel: warp count must divide LR and cover HC");
+    constexpr int TH = W * 32;
+    constexpr int DB = LR / W;
     extern __shared__ __align__(16) float4 hbuf[];
     const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
     const int T = EXACT_T ? MAX_T : m.T;
     const int k0 = EXACT_T ? (int) blockIdx.y * MAX_T : 0;
-    const bool inject_block = blockIdx.x == DOWN_BLOCKS;
-    const int row = inject_block ? warp : blockIdx.x * WARPS + warp;
+    const bool inject_block = blockIdx.x == DB;
+    const int row = inject_block ? warp : blockIdx.x * W + warp;
     const bool active = !(inject_block && (m.a[0].w_inject == nullptr || warp >= HC));
     const uint16_t* wrow = (inject_block ? m.a[0].w_inject : m.a[0].w_down) + (size_t) (active ? row : 0) * D;
     const uint4* w4 = reinterpret_cast<const uint4*>(wrow);
@@ -2440,9 +2524,9 @@ __global__ void __launch_bounds__(THREADS) down_staged_kernel(GrMulti m) {
 #pragma unroll
         for (int q = 0; q < HQ; ++q) wv[q] = __ldg(w4 + lane + 32 * q);
     }
-    gr2048::stage_htile(m, T, 0, hbuf, t, k0);
+    gr2048::stage_htile<TH>(m, T, 0, hbuf, t, k0);
     cp_async_commit();
-    gr2048::stage_htile(m, T, 1, hbuf + buf_f4, t, k0);
+    gr2048::stage_htile<TH>(m, T, 1, hbuf + buf_f4, t, k0);
     cp_async_commit();
 #pragma unroll 1
     for (int h = 0; h < N_HTILES; ++h) {
@@ -2469,7 +2553,7 @@ __global__ void __launch_bounds__(THREADS) down_staged_kernel(GrMulti m) {
             }
         }
         __syncthreads();
-        if (h + 2 < N_HTILES) gr2048::stage_htile(m, T, h + 2, hbuf + (h & 1) * buf_f4, t, k0);
+        if (h + 2 < N_HTILES) gr2048::stage_htile<TH>(m, T, h + 2, hbuf + (h & 1) * buf_f4, t, k0);
         cp_async_commit();
         if (h + 1 < N_HTILES) {
 #pragma unroll
@@ -2501,16 +2585,24 @@ __global__ void __launch_bounds__(THREADS) up_multi_kernel(GrMulti m) {
     const int d0 = blockIdx.x * UPM_COLS;
     for (int i = t; i < T * LR; i += THREADS) lo[i / LR][i % LR] = m.a[i / LR].lo[i % LR];
     __syncthreads();
-    for (int r = warp; r < HC * UPM_COLS; r += WARPS) {
-        const int c = r / UPM_COLS, dd = r - c * UPM_COLS, i = c * N + d0 + dd;
-        uint4 qa = make_uint4(0, 0, 0, 0);
-        Bf16x8 wa{};
-        if constexpr (Q8) {
-            qa = ldw<true>(m.a[0].w_up, m.a[0].s_up, (size_t) i * LR + (size_t) lane * 8);
-        } else {
-            const uint4* w4 = reinterpret_cast<const uint4*>(m.a[0].w_up + (size_t) i * LR);
-            wa = unpack8(__ldg(w4 + lane));
+    // Software-prefetch next row's w_up vector while reducing the current row (bitwise identical sums).
+    constexpr int R_END = HC * UPM_COLS;
+    uint4 w_cur = make_uint4(0, 0, 0, 0);
+    if (warp < R_END) {
+        const int c0 = warp / UPM_COLS, dd0 = warp - c0 * UPM_COLS, i0 = c0 * N + d0 + dd0;
+        if constexpr (Q8) w_cur = ldw<true>(m.a[0].w_up, m.a[0].s_up, (size_t) i0 * LR + (size_t) lane * 8);
+        else w_cur = __ldg(reinterpret_cast<const uint4*>(m.a[0].w_up + (size_t) i0 * LR) + lane);
+    }
+    for (int r = warp; r < R_END; r += WARPS) {
+        uint4 w_nxt = make_uint4(0, 0, 0, 0);
+        if (r + WARPS < R_END) {
+            const int r1 = r + WARPS;
+            const int c1 = r1 / UPM_COLS, dd1 = r1 - c1 * UPM_COLS, i1 = c1 * N + d0 + dd1;
+            if constexpr (Q8) w_nxt = ldw<true>(m.a[0].w_up, m.a[0].s_up, (size_t) i1 * LR + (size_t) lane * 8);
+            else w_nxt = __ldg(reinterpret_cast<const uint4*>(m.a[0].w_up + (size_t) i1 * LR) + lane);
         }
+        const int c = r / UPM_COLS, dd = r - c * UPM_COLS, i = c * N + d0 + dd;
+        const Bf16x8 wa = Q8 ? Bf16x8{} : unpack8(w_cur);
         float rv = 0.0f, wn = 0.0f, rsc = 0.0f, bo = 0.0f, ip = 0.0f;
         bool apply = false;
         if (lane < T) {
@@ -2526,7 +2618,7 @@ __global__ void __launch_bounds__(THREADS) up_multi_kernel(GrMulti m) {
         for (int k = 0; k < MAX_T; ++k) {
             if (!EXACT_T && k >= T) break;
             float acc;
-            if constexpr (Q8) acc = dotw<true>(true, qa, lo[k] + lane * 8);
+            if constexpr (Q8) acc = dotw<true>(true, w_cur, lo[k] + lane * 8);
             else acc = dot8u_ptr(wa, lo[k] + lane * 8);
             acc = warp_sum(acc);
             if (lane == k) mine = acc;
@@ -2539,6 +2631,7 @@ __global__ void __launch_bounds__(THREADS) up_multi_kernel(GrMulti m) {
             const float x = rv * wn * rsc;
             g[lane][c][dd] = x * sigmoidf_(mine);
         }
+        w_cur = w_nxt;
     }
     __syncthreads();
     for (int i = t; i < T * UPM_COLS; i += THREADS) {
@@ -2561,10 +2654,21 @@ __global__ void __launch_bounds__(Q32_THREADS) up_q32_kernel(GrMulti m) {
     const int d0 = blockIdx.x * Q32_COLS;
     for (int i = t; i < T * LR; i += Q32_THREADS) lo[i / LR][i % LR] = m.a[i / LR].lo[i % LR];
     __syncthreads();
-    for (int r = warp; r < HC * Q32_COLS; r += Q32_WARPS) {
+    constexpr int RQ_END = HC * Q32_COLS;
+    uint4 wq_cur = make_uint4(0, 0, 0, 0);
+    if (warp < RQ_END) {
+        const int c0 = warp / Q32_COLS, dd0 = warp - c0 * Q32_COLS, i0 = c0 * N + d0 + dd0;
+        wq_cur = __ldg(reinterpret_cast<const uint4*>(m.a[0].w_up + (size_t) i0 * LR) + lane);
+    }
+    for (int r = warp; r < RQ_END; r += Q32_WARPS) {
+        uint4 wq_nxt = make_uint4(0, 0, 0, 0);
+        if (r + Q32_WARPS < RQ_END) {
+            const int r1 = r + Q32_WARPS;
+            const int c1 = r1 / Q32_COLS, dd1 = r1 - c1 * Q32_COLS, i1 = c1 * N + d0 + dd1;
+            wq_nxt = __ldg(reinterpret_cast<const uint4*>(m.a[0].w_up + (size_t) i1 * LR) + lane);
+        }
         const int c = r / Q32_COLS, dd = r - c * Q32_COLS, i = c * N + d0 + dd;
-        const uint4* w4 = reinterpret_cast<const uint4*>(m.a[0].w_up + (size_t) i * LR);
-        const Bf16x8 wa = unpack8(__ldg(w4 + lane));
+        const Bf16x8 wa = unpack8(wq_cur);
         float rv = 0.0f, wn = 0.0f, rsc = 0.0f, bo = 0.0f, ip = 0.0f;
         bool apply = false;
         if (lane < T) {
@@ -2591,6 +2695,7 @@ __global__ void __launch_bounds__(Q32_THREADS) up_q32_kernel(GrMulti m) {
             const float x = rv * wn * rsc;
             g[lane][c][dd] = x * sigmoidf_(mine);
         }
+        wq_cur = wq_nxt;
     }
     __syncthreads();
     for (int i = t; i < T * Q32_COLS; i += Q32_THREADS) {
@@ -2845,6 +2950,14 @@ int down_chunk_2048(bool staged, int* tile_out) {
         set_staged_attr(down_staged_kernel<6, true>, 6);
         set_staged_attr(down_staged_kernel<4, false>, 4);
         set_staged_attr(down_staged_kernel<kFusedGrMaxT, false>, kFusedGrMaxT);
+        set_staged_attr(down_staged_kernel<1, true, 4>, 1);
+        set_staged_attr(down_staged_kernel<2, true, 4>, 2);
+        set_staged_attr(down_staged_kernel<3, true, 4>, 3);
+        set_staged_attr(down_staged_kernel<4, true, 4>, 4);
+        set_staged_attr(down_staged_kernel<5, true, 4>, 5);
+        set_staged_attr(down_staged_kernel<6, true, 4>, 6);
+        set_staged_attr(down_staged_kernel<4, false, 4>, 4);
+        set_staged_attr(down_staged_kernel<kFusedGrMaxT, false, 4>, kFusedGrMaxT);
         cudaGetLastError();
 #if defined(__HIPCC__)
         const int usable = optin > 0 ? optin : 48 * 1024;
@@ -2891,8 +3004,10 @@ void launch_q8(const GrMulti& m, float* scratch, cudaStream_t st, unsigned long 
 void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long long* stamp_buf, int stamp_i0) {
     const int n_tok = m.T;
     const bool q8w = m.a[0].s_down != nullptr;
-    if (variant >= kHcSplit) norm_split_kernel<<<dim3((unsigned) n_tok, HC), THREADS, 0, st>>>(m);
-    else norm_multi_kernel<<<n_tok, THREADS, 0, st>>>(m);
+    if (variant >= kHcSplit) {
+        if (norm_fast_on()) norm_split_fast_kernel<<<dim3((unsigned) n_tok, HC), THREADS, 0, st>>>(m);
+        else norm_split_kernel<<<dim3((unsigned) n_tok, HC), THREADS, 0, st>>>(m);
+    } else norm_multi_kernel<<<n_tok, THREADS, 0, st>>>(m);
     if (stamp_buf) gpu_stamp(stamp_buf, stamp_i0, (void*) st);
     const bool staged = variant >= kHcStaged && m.a[0].s_down == nullptr;
     int tv = 2048;
@@ -2909,13 +3024,24 @@ void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long 
         }
         const size_t smem = (size_t) ct * per_tok;
         if (staged) {
-            if (ct == 1) down_staged_kernel<1, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
-            else if (ct == 2) down_staged_kernel<2, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
-            else if (ct == 3) down_staged_kernel<3, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
-            else if (ct == 4) down_staged_kernel<4, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
-            else if (ct == 5) down_staged_kernel<5, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
-            else if (ct == 6) down_staged_kernel<6, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
-            else down_staged_kernel<><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+            if (down_w4_on()) {
+                constexpr int DB4 = LR / 4;
+                if (ct == 1) down_staged_kernel<1, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (ct == 2) down_staged_kernel<2, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (ct == 3) down_staged_kernel<3, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (ct == 4) down_staged_kernel<4, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (ct == 5) down_staged_kernel<5, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else if (ct == 6) down_staged_kernel<6, true, 4><<<DB4 + 1, 128, smem, st>>>(c);
+                else down_staged_kernel<kFusedGrMaxT, false, 4><<<DB4 + 1, 128, smem, st>>>(c);
+            } else {
+                if (ct == 1) down_staged_kernel<1, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+                else if (ct == 2) down_staged_kernel<2, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+                else if (ct == 3) down_staged_kernel<3, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+                else if (ct == 4) down_staged_kernel<4, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+                else if (ct == 5) down_staged_kernel<5, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+                else if (ct == 6) down_staged_kernel<6, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+                else down_staged_kernel<><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
+            }
         } else if (tv == 1024) {
             if (q8w) down_multi_kernel<1024, kFusedGrMaxT, true><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
             else down_multi_kernel<1024><<<DOWN_BLOCKS + 1, THREADS, smem, st>>>(c);
@@ -2925,7 +3051,6 @@ void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long 
         }
     }
     if (stamp_buf) gpu_stamp(stamp_buf, stamp_i0 + 1, (void*) st);
-#if !STRATA_GR_FAST_BUILD
     if (!q8w && m.a[0].q8_mixed != nullptr && qfuse_hc_local()) {
         switch (n_tok) {
             case 1: up_q32_kernel<1, true><<<Q32_BLOCKS, Q32_THREADS, 0, st>>>(m); break;
@@ -2938,7 +3063,6 @@ void launch_multi(const GrMulti& m, int variant, cudaStream_t st, unsigned long 
         }
         return;
     }
-#endif
     if (q8w) {
         switch (n_tok) {
             case 1: up_multi_kernel<1, true, true><<<UPM_BLOCKS, THREADS, 0, st>>>(m); break;

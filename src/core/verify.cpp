@@ -91,7 +91,26 @@ constexpr float EPS = 1e-6f;
 using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 const bool g_dbg = std::getenv("STRATA_VERIFY_DEBUG") != nullptr;
-inline bool g_lfuse() { static const bool on = [] { const char* v = std::getenv("STRATA_LFUSE"); return v != nullptr && v[0] == '1'; }(); return on; }
+inline bool device_is_sm80_plus() {
+#if defined(STRATA_USE_HIP)
+    return false;
+#else
+    static int per_dev[64];   // 0 unknown, 1 no, 2 yes
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) return false;
+    if (!per_dev[dev]) {
+        int maj = 0;
+        const bool ok = cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess;
+        if (!ok) cudaGetLastError();
+        per_dev[dev] = ok && maj >= 8 ? 2 : 1;
+    }
+    return per_dev[dev] == 2;
+#endif
+}
+inline bool g_lfuse() {
+    static const int env = [] { const char* v = std::getenv("STRATA_LFUSE"); return v != nullptr ? (v[0] == '1' ? 1 : 0) : -1; }();
+    return env >= 0 ? env != 0 : device_is_sm80_plus();
+}
 // STRATA_ROUTE_RESIDENT=<margin logits> (+ STRATA_ROUTE_RESIDENT_RANKS=lo-hi, default 6-9): residency-biased routing.
 struct RouteResidentCfg;
 RouteResidentCfg& route_resident_cfg();
@@ -163,18 +182,19 @@ inline bool g_qdedup() { static const bool on = [] { const char* v = std::getenv
 inline bool g_mmvq_il() { static const bool on = [] { const char* v = std::getenv("STRATA_MMVQ_IL"); return v == nullptr || v[0] != '0'; }(); return on; }
 // 143-amdk: STRATA_QFUSE_HC - only the hyper-connection read writes its consumer's q8_1 image (not the GDN recurrence): gfx12 default (=0 / 1 forces off / on)
 inline bool g_qfuse_hc() {
+    static const int env = [] { const char* v = std::getenv("STRATA_QFUSE_HC"); return v != nullptr ? (std::atoi(v) != 0 ? 1 : 0) : -1; }();
+    if (env >= 0) return env != 0;
 #if defined(STRATA_USE_HIP)
     static const bool on = [] {
-        const char* v = std::getenv("STRATA_QFUSE_HC");
-        if (v != nullptr) return std::atoi(v) != 0;
         int dev = 0;
         cudaDeviceProp p;
         return cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
-               strata::kernels::gfx_arch_is_gfx12(p.gcnArchName);
+               (strata::kernels::gfx_arch_is_gfx12(p.gcnArchName) ||
+                strata::kernels::gfx_arch_is(p.gcnArchName, "gfx1033"));
     }();
     return on;
 #else
-    return false;
+    return device_is_sm80_plus();
 #endif
 }
 // fork 34a35db + b063c13 (Eddoursul), STRATA_SIDE_MIXER=1 / =2 (opt-in): the mixer's work that reads only the layer's
@@ -350,7 +370,7 @@ bool fuse_hits_on() {
     }
     return per_dev[dev] == 2;
 #else
-    return false;
+    return device_is_sm80_plus();
 #endif
 }
 
@@ -945,7 +965,8 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
     {
         const char* v = std::getenv("STRATA_VERIFY_DEVICE_PLAN");
         const char* rp = std::getenv("STRATA_ROUTE_PRIOR");
-        const bool auto_dp = (rp != nullptr && std::atof(rp) > 0.0);
+        const int64_t total_ex = g.n_layers * g.n_expert;
+        const bool auto_dp = (rp != nullptr && std::atof(rp) > 0.0 && total_ex > 0 && hits.n_slots * 2 >= total_ex);
         // (not with set_always_publish: the device table may lag the host's while windows are in flight)
         device_plan_ = !all_resident_ && !always_publish_ && hits.d_res != nullptr && hits.cache_base != nullptr &&
                        (v != nullptr ? std::atoi(v) != 0 : auto_dp);
@@ -1182,11 +1203,11 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
             // below (the norms divide at run time as its norms do; the history advances token by token), which also
             // writes the commit's history snapshots.  Scratch: layer 0's expert rows, combined by now, and the
             // hyper-connection read's `lo_`, which the read below rewrites.
-            static const bool ple_post_env = [] {
+            static const int ple_post_env = [] {
                 const char* e = std::getenv("STRATA_DF_PLE");
-                return e != nullptr && std::atoi(e) != 0;
+                return e != nullptr ? (std::atoi(e) != 0 ? 1 : 0) : -1;
             }();
-            const bool ple_post = ple_batch_kv && ple_post_env && !batch_rec_;
+            const bool ple_post = ple_batch_kv && (ple_post_env >= 0 ? ple_post_env != 0 : device_is_sm80_plus()) && !batch_rec_;
             // #783 PR-g (stuchapin909): the window's residual writes in one launch (STRATA_NO_MULTI_GR=1: per token)
             const bool multi_write = !ple_post && dec_batch && !g_no_multi_gr && n > 1;
             if (multi_write) gr_write_multi(Rt(tb), bo_ + tb * N, inj2_ + tb * HC, gs, Rt(tb), n, cs);
@@ -1246,8 +1267,18 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
                 a.n_embd = (int) N; a.hc = (int) HC; a.hc_lr = (int) g.hc_lr;
                 if (qcnt_ != nullptr) {   // S26 STRATA_QFUSE: the consumer's q8_1 image written by the read itself
                     a.q8_cnt = qcnt_;
-                    if (half == 0) a.q8_mixed = xq_ + (size_t) (t - tb) * (N / 32) * 36;
-                    else if (strata::kernels::cpu::expert_layout().native) a.q8_mixed = nat_xq_ + (size_t) t * (N / 32) * 36;
+                    // On CUDA with multi-token QIL (n >= 2), let QIL produce both xq_ and xil_ in one launch for half==0,
+                    // while half==1 (nat_xq_, no xil_) always fuses directly in gr_up_q32 / gr2048::up_q32!
+#if !defined(STRATA_USE_HIP)
+                    const bool skip_half0 = !g_qfuse() && n >= 2 && n <= 4 && g_mmvq_il();
+#else
+                    constexpr bool skip_half0 = false;
+#endif
+                    if (half == 0) {
+                        if (!skip_half0) a.q8_mixed = xq_ + (size_t) (t - tb) * (N / 32) * 36;
+                    } else if (strata::kernels::cpu::expert_layout().native) {
+                        a.q8_mixed = nat_xq_ + (size_t) t * (N / 32) * 36;
+                    }
                 }
             }
             if (strata::kernels::fused_gr_read_persist(fa, n, cs)) return false;   // STRATA_HC_PERSIST=1; q8_mixed is never set there
@@ -1272,7 +1303,7 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
         auto quant_in = [&](const float* x, int n_in) {
 #if !defined(STRATA_USE_HIP)
             static const int qil_env = [] { const char* v = std::getenv("STRATA_QIL"); return v != nullptr ? std::atoi(v) : -1; }();
-            const bool qil = qil_env >= 0 ? qil_env != 0 : device_is_sm75();
+            const bool qil = qil_env >= 0 ? qil_env != 0 : (device_is_sm75() || device_is_sm80_plus());
             if (qil && n >= 2 && n <= 4 && g_mmvq_il()) {
                 strata::kernels::native_quantize_q8_1_il(x, xq_, xil_, n_in, n, cs);
                 il_ready = true;
@@ -1959,11 +1990,12 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
     };
 
     // ---------------------------------------------------------------- post(l, group): experts, combine
-    static const bool fuse_head_gr_env = [] {
+    static const int fuse_head_gr_env = [] {
         const char* e = std::getenv("STRATA_FUSE_HEAD_GR");
-        return e && e[0] == '1';
+        return e != nullptr ? (e[0] == '1' ? 1 : 0) : -1;
     }();
-    const bool fuse_head_gr = fuse_head_gr_env && (le_ == g.n_layers) && (head_ != nullptr && head_->loaded()) &&
+    const bool fuse_head_gr = (fuse_head_gr_env >= 0 ? fuse_head_gr_env != 0 : device_is_sm80_plus()) &&
+                              (le_ == g.n_layers) && (head_ != nullptr && head_->loaded()) &&
                               !cvec().covers(g.n_layers - 1);
     auto post = [&](int64_t l, int grp) -> bool {
         const int tb = tb_[grp], te = te_[grp], n = te - tb;
